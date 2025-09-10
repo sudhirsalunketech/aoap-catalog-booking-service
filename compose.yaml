@@ -1,7 +1,7 @@
 services:
-  aoap-catalog-booking:
-    image: aoap-catalog-booking
-    container_name: aoap-catalog-booking
+  aoap-catalog-booking-service:
+    image: aoap-catalog-booking-service
+    container_name: aoap-catalog-booking-service
     build:
       context: .
       dockerfile: ./Dockerfile
