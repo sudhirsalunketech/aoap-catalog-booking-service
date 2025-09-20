@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.setGlobalPrefix('booking');
+  app.setGlobalPrefix('api/booking');
 
   await app.listen(process.env.PORT ?? 9292);
 
