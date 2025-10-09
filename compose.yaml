@@ -1,0 +1,12 @@
+services:
+  aoap-booking-service:
+    image: aoap-booking-service
+    container_name: aoap-booking-service
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+    env_file:
+      - .env
+    ports:
+      - ${PORT}:${PORT}
+    restart: unless-stopped
