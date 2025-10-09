@@ -2,12 +2,9 @@ import { AppController } from '@/app.controller';
 import { AppService } from '@/app.service';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import {
-  PostgresConnectionModule,
-  ProductCatalogRepo,
-} from '@aoap/aoap-data-layer';
-import { ProductCatalogController } from './catalog/product-catalog.controller';
-import { ProductCatalogService } from './catalog/product-catalog.service';
+import { PostgresConnectionModule } from '@aoap/aoap-data-layer';
+import { CatalogModule } from './catalog/product-catalog.module';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -15,9 +12,9 @@ import { ProductCatalogService } from './catalog/product-catalog.service';
       envFilePath: '.env',
     }),
     PostgresConnectionModule.forRoot(),
+    CatalogModule, // ✅ this handles ProductCatalogRepo + Service + Controller
   ],
-
-  controllers: [AppController, ProductCatalogController],
-  providers: [AppService, ProductCatalogService, ProductCatalogRepo],
+  controllers: [AppController],
+  providers: [AppService],
 })
 export class AppModule {}

@@ -1,47 +1,14 @@
-import { ProductCatalogController } from './product-catalog.controller';
-import { ProductCatalogService } from './product-catalog.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import {
-  ProductCatalogRepo,
-  ProductCatalogMaster,
-  Category,
-  SubCategory,
-  ProductCatalogMedia,
-  ProductCatalogBaseRate,
-  ProductCatalogRateOverride,
-  ProductCatalogPolicy,
-  ProductCatalogAmenity,
-  ProductCatalogUnit,
-  ChannelPartner,
-  ProductCatalogUnitChannelMapping,
-  PropertyAmenities,
-  PropertyMaster,
-  ProductCatalogModule,
-} from '@aoap/aoap-data-layer';
+import { ProductCatalogMaster } from '@aoap/aoap-data-layer';
+import { ProductCatalogController } from './product-catalog.controller';
+import { ProductCatalogService } from './product-catalog.service';
+import { ProductCatalogRepo } from '@aoap/aoap-data-layer';
+
 @Module({
-  imports: [
-    TypeOrmModule.forFeature(
-      [
-        ProductCatalogMaster,
-        Category,
-        SubCategory,
-        ProductCatalogMedia,
-        ProductCatalogBaseRate,
-        ProductCatalogRateOverride,
-        ProductCatalogPolicy,
-        ProductCatalogAmenity,
-        ProductCatalogUnit,
-        ChannelPartner,
-        ProductCatalogUnitChannelMapping,
-        PropertyAmenities,
-        PropertyMaster,
-        ProductCatalogModule,
-      ],
-      'postgres',
-    ),
-  ],
+  imports: [TypeOrmModule.forFeature([ProductCatalogMaster], 'postgres')],
   controllers: [ProductCatalogController],
   providers: [ProductCatalogService, ProductCatalogRepo],
+  exports: [ProductCatalogService], // optional, only if used in another module
 })
 export class CatalogModule {}
