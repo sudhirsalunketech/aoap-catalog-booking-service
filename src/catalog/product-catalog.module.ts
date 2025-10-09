@@ -5,24 +5,43 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   ProductCatalogRepo,
   ProductCatalogMaster,
+  Category,
+  SubCategory,
+  ProductCatalogMedia,
+  ProductCatalogBaseRate,
+  ProductCatalogRateOverride,
+  ProductCatalogPolicy,
+  ProductCatalogAmenity,
   ProductCatalogUnit,
-  ProductCatalogUnitChannelMapping,
   ChannelPartner,
+  ProductCatalogUnitChannelMapping,
+  PropertyAmenities,
+  PropertyMaster,
+  ProductCatalogModule,
 } from '@aoap/aoap-data-layer';
 @Module({
   imports: [
     TypeOrmModule.forFeature(
       [
-        ProductCatalogRepo,
         ProductCatalogMaster,
-        ProductCatalogUnitChannelMapping,
-        ChannelPartner,
+        Category,
+        SubCategory,
+        ProductCatalogMedia,
+        ProductCatalogBaseRate,
+        ProductCatalogRateOverride,
+        ProductCatalogPolicy,
+        ProductCatalogAmenity,
         ProductCatalogUnit,
+        ChannelPartner,
+        ProductCatalogUnitChannelMapping,
+        PropertyAmenities,
+        PropertyMaster,
+        ProductCatalogModule,
       ],
       'postgres',
     ),
   ],
   controllers: [ProductCatalogController],
-  providers: [ProductCatalogService],
+  providers: [ProductCatalogService, ProductCatalogRepo],
 })
 export class CatalogModule {}
