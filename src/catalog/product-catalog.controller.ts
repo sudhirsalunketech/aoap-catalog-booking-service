@@ -59,8 +59,8 @@ export class ProductCatalogController {
     name: 'sortBy',
     required: false,
     type: String,
-    enum: ['name', 'price', 'date'],
-    description: 'Sort by name, price, or date (default: date)',
+    enum: ['name', 'date'],
+    description: 'Sort by name, or date (default: date)',
   })
   @ApiQuery({
     name: 'sortOrder',
@@ -80,7 +80,7 @@ export class ProductCatalogController {
     @Query('search') search?: string,
     @Query('limit') limit = 10,
     @Query('offset') offset = 0,
-    @Query('sortBy') sortBy: 'name' | 'price' | 'date' = 'date',
+    @Query('sortBy') sortBy: 'name' | 'date' = 'date',
     @Query('sortOrder') sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
     return this.catalogService.getFilteredCatalog(
@@ -92,5 +92,10 @@ export class ProductCatalogController {
       sortBy,
       sortOrder,
     );
+  }
+
+  @Get('detail/:id')
+  async getProductDetail(@Param('id') id: number) {
+    return this.catalogService.getProductDetail(id);
   }
 }

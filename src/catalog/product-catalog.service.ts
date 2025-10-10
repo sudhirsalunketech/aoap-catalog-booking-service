@@ -15,7 +15,7 @@ export class ProductCatalogService {
     search?: string,
     limit = 10,
     offset = 0,
-    sortBy: 'name' | 'price' | 'date' = 'date',
+    sortBy: 'name' | 'date' = 'date',
     sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
     return this.productCatalogRepo.findFiltered(
