@@ -4,6 +4,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { EventsModule } from './events/events.module';
 import { PostgresConnectionModule } from '@aoap/aoap-data-layer';
+import { CatalogModule } from './catalog/catalog.module';
 
 @Module({
   imports: [

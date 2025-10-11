@@ -1,9 +1,9 @@
 // product-catalog.controller.ts
 import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { Controller, Get, Query, Param } from '@nestjs/common';
-import { ProductCatalogService } from './product-catalog.service';
+import { ProductCatalogService } from './catalog.service';
 import { CatalogListQueryDto } from '@aoap/aoap-data-layer';
-import { ProductCatalogMaster } from '@aoap/aoap-data-layer';
+import { ProductCatalogModule } from '@aoap/aoap-data-layer';
 @ApiTags('Product Catalog')
 @Controller('api/catalog')
 export class ProductCatalogController {
@@ -72,7 +72,7 @@ export class ProductCatalogController {
   @ApiResponse({
     status: 200,
     description: 'Product catalog list with optional filters applied',
-    type: [ProductCatalogMaster],
+    type: [ProductCatalogModule],
   })
   async getFilteredCatalog(
     @Query('category') category?: string,
@@ -97,5 +97,15 @@ export class ProductCatalogController {
   @Get('detail/:id')
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
+  }
+
+  @Get('dropdown')
+  async getSubCategoriesDropdown() {
+    return await this.catalogService.getSubCategories();
+  }
+
+  @Get('subcategories')
+  async getCategoriesDropdown() {
+    return await this.catalogService.getActiveCategories();
   }
 }
