@@ -3,7 +3,7 @@ import { AppService } from '@/app.service';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { EventsModule } from './events/events.module';
-import { PostgresConnectionModule } from '@aoap/aoap-data-layer';
+import { AwsModule, PostgresConnectionModule } from '@aoap/aoap-data-layer';
 
 @Module({
   imports: [
@@ -12,6 +12,7 @@ import { PostgresConnectionModule } from '@aoap/aoap-data-layer';
       isGlobal: true,
     }),
     EventsModule,
+    AwsModule.forRoot(),
   ],
   controllers: [AppController],
   providers: [AppService],
