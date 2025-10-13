@@ -1,23 +1,30 @@
-// product-catalog.controller.ts
-import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
-import { Controller, Get, Query, Param } from '@nestjs/common';
+import {
+  CreateProductDto,
+  ProductCatalogModule,
+  UpdateProductDto,
+} from '@aoap/aoap-data-layer';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  UploadedFiles,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductCatalogService } from './catalog.service';
-import { CatalogListQueryDto } from '@aoap/aoap-data-layer';
-import { ProductCatalogModule } from '@aoap/aoap-data-layer';
+
 @ApiTags('Product Catalog')
 @Controller('api/catalog')
 export class ProductCatalogController {
   constructor(private readonly catalogService: ProductCatalogService) {}
-
-  // @Get('list')
-  // @ApiOperation({ summary: 'Get filtered product catalog list' })
-  // @ApiResponse({
-  //   status: 200,
-  //   description: 'Returns paginated list of products',
-  // })
-  // async getProductCatalogList(@Query() query: CatalogListQueryDto) {
-  //   return this.catalogService.getProductCatalogList(query);
-  // }
 
   @Get('list')
   @ApiOperation({
@@ -107,5 +114,34 @@ export class ProductCatalogController {
   @Get('subcategories')
   async getCategoriesDropdown() {
     return await this.catalogService.getActiveCategories();
+  }
+
+  @Post()
+  @UseInterceptors(FilesInterceptor('images', 10)) // accept up to 10 files in 'images'
+  async create(
+    @Body() dto: CreateProductDto,
+    @UploadedFiles() files?: Express.Multer.File[],
+  ) {
+    return this.catalogService.createProduct(dto, files);
+  }
+
+  @Put(':id')
+  @UseInterceptors(FilesInterceptor('images', 10))
+  async update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateProductDto,
+    @UploadedFiles() files?: Express.Multer.File[],
+  ) {
+    return this.catalogService.updateProduct(id, dto, files);
+  }
+
+  @Delete(':id')
+  async softDelete(@Param('id', ParseIntPipe) id: number) {
+    return this.catalogService.softDeleteProduct(id);
+  }
+
+  @Get(':id')
+  async get(@Param('id', ParseIntPipe) id: number) {
+    return this.catalogService.getById(id);
   }
 }

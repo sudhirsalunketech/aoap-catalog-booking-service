@@ -1,6 +1,5 @@
-import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { ProductCatalogModule } from '@aoap/aoap-data-layer';
+import { Module } from '@nestjs/common';
 import { ProductCatalogController } from './catalog.controller';
 import { ProductCatalogService } from './catalog.service';
 
