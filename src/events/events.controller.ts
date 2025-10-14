@@ -148,13 +148,8 @@ export class EventsController {
 
     for (const file of files) {
       const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
-      await this.s3Service.putObject(uniqueKey, file.buffer);
-
-      // Generate public URL manually
-      const fileUrl = `https://${bucketName}.s3.${process.env.AWS_REGION}.amazonaws.com/${uniqueKey}`;
-
-      console.log('uploaded file: ', file.originalname, fileUrl);
-      // const fileUrl = `testfile_${file}`;
+      const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+      const fileUrl = response.url;
       uploadedUrls.push(fileUrl);
     }
 
@@ -244,17 +239,10 @@ export class EventsController {
 
     if (files && files.length > 0) {
       for (const file of files) {
-        // Example S3 upload
+        // Handle S3 upload
         const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
-        await this.s3Service.putObject(
-          uniqueKey,
-          file.buffer,
-          bucketName,
-          true,
-        );
-        const fileUrl = `https://${bucketName}.s3.${process.env.AWS_REGION}.amazonaws.com/${uniqueKey}`;
-
-        // const fileUrl = `testfile_${file.originalname}`;
+        const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+        const fileUrl = response.url;
         uploadedUrls.push(fileUrl);
       }
     }
@@ -282,7 +270,6 @@ export class EventsController {
         : JSON.parse(dto.deletedImages);
 
       for (const imageUrl of deleted) {
-        console.log('Deleted image url: ', imageUrl);
         const key = imageUrl.split('.amazonaws.com/')[1];
         await this.s3Service.deleteObject(key, bucketName);
       }
