@@ -5,7 +5,11 @@ import {
   S3Service,
   UpdateProductDto,
 } from '@aoap/aoap-data-layer';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 @Injectable()
 export class ProductCatalogService {
   constructor(
@@ -22,7 +26,7 @@ export class ProductCatalogService {
     sortBy: 'name' | 'date' = 'date',
     sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
-    return this.productCatalogRepo.findFiltered(
+    const result = await this.productCatalogRepo.findFiltered(
       category,
       subCategory,
       search,
@@ -31,10 +35,23 @@ export class ProductCatalogService {
       sortBy,
       sortOrder,
     );
+
+    // Pass only the array of products to cleanProductOutput
+    const cleanedData = this.cleanProductOutput(result.data);
+
+    // Return both cleaned data and pagination info
+    return {
+      pagination: result.pagination,
+      data: cleanedData,
+    };
   }
 
   async getProductDetail(productId: number) {
-    return this.productCatalogRepo.findProductDetails(productId);
+    const product = await this.productCatalogRepo.findProductDetails(productId);
+    if (!product) return null;
+
+    const cleaned = this.cleanProductOutput([product]); // 👈 wrap it
+    return cleaned[0]; // return the single cleaned product
   }
 
   async getSubCategories(categoryId?: number) {
@@ -84,8 +101,77 @@ export class ProductCatalogService {
     return this.cleanProductOutput([created])[0]; // wrap in array to reuse mapper
   }
 
-  // 🧹 Mapper to clean output
-  cleanProductOutput(data: ProductCatalogMaster[]) {
+  async addProductImages(
+    productId: number,
+    imageUrls: string[],
+    updatedBy: string,
+  ) {
+    // 1️⃣ Check product
+    const product = await this.getById(productId);
+
+    // 2️⃣ Merge old + new images (remove duplicates)
+    const existingImages = product.images || [];
+    const uniqueImages = Array.from(new Set([...existingImages, ...imageUrls]));
+
+    // 3️⃣ Update metadata
+    const updatedAt = new Date().toISOString();
+
+    // 4️⃣ Save
+    const updatedProduct = await this.productCatalogRepo.updateProductImages(
+      productId,
+      uniqueImages,
+      updatedBy,
+      updatedAt,
+    );
+
+    return { ...product, images: uniqueImages };
+  }
+
+  async deleteProductImage(
+    productId: number,
+    imageUrl: string,
+    updatedBy?: string,
+    updatedAt?: string,
+  ) {
+    // 1️⃣ Validate product existence
+    const product = await this.getById(productId);
+    if (!product) throw new NotFoundException('Product not found');
+
+    const existingImages = product.images || [];
+
+    // 2️⃣ Check if imageUrl exists in DB
+    const imageExists = existingImages.includes(imageUrl);
+    if (!imageExists) {
+      console.warn(
+        `Image not found in DB for product ${productId}: ${imageUrl}`,
+      );
+      return { success: false, message: 'Image not found in DB' };
+    }
+
+    // 3️⃣ Filter out deleted image
+    const updatedImages = existingImages.filter((url) => url !== imageUrl);
+
+    // 4️⃣ Persist updated images in DB
+    await this.productCatalogRepo.updateProductImages(
+      productId,
+      updatedImages,
+      updatedBy,
+      updatedAt,
+    );
+    // 5️⃣ Delete from S3 storage (only if found in DB)
+    const bucket = process.env.AWS_S3_BUCKET;
+    const key = imageUrl.split('.amazonaws.com/')[1];
+    if (key) await this.s3.deleteObject(key, bucket);
+
+    // 6️⃣ Return response
+    return {
+      success: true,
+      message: 'Image deleted successfully',
+    };
+  }
+
+  // 🧹 Mapper to clean and camelCase output
+  private cleanProductOutput(data: ProductCatalogMaster[]) {
     return data.map((product) => ({
       productId: product.productId,
       productName: product.name,
@@ -98,9 +184,9 @@ export class ProductCatalogService {
       subCategory: product.subCategory
         ? {
             subCategoryId: product.subCategory.subCategoryId,
-            subCategoryname: product.subCategory.name,
-            subCategorycode: product.subCategory.code,
-            subCategorydescription: product.subCategory.description,
+            subCategoryName: product.subCategory.name,
+            subCategoryCode: product.subCategory.code,
+            subCategoryDescription: product.subCategory.description,
             category: product.subCategory.category
               ? {
                   categoryId: product.subCategory.category.categoryId,
@@ -121,8 +207,8 @@ export class ProductCatalogService {
         product.amenities?.map((a) => ({
           amenityId: a.amenityId,
           amenityName: a.propertyAmenity?.name,
-          propertyAmenitytype: a.propertyAmenity?.type,
-          propertyAmenityimages: a.propertyAmenity?.images,
+          propertyAmenityType: a.propertyAmenity?.type,
+          propertyAmenityImages: a.propertyAmenity?.images,
         })) ?? [],
     }));
   }
@@ -136,46 +222,30 @@ export class ProductCatalogService {
     productId: number,
     dto: UpdateProductDto,
   ): Promise<ProductCatalogMaster> {
-    const existing = await this.productCatalogRepo.findById(productId);
+    const existing = await this.getById(productId);
     if (!existing) throw new NotFoundException('Product not found');
-
-    let images = existing.images ?? [];
 
     const patch: Partial<UpdateProductDto> = {
       ...existing,
       ...dto,
-      isActive: existing.isActive,
-      updatedAt: dto.updatedAt ? new Date(dto.updatedAt) : new Date(), // 👈 Convert here
-      updatedBy: dto.updatedBy,
+      updatedAt: dto.updatedAt ?? new Date(),
+      updatedBy: dto.updatedBy ?? 'system',
     };
-    if ('images' in dto) {
-      const images = dto.images;
 
-      if (typeof images === 'string') {
-        if (images === '') {
-          delete dto.images; // remove empty string
-        } else {
-          dto.images = [images]; // single image string → array
-        }
-      } else if (Array.isArray(images) && images.length === 0) {
-        delete dto.images; // remove empty array
-      }
-    }
-
-    // 4️⃣ Update product
-    const updated = await this.productCatalogRepo.updateProduct(
-      productId,
-      patch,
-    );
-    if (!updated) throw new NotFoundException('Product not found after update');
-
-    return updated;
+    await this.productCatalogRepo.updateProduct(productId, patch);
+    return this.getById(productId);
   }
 
   async getById(productId: number) {
     const p = await this.productCatalogRepo.findById(productId);
     if (!p) throw new NotFoundException('Product not found');
     return p;
+  }
+
+  async getProductById(productId: number) {
+    const product = await this.productCatalogRepo.findById(productId);
+    if (!product) throw new NotFoundException('Product not found');
+    return this.cleanProductOutput([product])[0]; // clean single product
   }
 
   // Service method to toggle status
