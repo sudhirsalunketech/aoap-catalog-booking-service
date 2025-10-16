@@ -26,6 +26,7 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { plainToInstance } from 'class-transformer';
+import { v4 as uuidv4 } from 'uuid';
 import { fileUploadConfig } from '../config/config'; // <-- import the config
 
 import {
@@ -137,7 +138,6 @@ export class ProductCatalogController {
 
   @Get('amenities')
   @ApiOperation({ summary: 'Get all active property amenities' })
-  @ApiQuery({ name: 'categoryId', required: false, type: Number })
   async getActiveAmenities() {
     return await this.catalogService.getActiveAmenities();
   }
@@ -324,7 +324,7 @@ export class ProductCatalogController {
 
     // Upload each file to S3
     for (const file of files) {
-      const uniqueKey = `public/catalog/${Date.now()}-${file.originalname}`;
+      const uniqueKey = `public/catalog/${uuidv4()}`;
       const s3ImgUrl = await this.s3Service.putObject(uniqueKey, file.buffer);
       uploadedUrls.push(s3ImgUrl.url);
     }
