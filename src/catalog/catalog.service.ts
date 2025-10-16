@@ -58,10 +58,13 @@ export class ProductCatalogService {
     return await this.productCatalogRepo.getSubCategories(categoryId);
   }
 
-  async getActiveCategories(categoryId?: number) {
-    return await this.productCatalogRepo.getActiveCategories(categoryId);
+  async getActiveCategories() {
+    return await this.productCatalogRepo.getActiveCategories();
   }
 
+  async getActiveAmenities() {
+    return await this.productCatalogRepo.getActiveAmenities();
+  }
   /** Create product
    * - uploads files to S3 (if provided)
    * - constructs payload and passes to repository
@@ -180,6 +183,12 @@ export class ProductCatalogService {
       productOverview: product.overview,
       attributes: product.attributes,
       productImages: product.images,
+      productIsActive: product.isActive,
+      productIsPublished: product.isPublished,
+      productCreatedBy: product.createdBy,
+      productCreatedAt: product.createdAt,
+      productUpdatedBy: product.updatedBy,
+      productUpdatedAt: product.updatedAt,
       mediaImages: product.media?.map((m) => m.url) ?? [],
       subCategory: product.subCategory
         ? {
@@ -253,7 +262,7 @@ export class ProductCatalogService {
     productId: number,
     status: boolean,
     currentUser?: string,
-  ): Promise<{ message: string; product: ProductCatalogMaster }> {
+  ) {
     // 1️⃣ Fetch product
     const product = await this.getById(productId);
     if (!product) {
@@ -263,7 +272,6 @@ export class ProductCatalogService {
     const dto: UpdateProductDto = {
       isActive: status,
       updatedAt: new Date(), // 👈 Convert here
-
       updatedBy: currentUser,
     };
 
@@ -275,9 +283,40 @@ export class ProductCatalogService {
 
     // 4️⃣ Return response
     const action = status ? 'restored' : 'deactivated';
-    return {
-      message: `Product ${action} successfully`,
-      product: product,
-    };
+
+    const cleaned = this.cleanProductOutput([product]); // 👈 wrap it
+    return { message: `Product ${action} successfully`, product: cleaned[0] };
+  }
+
+  async updateProductPublishStatus(
+    productId: number,
+    publish: boolean,
+    currentUser?: string,
+  ) {
+    // 1️⃣ Check product exists
+    const product = await this.getById(productId);
+    if (!product) {
+      throw new NotFoundException(`Product ${productId} not found`);
+    }
+
+    // 2️⃣ Convert boolean -> numeric
+    const publishStatus = publish ? 1 : 0;
+
+    // 3️⃣ Update fields
+    product.isPublished = publishStatus;
+    product.updatedAt = new Date();
+    product.updatedBy = currentUser || 'system';
+
+    // 4️⃣ Save product
+    const updatedProduct =
+      await this.productCatalogRepo.updateProductPublish(product);
+
+    // 5️⃣ Response message
+    const message =
+      publishStatus === 1
+        ? 'Product published successfully'
+        : 'Product unpublished successfully';
+    const cleaned = this.cleanProductOutput([updatedProduct]); // 👈 wrap it
+    return { message, product: cleaned[0] };
   }
 }

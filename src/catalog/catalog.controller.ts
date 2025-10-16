@@ -130,9 +130,16 @@ export class ProductCatalogController {
     return this.catalogService.getProductDetail(id);
   }
 
-  @Get('SubCategories')
+  @Get('subCategories')
   async getSubCategoriesDropdown() {
     return await this.catalogService.getSubCategories();
+  }
+
+  @Get('amenities')
+  @ApiOperation({ summary: 'Get all active property amenities' })
+  @ApiQuery({ name: 'categoryId', required: false, type: Number })
+  async getActiveAmenities() {
+    return await this.catalogService.getActiveAmenities();
   }
 
   @Get('categories')
@@ -279,8 +286,8 @@ export class ProductCatalogController {
   }
 
   @Patch('images')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
   @ApiOperation({ summary: 'Upload and append images to existing product' })
   @ApiConsumes('multipart/form-data')
@@ -339,8 +346,8 @@ export class ProductCatalogController {
   // Soft Delete Product (Deactivate)
 
   @Delete('images')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a specific product image' })
   @ApiBody({
     schema: {
@@ -374,9 +381,36 @@ export class ProductCatalogController {
     return { message: 'Image deleted successfully' };
   }
 
+  @Post('publish')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update only the publish status of a product' })
+  @ApiBody({
+    description: 'Pass productId and publish value (true/false)',
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 5 },
+        publish: { type: 'boolean', example: true },
+      },
+    },
+  })
+  async updatePublish(@Body() body: any) {
+    const { productId, publish } = body;
+
+    if (!productId || publish === undefined) {
+      throw new BadRequestException('productId and publish value are required');
+    }
+
+    return await this.catalogService.updateProductPublishStatus(
+      Number(productId),
+      Boolean(publish),
+    );
+  }
+
   @Delete(':id')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Soft delete (deactivate) a product' })
   @ApiParam({
     name: 'id',
@@ -401,8 +435,8 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
+  // @UseGuards(AuthGuard('jwt')) // ✅ enable when JWT is ready
+  // @ApiBearerAuth('JWT-auth')
   async softDelete(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, false, '1'); // TODO: replace 'admin' with actual user
   }
@@ -432,35 +466,9 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
   async restore(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
-  }
-
-  private cleanDto<T extends Record<string, any>>(obj: T): T {
-    const cleaned: any = {};
-    for (const key of Object.keys(obj)) {
-      const val = obj[key];
-      if (
-        val !== undefined &&
-        val !== null &&
-        val !== '' &&
-        !(Array.isArray(val) && val.length === 0)
-      ) {
-        cleaned[key] = val;
-      }
-    }
-    return cleaned;
-  }
-
-  private tryParseJSON(value: any): any {
-    if (!value) return []; // ✅ Always return an array if empty
-    try {
-      const parsed = JSON.parse(value);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
   }
 }
