@@ -1,8 +1,10 @@
 import {
+  CreateProductCatalogAmenityDto,
   CreateProductDto,
   ProductCatalogMaster,
   ProductCatalogRepo,
   S3Service,
+  UpdateProductCatalogAmenityDto,
   UpdateProductDto,
 } from '@aoap/aoap-data-layer';
 import {
@@ -318,5 +320,46 @@ export class ProductCatalogService {
         : 'Product unpublished successfully';
     const cleaned = this.cleanProductOutput([updatedProduct]); // 👈 wrap it
     return { message, product: cleaned[0] };
+  }
+
+  async createProductCatalogAmenity(dto: CreateProductCatalogAmenityDto) {
+    return this.productCatalogRepo.createRecord(dto);
+  }
+
+  async updateProductCatalogAmenity(dto: UpdateProductCatalogAmenityDto) {
+    if (dto.productId === undefined || dto.amenityId === undefined) {
+      throw new BadRequestException('productId and amenityId are required');
+    }
+    const updated = await this.productCatalogRepo.updateRecord(
+      dto.productId,
+      dto.amenityId,
+      {},
+    );
+
+    if (!updated) {
+      throw new NotFoundException(
+        `Mapping with productId ${dto.productId} and amenityId ${dto.amenityId} not found`,
+      );
+    }
+
+    return updated;
+  }
+
+  async deleteProductCatalogAmenity(productId: number, amenityId: number) {
+    const deleted = await this.productCatalogRepo.deleteRecord(
+      productId,
+      amenityId,
+    );
+
+    if (!deleted) {
+      throw new NotFoundException(
+        `Mapping with productId ${productId} and amenityId ${amenityId} not found`,
+      );
+    }
+    return { success: true };
+  }
+
+  async getAllProductCatalogAmenities() {
+    return this.productCatalogRepo.getAll();
   }
 }

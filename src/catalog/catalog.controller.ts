@@ -1,8 +1,8 @@
 import {
   CreateProductDto,
+  DeleteProductAmenityDto,
   ProductCatalogModule,
   S3Service,
-  UpdateProductDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -489,5 +489,56 @@ export class ProductCatalogController {
   // @ApiBearerAuth('JWT-auth')
   async restore(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
+  }
+
+  @Post('productAmenities')
+  @ApiOperation({ summary: 'Create product-amenity mapping' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 101 },
+        amenityId: { type: 'number', example: 6 },
+      },
+      required: ['productId', 'amenityId'],
+    },
+  })
+  async createProductAmenity(@Body() body: any) {
+    return await this.catalogService.createProductCatalogAmenity(body);
+  }
+
+  @Put('productAmenities')
+  @ApiOperation({ summary: 'Update product-amenity mapping' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 101 },
+        amenityId: { type: 'number', example: 6 },
+        isActive: { type: 'boolean', example: true },
+      },
+      required: ['productId', 'amenityId'],
+    },
+  })
+  async updateProductAmenity(@Body() body: any) {
+    return await this.catalogService.updateProductCatalogAmenity(body);
+  }
+
+  @Delete('productAmenities')
+  @ApiOperation({ summary: 'Delete product-amenity mapping' })
+  @ApiBody({ type: DeleteProductAmenityDto })
+  async deleteProductAmenity(@Body() dto: DeleteProductAmenityDto) {
+    console.log('Received body:', dto);
+    const { productId, amenityId } = dto;
+    return this.catalogService.deleteProductCatalogAmenity(
+      productId,
+      amenityId,
+    );
+  }
+
+  @Get('productAmenities')
+  @ApiOperation({ summary: 'Get all product-amenity mappings' })
+  async getAllProductAmenities() {
+    return await this.catalogService.getAllProductCatalogAmenities();
   }
 }
