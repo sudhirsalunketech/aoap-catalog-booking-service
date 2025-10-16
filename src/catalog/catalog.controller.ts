@@ -133,9 +133,17 @@ export class ProductCatalogController {
   }
 
   @Get('subCategories')
-  @ApiOperation({ summary: 'Get all active sub categories' })
-  async getSubCategoriesDropdown() {
-    return await this.catalogService.getSubCategories();
+  @ApiOperation({
+    summary: 'Get active subcategories (optionally filtered by category ID)',
+  })
+  @ApiQuery({
+    name: 'categoryId',
+    required: false,
+    type: Number,
+    description: 'Optional category ID',
+  })
+  async getSubCategoriesDropdown(@Query('categoryId') categoryId?: number) {
+    return await this.catalogService.getSubCategories(categoryId);
   }
 
   @Get('amenities')
