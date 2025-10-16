@@ -127,11 +127,13 @@ export class ProductCatalogController {
   }
 
   @Get('detail/:id')
+  @ApiOperation({ summary: 'Get catalog product details' })
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
   }
 
   @Get('subCategories')
+  @ApiOperation({ summary: 'Get all active sub categories' })
   async getSubCategoriesDropdown() {
     return await this.catalogService.getSubCategories();
   }
@@ -143,6 +145,7 @@ export class ProductCatalogController {
   }
 
   @Get('categories')
+  @ApiOperation({ summary: 'Get all active categories' })
   async getCategoriesDropdown() {
     return await this.catalogService.getActiveCategories();
   }
@@ -324,7 +327,17 @@ export class ProductCatalogController {
 
     // Upload each file to S3
     for (const file of files) {
-      const uniqueKey = `public/catalog/${uuidv4()}`;
+      const originalName = file.originalname;
+      const fileExtension = originalName.split('.').pop(); // get file extension
+
+      // 🧹 Sanitize filename: remove spaces & special chars
+      const baseName = originalName
+        .replace(/\.[^/.]+$/, '') // remove extension
+        .replace(/[^a-zA-Z0-9 ]/g, '') // remove special chars except spaces
+        .replace(/\s+(\w)/g, (_, c) => c.toUpperCase()) // convert spaces to camelCase
+        .replace(/^\w/, (c) => c.toLowerCase()); // lowercase first letter
+
+      const uniqueKey = `public/catalog/${baseName}-${uuidv4()}.${fileExtension}`;
       const s3ImgUrl = await this.s3Service.putObject(uniqueKey, file.buffer);
       uploadedUrls.push(s3ImgUrl.url);
     }
@@ -371,14 +384,12 @@ export class ProductCatalogController {
       throw new BadRequestException('productId and imageUrl are required');
     }
 
-    await this.catalogService.deleteProductImage(
+    return await this.catalogService.deleteProductImage(
       productId,
       imageUrl,
       updatedBy,
       updatedAt,
     );
-
-    return { message: 'Image deleted successfully' };
   }
 
   @Post('publish')
