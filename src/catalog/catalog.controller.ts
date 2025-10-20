@@ -1,7 +1,7 @@
 import {
   CreateProductDto,
   DeleteProductAmenityDto,
-  ProductCatalogModule,
+  ProductCatalogMaster,
   S3Service,
 } from '@aoap/aoap-data-layer';
 import {
@@ -22,6 +22,7 @@ import {
   UploadedFiles,
   UseGuards,
   UseInterceptors,
+  ValidationPipe,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { FilesInterceptor } from '@nestjs/platform-express';
@@ -40,6 +41,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { validate } from 'class-validator';
+import { Code } from 'typeorm';
 import { ProductCatalogService } from './catalog.service';
 
 @ApiTags('Product Catalog')
@@ -55,13 +57,13 @@ export class ProductCatalogController {
   @ApiOperation({
     summary: 'Get product catalog list (filtered or unfiltered)',
     description:
-      'Returns all active products by default. You can filter by category, subcategory, or search keywords. Supports sorting and pagination.',
+      'Returns all active products by default. You can filter by category, subcategory, or search keywords. Supports sorting and pagination using either page or offset.',
   })
   @ApiQuery({
     name: 'category',
     required: false,
     type: String,
-    description: 'Filter by category name (e.g. lodging, rv)',
+    description: 'Filter by category name (e.g. Lodging, RV)',
   })
   @ApiQuery({
     name: 'subCategory',
@@ -82,17 +84,35 @@ export class ProductCatalogController {
     description: 'Number of records per page (default: 10)',
   })
   @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number for pagination (default: 1)',
+  })
+  @ApiQuery({
     name: 'offset',
     required: false,
     type: Number,
-    description: 'Pagination offset (default: 0)',
+    description:
+      'Number of records to skip (alternative to page-based pagination). If provided, overrides the page parameter.',
   })
   @ApiQuery({
     name: 'sortBy',
     required: false,
     type: String,
-    enum: ['name', 'date'],
-    description: 'Sort by name, or date (default: date)',
+    enum: [
+      'name',
+      'description',
+      'price',
+      'createdAt',
+      'updatedAt',
+      'productId',
+      'category',
+      'subCategory',
+      'date',
+    ],
+    description:
+      'Sort by any column (default: date). Examples: name, price, createdAt, category, etc.',
   })
   @ApiQuery({
     name: 'sortOrder',
@@ -103,16 +123,27 @@ export class ProductCatalogController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Product catalog list with optional filters applied',
-    type: [ProductCatalogModule],
+    description: 'Product catalog list with pagination and filters',
+    type: [ProductCatalogMaster],
   })
   async getFilteredCatalog(
     @Query('category') category?: string,
     @Query('subCategory') subCategory?: string,
     @Query('search') search?: string,
     @Query('limit') limit = 10,
-    @Query('offset') offset = 0,
-    @Query('sortBy') sortBy: 'name' | 'date' = 'date',
+    @Query('page') page?: number,
+    @Query('offset') offset?: number,
+    @Query('sortBy')
+    sortBy:
+      | 'name'
+      | 'description'
+      | 'price'
+      | 'createdAt'
+      | 'updatedAt'
+      | 'productId'
+      | 'category'
+      | 'subCategory'
+      | 'date' = 'date',
     @Query('sortOrder') sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
     return this.catalogService.getFilteredCatalog(
@@ -120,10 +151,35 @@ export class ProductCatalogController {
       subCategory,
       search,
       limit,
+      page,
       offset,
       sortBy,
       sortOrder,
     );
+  }
+
+  @Get('basicInfo')
+  @ApiOperation({
+    summary: 'Get basic info of active products (paginated)',
+    description: 'Returns product list with limit and offset pagination',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Number of records to fetch (default: 10)',
+  })
+  @ApiQuery({
+    name: 'offset',
+    required: false,
+    type: Number,
+    description: 'Offset for pagination (default: 0)',
+  })
+  async getProductBasicInfo(
+    @Query('limit') limit?: number,
+    @Query('offset') offset?: number,
+  ) {
+    return await this.catalogService.productBasicInfo(limit, offset);
   }
 
   @Get('detail/:id')
@@ -131,113 +187,6 @@ export class ProductCatalogController {
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
   }
-
-  @Get('subCategories')
-  @ApiOperation({
-    summary: 'Get active subcategories (optionally filtered by category ID)',
-  })
-  @ApiQuery({
-    name: 'categoryId',
-    required: false,
-    type: Number,
-    description: 'Optional category ID',
-  })
-  async getSubCategoriesDropdown(@Query('categoryId') categoryId?: number) {
-    return await this.catalogService.getSubCategories(categoryId);
-  }
-
-  @Get('amenities')
-  @ApiOperation({ summary: 'Get all active property amenities' })
-  async getActiveAmenities() {
-    return await this.catalogService.getActiveAmenities();
-  }
-
-  @Get('categories')
-  @ApiOperation({ summary: 'Get all active categories' })
-  async getCategoriesDropdown() {
-    return await this.catalogService.getActiveCategories();
-  }
-
-  // @Post()
-  // @UseInterceptors(FilesInterceptor('images', 10)) // accept max 10 files
-  // @ApiOperation({ summary: 'Create a new product' })
-  // @ApiConsumes('multipart/form-data')
-  // // @UseGuards(AuthGuard('jwt')) // require JWT
-  // //@ApiBearerAuth('JWT-auth')
-  // @ApiBody({
-  //   description: 'Create Product with images upload',
-  //   schema: {
-  //     type: 'object',
-  //     properties: {
-  //       name: { type: 'string', example: 'Luxury Villa' },
-  //       description: {
-  //         type: 'string',
-  //         example: 'Beautiful villa with sea view',
-  //       },
-  //       propertyId: { type: 'number', example: 1 },
-  //       subCategoryId: { type: 'number', example: 2 },
-  //       title: { type: 'string', example: 'Luxury Beach Villa' },
-  //       overview: {
-  //         type: 'string',
-  //         example: 'This villa is located near the beach.',
-  //       },
-  //       attributes: {
-  //         type: 'object',
-  //         example: { size: '2000 sqft', rooms: 3 },
-  //       },
-  //       images: {
-  //         type: 'array',
-  //         items: { type: 'string', format: 'binary' },
-  //       },
-  //     },
-  //   },
-  // })
-  // async create(
-  //   @Body() body: any,
-  //   @UploadedFiles() files: Express.Multer.File[],
-  // ) {
-  //   // 1️⃣ Convert form-data fields to proper DTO types
-  //   const dto = plainToInstance(CreateProductDto, {
-  //     ...body,
-  //     propertyId: Number(body.propertyId),
-  //     subCategoryId: Number(body.subCategoryId),
-  //   });
-
-  //   // 2️⃣ Validate DTO
-  //   const errors = await validate(dto);
-  //   if (errors.length > 0) {
-  //     throw new BadRequestException(errors);
-  //   }
-
-  //   // 3️⃣ Upload files to S3 (if any)
-  //   const uploadedUrls: string[] = [];
-  //   const bucketName = process.env.AWS_S3_BUCKET;
-  //   const region = process.env.AWS_REGION;
-
-  //   if (files && files.length > 0) {
-  //     for (const file of files) {
-  //       const uniqueKey = `public/catalog/${Date.now()}-${file.originalname}`;
-
-  //       // Upload to S3
-  //       await this.s3Service.putObject(uniqueKey, file.buffer);
-
-  //       // Construct public URL
-  //       const fileUrl = `https://${bucketName}.s3.${region}.amazonaws.com/${uniqueKey}`;
-  //       uploadedUrls.push(fileUrl);
-  //     }
-  //   }
-
-  //   // 4️⃣ Attach uploaded image URLs to DTO
-  //   dto.images = uploadedUrls;
-
-  //   // 5️⃣ Call service to create product
-  //   const createdProduct = await this.catalogService.createProduct(dto);
-
-  //   return {
-  //     message: 'Product created successfully',
-  //     product: createdProduct,
-  //   };
-  // }
 
   @Post('basicInfo')
   @ApiOperation({ summary: 'Create product without images' })
@@ -284,16 +233,6 @@ export class ProductCatalogController {
       message: 'Product created successfully (no images)',
       product: createdProduct,
     };
-  }
-
-  private async deleteRemovedImages(deletedImages?: string[]) {
-    if (!deletedImages?.length) return;
-    const bucket = process.env.AWS_S3_BUCKET;
-
-    for (const url of deletedImages) {
-      const key = url.split('.amazonaws.com/')[1];
-      if (key) await this.s3Service.deleteObject(key, bucket);
-    }
   }
 
   @Patch('images')
@@ -515,7 +454,6 @@ export class ProductCatalogController {
       properties: {
         productId: { type: 'number', example: 101 },
         amenityId: { type: 'number', example: 6 },
-        isActive: { type: 'boolean', example: true },
       },
       required: ['productId', 'amenityId'],
     },
@@ -525,11 +463,23 @@ export class ProductCatalogController {
   }
 
   @Delete('productAmenities')
-  @ApiOperation({ summary: 'Delete product-amenity mapping' })
   @ApiBody({ type: DeleteProductAmenityDto })
-  async deleteProductAmenity(@Body() dto: DeleteProductAmenityDto) {
+  async deleteProductAmenity(
+    @Body(new ValidationPipe({ transform: true })) dto: DeleteProductAmenityDto,
+  ) {
     console.log('Received body:', dto);
-    const { productId, amenityId } = dto;
+    return this.catalogService.deleteProductCatalogAmenity(
+      dto.productId,
+      dto.amenityId,
+    );
+  }
+
+  @Delete('productAmenities/:productId/:amenityId')
+  async deleteProductAmenity1(
+    @Param('productId', ParseIntPipe) productId: number,
+    @Param('amenityId', ParseIntPipe) amenityId: number,
+  ) {
+    console.log('Received params:', productId, amenityId);
     return this.catalogService.deleteProductCatalogAmenity(
       productId,
       amenityId,

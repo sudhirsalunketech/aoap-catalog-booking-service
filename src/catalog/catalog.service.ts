@@ -9,6 +9,7 @@ import {
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -24,28 +25,51 @@ export class ProductCatalogService {
     subCategory?: string,
     search?: string,
     limit = 10,
-    offset = 0,
-    sortBy: 'name' | 'date' = 'date',
+    page?: number,
+    offset?: number,
+    sortBy:
+      | 'name'
+      | 'description'
+      | 'price'
+      | 'createdAt'
+      | 'updatedAt'
+      | 'productId'
+      | 'category'
+      | 'subCategory'
+      | 'date' = 'date',
     sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
+    const safeLimit = Math.max(1, Number(limit) || 10);
+
+    // 🧮 Calculate offset
+    let safeOffset: number;
+    if (offset !== undefined && !isNaN(Number(offset))) {
+      safeOffset = Math.max(0, Number(offset));
+    } else {
+      const safePage = Math.max(1, Number(page) || 1);
+      safeOffset = (safePage - 1) * safeLimit;
+    }
+
     const result = await this.productCatalogRepo.findFiltered(
       category,
       subCategory,
       search,
-      limit,
-      offset,
+      safeLimit,
+      safeOffset,
       sortBy,
       sortOrder,
     );
 
-    // Pass only the array of products to cleanProductOutput
     const cleanedData = this.cleanProductOutput(result.data);
 
-    // Return both cleaned data and pagination info
     return {
       pagination: result.pagination,
       data: cleanedData,
     };
+  }
+
+  async productBasicInfo(limit?: number, offset?: number) {
+    return await this.productCatalogRepo.findAllActiveProducts(limit, offset);
   }
 
   async getProductDetail(productId: number) {
@@ -56,17 +80,6 @@ export class ProductCatalogService {
     return cleaned[0]; // return the single cleaned product
   }
 
-  async getSubCategories(categoryId?: number) {
-    return await this.productCatalogRepo.getSubCategories(categoryId);
-  }
-
-  async getActiveCategories() {
-    return await this.productCatalogRepo.getActiveCategories();
-  }
-
-  async getActiveAmenities() {
-    return await this.productCatalogRepo.getActiveAmenities();
-  }
   /** Create product
    * - uploads files to S3 (if provided)
    * - constructs payload and passes to repository
@@ -178,33 +191,36 @@ export class ProductCatalogService {
   // 🧹 Mapper to clean and camelCase output
   private cleanProductOutput(data: ProductCatalogMaster[]) {
     return data.map((product) => ({
-      productId: product.productId,
-      productName: product.name,
-      productTitle: product.title,
-      productDescription: product.description,
-      productOverview: product.overview,
-      attributes: product.attributes,
-      productImages: product.images,
-      productIsActive: product.isActive,
-      productIsPublished: product.isPublished,
-      productCreatedBy: product.createdBy,
-      productCreatedAt: product.createdAt,
-      productUpdatedBy: product.updatedBy,
-      productUpdatedAt: product.updatedAt,
+      catalog: {
+        productId: product.productId,
+        productName: product.name,
+        productTitle: product.title,
+        productDescription: product.description,
+        productOverview: product.overview,
+        attributes: product.attributes,
+        productImages: product.images,
+        productIsActive: product.isActive,
+        productIsPublished: product.isPublished,
+        productCreatedBy: product.createdBy,
+        productCreatedAt: product.createdAt,
+        productUpdatedBy: product.updatedBy,
+        productUpdatedAt: product.updatedAt,
+      },
       mediaImages: product.media?.map((m) => m.url) ?? [],
+      category: product.subCategory.category
+        ? {
+            categoryId: product.subCategory.category.categoryId,
+            categoryName: product.subCategory.category.name,
+            categoryCode: product.subCategory.category.code,
+            categoryDescription: product.subCategory.category.description,
+          }
+        : null,
       subCategory: product.subCategory
         ? {
             subCategoryId: product.subCategory.subCategoryId,
             subCategoryName: product.subCategory.name,
             subCategoryCode: product.subCategory.code,
             subCategoryDescription: product.subCategory.description,
-            category: product.subCategory.category
-              ? {
-                  categoryId: product.subCategory.category.categoryId,
-                  categoryName: product.subCategory.category.name,
-                  categoryDescription: product.subCategory.category.description,
-                }
-              : null,
           }
         : null,
       units:
@@ -220,6 +236,39 @@ export class ProductCatalogService {
           amenityName: a.propertyAmenity?.name,
           propertyAmenityType: a.propertyAmenity?.type,
           propertyAmenityImages: a.propertyAmenity?.images,
+        })) ?? [],
+      // 💰 base rate
+      productBaseRate:
+        product.baseRates?.map((r) => ({
+          baseRateId: r.baseRateId,
+          baseRate: r.baseRate,
+          extraGuestFee: r.extraGuestFee,
+          minUnits: r.minUnits,
+          maxUnits: r.maxUnits,
+          durationUnit: r.durationUnit,
+          weekendMultiplier: r.weekendMultiplier,
+          includedItems: r.includedItems,
+        })) ?? [],
+
+      productRateOverrid:
+        product.rateOverrides?.map((o) => ({
+          overrideId: o.overrideId,
+          overrideType: o.overrideType,
+          overrideName: o.overrideName,
+          overrideRate: o.overrideRate,
+          overrideExtraGuestFee: o.overrideExtraGuestFee,
+          overrideStartDate: o.overrideStartDate,
+          overrideEndDate: o.overrideEndDate,
+        })) ?? [],
+
+      productPolicies:
+        product.policies?.map((o) => ({
+          policyId: o.policyId,
+          checkInTime: o.checkInTime,
+          checkOutTime: o.checkOutTime,
+          petsAllowed: o.petsAllowed,
+          smokingAllowed: o.smokingAllowed,
+          cancellationPolicy: o.cancellationPolicy,
         })) ?? [],
     }));
   }
@@ -321,14 +370,45 @@ export class ProductCatalogService {
     const cleaned = this.cleanProductOutput([updatedProduct]); // 👈 wrap it
     return { message, product: cleaned[0] };
   }
-
   async createProductCatalogAmenity(dto: CreateProductCatalogAmenityDto) {
-    return this.productCatalogRepo.createRecord(dto);
+    // 1️⃣ Check if product exists
+    const product = await this.getById(dto.productId);
+    if (!product) {
+      return {
+        code: HttpStatus.NOT_FOUND,
+        message: `Product ${dto.productId} not found`,
+        success: false,
+      };
+    }
+
+    // 2️⃣ Try to create amenity
+    const result = await this.productCatalogRepo.createRecord(dto);
+
+    // 3️⃣ Return proper dynamic response
+    if (result.isDuplicate) {
+      return {
+        code: HttpStatus.CONFLICT, // Conflict
+        message: 'Amenity already exists for this product',
+        success: false,
+      };
+    }
+
+    return {
+      code: HttpStatus.CREATED, // Created
+      message: 'Amenity added successfully',
+      success: true,
+      data: result.data,
+    };
   }
 
   async updateProductCatalogAmenity(dto: UpdateProductCatalogAmenityDto) {
     if (dto.productId === undefined || dto.amenityId === undefined) {
       throw new BadRequestException('productId and amenityId are required');
+    }
+    // 1️⃣ Check product exists
+    const product = await this.getById(dto.productId);
+    if (!product) {
+      throw new NotFoundException(`Product ${dto.productId} not found`);
     }
     const updated = await this.productCatalogRepo.updateRecord(
       dto.productId,
@@ -350,7 +430,6 @@ export class ProductCatalogService {
       productId,
       amenityId,
     );
-
     if (!deleted) {
       throw new NotFoundException(
         `Mapping with productId ${productId} and amenityId ${amenityId} not found`,
