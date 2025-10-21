@@ -1,7 +1,7 @@
 import { AppService } from '@/app.service';
 import { Controller, Get } from '@nestjs/common';
 
-@Controller('health')
+@Controller('booking/health')
 export class AppController {
   constructor(private readonly appService: AppService) {}
 

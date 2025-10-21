@@ -1,33 +1,33 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Put,
-  Delete,
-  Param,
-  Body,
-  Query,
-  ParseIntPipe,
-  HttpCode,
-  UseInterceptors,
-  UploadedFiles,
-} from '@nestjs/common';
-import {
-  ApiTags,
-  ApiQuery,
-  ApiOperation,
-  ApiResponse,
-  ApiParam,
-  ApiConsumes,
-} from '@nestjs/swagger';
 import { EventsRepo, S3Service } from '@aoap/aoap-data-layer';
 import {
-  CreateEventTypeDto,
-  UpdateEventTypeDto,
-  CreateEventMasterDto,
-  UpdateEventMasterDto,
-} from './dto';
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  UploadedFiles,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import {
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  CreateEventMasterDto,
+  CreateEventTypeDto,
+  UpdateEventMasterDto,
+  UpdateEventTypeDto,
+} from './dto';
 
 @ApiTags('Events')
 @Controller('events')

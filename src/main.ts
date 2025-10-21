@@ -1,12 +1,16 @@
-import { AppModule } from '@/app.module';
+import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
+import helmet from 'helmet';
+import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.setGlobalPrefix('api/booking');
+  app.setGlobalPrefix('api/');
 
+  // ✅ Security middleware
+  app.use(helmet());
   // Increase JSON payload limit
   app.use(json({ limit: '50mb' }));
   // Increase URL-encoded payload limit (important for form data)
@@ -27,12 +31,25 @@ async function bootstrap() {
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/booking/docs', app, document);
-
-  await app.listen(process.env.PORT ?? 9292);
-
+  // Swagger UI available at http://localhost:9191/api-docs
+  SwaggerModule.setup('api/booking/docs', app, document, {
+    swaggerOptions: {
+      persistAuthorization: true, // ✅ keeps JWT token after page reload
+    },
+  });
   console.log(
-    `[Booking Service] running on http://localhost:${process.env.PORT}`,
+    `[Catalog Service] running on http://localhost:${process.env.PORT}`,
   );
+  // ✅ Validation (auto-validate DTOs, strips unknown fields)
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+      transformOptions: { enableImplicitConversion: true },
+    }),
+  );
+
+  await app.listen(process.env.PORT || 9292);
 }
 bootstrap();
