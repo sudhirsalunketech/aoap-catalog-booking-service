@@ -116,11 +116,10 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event type not found' })
   async deleteType(@Param('id', ParseIntPipe) id: number) {
-    const result = await this.eventService.deleteType(id);
+    await this.eventService.deleteType(id);
     return {
       success: true,
       message: 'Event type deleted successfully',
-      data: result,
     };
   }
 
@@ -144,7 +143,6 @@ export class EventsController {
     dto.eventCode = eventCode;
 
     const uploadedUrls: string[] = [];
-    const bucketName = process.env.AWS_S3_BUCKET || '';
 
     for (const file of files) {
       const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
@@ -235,7 +233,6 @@ export class EventsController {
 
     // Handle new image uploads
     const uploadedUrls: string[] = [];
-    const bucketName = process.env.AWS_S3_BUCKET || '';
 
     if (files && files.length > 0) {
       for (const file of files) {
@@ -271,7 +268,7 @@ export class EventsController {
 
       for (const imageUrl of deleted) {
         const key = imageUrl.split('.amazonaws.com/')[1];
-        await this.s3Service.deleteObject(key, bucketName);
+        await this.s3Service.deleteObject(key);
       }
     }
 
@@ -296,11 +293,22 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event not found' })
   async deleteEvent(@Param('id') id: string) {
-    const result = await this.eventService.deleteEvent(id);
+    await this.eventService.deleteEvent(id);
     return {
       success: true,
       message: 'Event deleted successfully',
-      data: result,
+    };
+  }
+
+  @Put(':id/publish')
+  async publishEvent(
+    @Param('id') id: string,
+    @Body() body: { publish: number },
+  ) {
+    await this.eventService.publishEvent(id, body.publish);
+    return {
+      success: true,
+      message: `Event ${body.publish ? 'published' : 'unpublished'} successfully`,
     };
   }
 
