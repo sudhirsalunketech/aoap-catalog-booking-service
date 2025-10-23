@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { PropertyMasterController } from './property-master.controller';
 import { PropertyMasterService } from './property-master.service';
-import { ProductCatalogModule } from '@aoap/aoap-data-layer';
+import { ProductCatalogModule, S3Module } from '@aoap/aoap-data-layer';
 
 @Module({
-  imports: [ProductCatalogModule],
+  imports: [ProductCatalogModule, S3Module],
   controllers: [PropertyMasterController],
   providers: [PropertyMasterService],
 })

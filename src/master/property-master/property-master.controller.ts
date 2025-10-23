@@ -9,13 +9,22 @@ import {
   Post,
   Put,
   Query,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   CreatePropertyMasterDto,
   UpdatePropertyMasterDto,
 } from '@aoap/aoap-data-layer';
 import { PropertyMasterService } from './property-master.service';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiConsumes,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { FilesInterceptor } from '@nestjs/platform-express';
 
 @ApiTags('Catalog property master')
 @Controller('master/catalog/property-master')
@@ -25,13 +34,18 @@ export class PropertyMasterController {
   @Post()
   @HttpCode(201)
   @ApiOperation({ summary: 'Create a new property master' })
+  @ApiConsumes('multipart/form-data')
   @ApiResponse({
     status: 201,
     description: 'Property master created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  async createPropertyMaster(@Body() dto: CreatePropertyMasterDto) {
-    return await this.propertyMasterService.createPropertyMaster(dto);
+  @UseInterceptors(FilesInterceptor('images'))
+  async createPropertyMaster(
+    @UploadedFiles() files: Express.Multer.File[],
+    @Body() dto: CreatePropertyMasterDto,
+  ) {
+    return await this.propertyMasterService.createPropertyMaster(files, dto);
   }
 
   @Get()
@@ -68,11 +82,18 @@ export class PropertyMasterController {
   }
 
   @Put(':id')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
   async updatePropertyMasterById(
     @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdatePropertyMasterDto,
   ) {
-    return await this.propertyMasterService.updatePropertyMaster(id, dto);
+    return await this.propertyMasterService.updatePropertyMaster(
+      id,
+      files,
+      dto,
+    );
   }
 
   @Delete(':id')

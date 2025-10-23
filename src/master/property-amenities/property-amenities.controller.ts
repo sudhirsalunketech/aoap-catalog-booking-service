@@ -9,13 +9,22 @@ import {
   Post,
   Put,
   Query,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiConsumes,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { PropertyAmenitiesService } from './property-amenities.service';
 import {
   CreatePropertyAmenityDto,
   UpdatePropertyAmenityDto,
 } from '@aoap/aoap-data-layer';
+import { FilesInterceptor } from '@nestjs/platform-express';
 
 @ApiTags('Catalog master property amenities')
 @Controller('master/catalog/property-amenities')
@@ -30,8 +39,16 @@ export class PropertyAmenitiesController {
     description: 'Property amenity created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  async createPropertyAmenity(@Body() dto: CreatePropertyAmenityDto) {
-    return await this.propertyAmenitiesService.createPropertyAmenity(dto);
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
+  async createPropertyAmenity(
+    @UploadedFiles() files: Express.Multer.File[],
+    @Body() dto: CreatePropertyAmenityDto,
+  ) {
+    return await this.propertyAmenitiesService.createPropertyAmenity(
+      files,
+      dto,
+    );
   }
 
   @Get()
@@ -68,11 +85,18 @@ export class PropertyAmenitiesController {
   }
 
   @Put(':id')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
   async updatePropertyAmenityById(
     @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdatePropertyAmenityDto,
   ) {
-    return await this.propertyAmenitiesService.updatePropertyAmenity(id, dto);
+    return await this.propertyAmenitiesService.updatePropertyAmenity(
+      id,
+      files,
+      dto,
+    );
   }
 
   @Delete(':id')
