@@ -1,0 +1,58 @@
+import {
+  CatalogCategoryRepo,
+  CreateCatalogCategoryDto,
+  UpdateCatalogCategoryDto,
+} from '@aoap/aoap-data-layer';
+import { Injectable } from '@nestjs/common';
+
+@Injectable()
+export class CategoryService {
+  constructor(private catalogCategory: CatalogCategoryRepo) {}
+
+  async createCategory(dto: CreateCatalogCategoryDto) {
+    const result = await this.catalogCategory.createCategory(dto);
+    return {
+      success: true,
+      message: 'Catalog category created successfully',
+      data: result,
+    };
+  }
+
+  async findAllCategories({
+    search,
+    page,
+    limit,
+  }: {
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const result = await this.catalogCategory.findAllCategories(
+      search,
+      page,
+      limit,
+    );
+    return {
+      success: true,
+      message: 'Catalog categories retrieved successfully',
+      ...result,
+    };
+  }
+
+  async updateCategory(id: number, dto: UpdateCatalogCategoryDto) {
+    const result = await this.catalogCategory.updateCategory(id, dto);
+    return {
+      success: true,
+      message: 'Catalog category updated successfully',
+      data: result,
+    };
+  }
+
+  async deleteCategory(id: number) {
+    await this.catalogCategory.deleteCategory(id);
+    return {
+      success: true,
+      message: 'Catalog category deleted successfully',
+    };
+  }
+}

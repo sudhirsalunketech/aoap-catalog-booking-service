@@ -1,4 +1,11 @@
-import { EventsRepo, S3Service } from '@aoap/aoap-data-layer';
+import {
+  EventsRepo,
+  S3Service,
+  CreateEventMasterDto,
+  CreateEventTypeDto,
+  UpdateEventMasterDto,
+  UpdateEventTypeDto,
+} from '@aoap/aoap-data-layer';
 import {
   Body,
   Controller,
@@ -22,12 +29,6 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import {
-  CreateEventMasterDto,
-  CreateEventTypeDto,
-  UpdateEventMasterDto,
-  UpdateEventTypeDto,
-} from './dto';
 
 @ApiTags('Events')
 @Controller('events')
@@ -273,9 +274,8 @@ export class EventsController {
     }
 
     dto.images = mergedImages;
-    const { eventType, ...rest } = dto;
 
-    const result = await this.eventService.updateEvent(id, rest);
+    const result = await this.eventService.updateEvent(id, dto);
 
     return {
       success: true,
