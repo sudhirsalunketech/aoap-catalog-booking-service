@@ -1,4 +1,11 @@
-import { EventsRepo, S3Service } from '@aoap/aoap-data-layer';
+import {
+  EventsRepo,
+  S3Service,
+  CreateEventMasterDto,
+  CreateEventTypeDto,
+  UpdateEventMasterDto,
+  UpdateEventTypeDto,
+} from '@aoap/aoap-data-layer';
 import {
   Body,
   Controller,
@@ -22,12 +29,6 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import {
-  CreateEventMasterDto,
-  CreateEventTypeDto,
-  UpdateEventMasterDto,
-  UpdateEventTypeDto,
-} from './dto';
 
 @ApiTags('Events')
 @Controller('events')
@@ -116,11 +117,10 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event type not found' })
   async deleteType(@Param('id', ParseIntPipe) id: number) {
-    const result = await this.eventService.deleteType(id);
+    await this.eventService.deleteType(id);
     return {
       success: true,
       message: 'Event type deleted successfully',
-      data: result,
     };
   }
 
@@ -144,17 +144,11 @@ export class EventsController {
     dto.eventCode = eventCode;
 
     const uploadedUrls: string[] = [];
-    const bucketName = process.env.AWS_S3_BUCKET || '';
 
     for (const file of files) {
       const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
-      await this.s3Service.putObject(uniqueKey, file.buffer);
-
-      // Generate public URL manually
-      const fileUrl = `https://${bucketName}.s3.${process.env.AWS_REGION}.amazonaws.com/${uniqueKey}`;
-
-      console.log('uploaded file: ', file.originalname, fileUrl);
-      // const fileUrl = `testfile_${file}`;
+      const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+      const fileUrl = response.url;
       uploadedUrls.push(fileUrl);
     }
 
@@ -240,21 +234,13 @@ export class EventsController {
 
     // Handle new image uploads
     const uploadedUrls: string[] = [];
-    const bucketName = process.env.AWS_S3_BUCKET || '';
 
     if (files && files.length > 0) {
       for (const file of files) {
-        // Example S3 upload
+        // Handle S3 upload
         const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
-        await this.s3Service.putObject(
-          uniqueKey,
-          file.buffer,
-          bucketName,
-          true,
-        );
-        const fileUrl = `https://${bucketName}.s3.${process.env.AWS_REGION}.amazonaws.com/${uniqueKey}`;
-
-        // const fileUrl = `testfile_${file.originalname}`;
+        const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+        const fileUrl = response.url;
         uploadedUrls.push(fileUrl);
       }
     }
@@ -282,16 +268,14 @@ export class EventsController {
         : JSON.parse(dto.deletedImages);
 
       for (const imageUrl of deleted) {
-        console.log('Deleted image url: ', imageUrl);
         const key = imageUrl.split('.amazonaws.com/')[1];
-        await this.s3Service.deleteObject(key, bucketName);
+        await this.s3Service.deleteObject(key);
       }
     }
 
     dto.images = mergedImages;
-    const { eventType, ...rest } = dto;
 
-    const result = await this.eventService.updateEvent(id, rest);
+    const result = await this.eventService.updateEvent(id, dto);
 
     return {
       success: true,
@@ -309,11 +293,22 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event not found' })
   async deleteEvent(@Param('id') id: string) {
-    const result = await this.eventService.deleteEvent(id);
+    await this.eventService.deleteEvent(id);
     return {
       success: true,
       message: 'Event deleted successfully',
-      data: result,
+    };
+  }
+
+  @Put(':id/publish')
+  async publishEvent(
+    @Param('id') id: string,
+    @Body() body: { publish: number },
+  ) {
+    await this.eventService.publishEvent(id, body.publish);
+    return {
+      success: true,
+      message: `Event ${body.publish ? 'published' : 'unpublished'} successfully`,
     };
   }
 
