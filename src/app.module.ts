@@ -5,7 +5,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CatalogModule } from './catalog/catalog.module';
 import { EventsModule } from './events/events.module';
-import { MasterModule } from './master/master.module';
 import { JwtStrategy } from './strategies/jwt.strategy';
 @Module({
   imports: [
@@ -17,7 +16,6 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     PostgresConnectionModule.forRoot(),
     CatalogModule, // ✅ this handles ProductCatalogRepo + Service + Controller
     EventsModule,
-    MasterModule,
     AwsModule.forRoot(),
   ],
   controllers: [AppController],

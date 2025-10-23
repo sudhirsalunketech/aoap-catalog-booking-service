@@ -1,6 +1,5 @@
 import {
   CreateProductDto,
-  DeleteProductAmenityDto,
   ProductCatalogMaster,
   S3Service,
 } from '@aoap/aoap-data-layer';
@@ -11,6 +10,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  HttpStatus,
   NotFoundException,
   Param,
   ParseIntPipe,
@@ -158,7 +158,7 @@ export class ProductCatalogController {
     );
   }
 
-  @Get('basicInfo')
+  @Get('basic-info')
   @ApiOperation({
     summary: 'Get basic info of active products (paginated)',
     description: 'Returns product list with limit and offset pagination',
@@ -188,7 +188,7 @@ export class ProductCatalogController {
     return this.catalogService.getProductDetail(id);
   }
 
-  @Post('basicInfo')
+  @Post('basic-info')
   @ApiOperation({ summary: 'Create product without images' })
   @ApiBody({
     description: 'Basic product creation',
@@ -230,6 +230,7 @@ export class ProductCatalogController {
     const createdProduct = await this.catalogService.createProduct(dto);
 
     return {
+      success: true,
       message: 'Product created successfully (no images)',
       product: createdProduct,
     };
@@ -297,6 +298,7 @@ export class ProductCatalogController {
     );
 
     return {
+      success: true,
       message: 'Images uploaded successfully',
       totalImages: updatedProduct.images.length,
       images: updatedProduct.images,
@@ -430,63 +432,77 @@ export class ProductCatalogController {
     return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
   }
 
-  @Post('productAmenities')
-  @ApiOperation({ summary: 'Create product-amenity mapping' })
+  @Post('product-amenities')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Create/Update/Delete product-amenity mapping' })
   @ApiBody({
     schema: {
-      type: 'object',
-      properties: {
-        productId: { type: 'number', example: 101 },
-        amenityId: { type: 'number', example: 6 },
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'number', example: 10 },
+          amenityId: { type: 'number', example: 6 },
+        },
+        required: ['productId', 'amenityId'],
       },
-      required: ['productId', 'amenityId'],
+      example: [
+        { productId: 10, amenityId: 6 },
+        { productId: 10, amenityId: 3 },
+        { productId: 10, amenityId: 1 },
+      ],
     },
   })
-  async createProductAmenity(@Body() body: any) {
-    return await this.catalogService.createProductCatalogAmenity(body);
-  }
-
-  @Put('productAmenities')
-  @ApiOperation({ summary: 'Update product-amenity mapping' })
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        productId: { type: 'number', example: 101 },
-        amenityId: { type: 'number', example: 6 },
-      },
-      required: ['productId', 'amenityId'],
-    },
-  })
-  async updateProductAmenity(@Body() body: any) {
-    return await this.catalogService.updateProductCatalogAmenity(body);
-  }
-
-  @Delete('productAmenities')
-  @ApiBody({ type: DeleteProductAmenityDto })
-  async deleteProductAmenity(
-    @Body(new ValidationPipe({ transform: true })) dto: DeleteProductAmenityDto,
+  async upsertProductAmenities(
+    @Body() body: { productId: number; amenityId: number }[],
   ) {
-    console.log('Received body:', dto);
-    return this.catalogService.deleteProductCatalogAmenity(
-      dto.productId,
-      dto.amenityId,
-    );
+    // 1️⃣ Validate input
+    if (!Array.isArray(body) || body.length === 0) {
+      throw new BadRequestException('Request body must be a non-empty array');
+    }
+
+    // 2️⃣ Call service
+    const result =
+      await this.catalogService.upsertProductCatalogAmenities(body);
+
+    // 3️⃣ Calculate totals
+    const total = result.data.length;
+    const failed = result.data.filter((r) => r.status === 'failed').length;
+    const success = total - failed;
+
+    // 4️⃣ Determine HTTP status
+    let statusCode: number;
+    let successFlag: boolean;
+    let message: string;
+
+    if (failed === total) {
+      // all failed
+      statusCode = HttpStatus.BAD_REQUEST;
+      successFlag = false;
+      message = 'All product-amenity updates failed';
+    } else if (failed > 0) {
+      // partial success
+      statusCode = 207; // HttpStatus.MULTI_STATUS
+      successFlag = false;
+      message = 'Some product-amenity updates failed';
+    } else {
+      // all success
+      statusCode = HttpStatus.OK;
+      successFlag = true;
+      message = 'All product-amenity mappings updated successfully';
+    }
+
+    // 5️⃣ Return formatted response
+    return {
+      statusCode,
+      success: successFlag,
+      message,
+      data: result.data, // service returns { status, added, kept, deleted, total, data }
+    };
   }
 
-  @Delete('productAmenities/:productId/:amenityId')
-  async deleteProductAmenity1(
-    @Param('productId', ParseIntPipe) productId: number,
-    @Param('amenityId', ParseIntPipe) amenityId: number,
-  ) {
-    console.log('Received params:', productId, amenityId);
-    return this.catalogService.deleteProductCatalogAmenity(
-      productId,
-      amenityId,
-    );
-  }
-
-  @Get('productAmenities')
+  @Get('product-amenities')
   @ApiOperation({ summary: 'Get all product-amenity mappings' })
   async getAllProductAmenities() {
     return await this.catalogService.getAllProductCatalogAmenities();
