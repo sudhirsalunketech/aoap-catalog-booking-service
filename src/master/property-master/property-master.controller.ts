@@ -27,7 +27,7 @@ import {
 import { FilesInterceptor } from '@nestjs/platform-express';
 
 @ApiTags('Catalog property master')
-@Controller('master/catalog/property-master')
+@Controller('master/catalog/property-masters')
 export class PropertyMasterController {
   constructor(private propertyMasterService: PropertyMasterService) {}
 

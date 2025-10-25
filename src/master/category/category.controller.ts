@@ -18,7 +18,7 @@ import {
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog master category')
-@Controller('master/catalog/category')
+@Controller('master/catalog/categories')
 export class CategoryController {
   constructor(private categoryService: CategoryService) {}
 
@@ -51,6 +51,12 @@ export class CategoryController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'inactive',
+    required: false,
+    example: 10,
+    description: 'To get inactive records or not',
+  })
   @ApiResponse({
     status: 200,
     description: 'Catalog categories retrieved successfully',
@@ -59,11 +65,13 @@ export class CategoryController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('inactive') inactive?: boolean,
   ) {
     return await this.categoryService.findAllCategories({
       search,
       page,
       limit,
+      inactive,
     });
   }
 
