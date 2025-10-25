@@ -1,6 +1,7 @@
 import {
+  CatalogPropertyMasterRepo,
+  CatalogSubCategoryRepo,
   CreateProductDto,
-  ProductCatalogAmenities,
   ProductCatalogMaster,
   ProductCatalogRepo,
   S3Service,
@@ -17,6 +18,8 @@ export class ProductCatalogService {
   constructor(
     private readonly productCatalogRepo: ProductCatalogRepo,
     private readonly s3: S3Service,
+    private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
+    private readonly subCategoryRepo: CatalogSubCategoryRepo,
   ) {}
 
   async getFilteredCatalog(
@@ -85,14 +88,14 @@ export class ProductCatalogService {
    */
   async createProduct(dto: CreateProductDto) {
     let uploaded: string[] = dto.images ?? [];
-    const property = await this.productCatalogRepo.findPropertyId(
+    const property = await this.propertyMasterRepo.findPropertyMasterById(
       dto.propertyId,
     );
     if (!property) {
       throw new NotFoundException(`Property ${dto.propertyId} not found`);
     }
 
-    const subCategory = await this.productCatalogRepo.findSubCategoryId(
+    const subCategory = await this.subCategoryRepo.findSubCategoryById(
       dto.subCategoryId,
     );
 
