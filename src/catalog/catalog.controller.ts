@@ -1,0 +1,510 @@
+import {
+  CreateProductDto,
+  ProductCatalogMaster,
+  S3Service,
+} from '@aoap/aoap-data-layer';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+  UploadedFiles,
+  UseGuards,
+  UseInterceptors,
+  ValidationPipe,
+} from '@nestjs/common';
+import { AuthGuard } from '@nestjs/passport';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { plainToInstance } from 'class-transformer';
+import { v4 as uuidv4 } from 'uuid';
+import { fileUploadConfig } from '../config/config'; // <-- import the config
+
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { validate } from 'class-validator';
+import { Code } from 'typeorm';
+import { ProductCatalogService } from './catalog.service';
+
+@ApiTags('Product Catalog')
+@Controller('/catalog')
+export class ProductCatalogController {
+  private maxImages: number;
+  constructor(
+    private readonly catalogService: ProductCatalogService,
+    private readonly s3Service: S3Service,
+  ) {}
+
+  @Get('list')
+  @ApiOperation({
+    summary: 'Get product catalog list (filtered or unfiltered)',
+    description:
+      'Returns all active products by default. You can filter by category, subcategory, or search keywords. Supports sorting and pagination using either page or offset.',
+  })
+  @ApiQuery({
+    name: 'category',
+    required: false,
+    type: String,
+    description: 'Filter by category name (e.g. Lodging, RV)',
+  })
+  @ApiQuery({
+    name: 'subCategory',
+    required: false,
+    type: String,
+    description: 'Filter by subcategory name',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search keyword for product name/description',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Number of records per page (default: 10)',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number for pagination (default: 1)',
+  })
+  @ApiQuery({
+    name: 'offset',
+    required: false,
+    type: Number,
+    description:
+      'Number of records to skip (alternative to page-based pagination). If provided, overrides the page parameter.',
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    type: String,
+    enum: [
+      'name',
+      'description',
+      'price',
+      'createdAt',
+      'updatedAt',
+      'productId',
+      'category',
+      'subCategory',
+      'date',
+    ],
+    description:
+      'Sort by any column (default: date). Examples: name, price, createdAt, category, etc.',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    type: String,
+    enum: ['ASC', 'DESC'],
+    description: 'Sort order (ASC or DESC, default: DESC)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Product catalog list with pagination and filters',
+    type: [ProductCatalogMaster],
+  })
+  async getFilteredCatalog(
+    @Query('category') category?: string,
+    @Query('subCategory') subCategory?: string,
+    @Query('search') search?: string,
+    @Query('limit') limit = 10,
+    @Query('page') page?: number,
+    @Query('offset') offset?: number,
+    @Query('sortBy')
+    sortBy:
+      | 'name'
+      | 'description'
+      | 'price'
+      | 'createdAt'
+      | 'updatedAt'
+      | 'productId'
+      | 'category'
+      | 'subCategory'
+      | 'date' = 'date',
+    @Query('sortOrder') sortOrder: 'ASC' | 'DESC' = 'DESC',
+  ) {
+    return this.catalogService.getFilteredCatalog(
+      category,
+      subCategory,
+      search,
+      limit,
+      page,
+      offset,
+      sortBy,
+      sortOrder,
+    );
+  }
+
+  @Get('basic-info')
+  @ApiOperation({
+    summary: 'Get basic info of active products (paginated)',
+    description: 'Returns product list with limit and offset pagination',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Number of records to fetch (default: 10)',
+  })
+  @ApiQuery({
+    name: 'offset',
+    required: false,
+    type: Number,
+    description: 'Offset for pagination (default: 0)',
+  })
+  async getProductBasicInfo(
+    @Query('limit') limit?: number,
+    @Query('offset') offset?: number,
+  ) {
+    return await this.catalogService.productBasicInfo(limit, offset);
+  }
+
+  @Get('detail/:id')
+  @ApiOperation({ summary: 'Get catalog product details' })
+  async getProductDetail(@Param('id') id: number) {
+    return this.catalogService.getProductDetail(id);
+  }
+
+  @Post('basic-info')
+  @ApiOperation({ summary: 'Create product without images' })
+  @ApiBody({
+    description: 'Basic product creation',
+    schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', example: 'Luxury Villa' },
+        title: { type: 'string', example: 'Luxury Beach Villa' },
+        description: {
+          type: 'string',
+          example: 'Beautiful villa with sea view',
+        },
+        overview: {
+          type: 'string',
+          example: 'This villa is located near the beach.',
+        },
+        propertyId: { type: 'number', example: 1 },
+        subCategoryId: { type: 'number', example: 2 },
+        attributes: {
+          type: 'object',
+          example: { size: '2000 sqft', rooms: 3 },
+        },
+      },
+    },
+  })
+  async createBasic(@Body() body: any) {
+    const dto = plainToInstance(CreateProductDto, {
+      ...body,
+      propertyId: Number(body.propertyId),
+      subCategoryId: Number(body.subCategoryId),
+      images: [],
+    });
+
+    const errors = await validate(dto);
+    if (errors.length > 0) {
+      throw new BadRequestException(errors);
+    }
+
+    const createdProduct = await this.catalogService.createProduct(dto);
+
+    return {
+      success: true,
+      message: 'Product created successfully (no images)',
+      product: createdProduct,
+    };
+  }
+
+  @Patch('images')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
+  @ApiOperation({ summary: 'Upload and append images to existing product' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 1 },
+        updatedBy: { type: 'string', example: 'admin_user' },
+        images: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Images uploaded successfully' })
+  @ApiResponse({ status: 404, description: 'Product not found' })
+  async uploadImages(
+    @Body('productId') productId: number,
+    @Body('updatedBy') updatedBy: string,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    if (!productId) {
+      throw new BadRequestException('productId is required');
+    }
+
+    if (!files?.length) {
+      throw new BadRequestException('No images uploaded');
+    }
+
+    const bucketName = process.env.AWS_S3_BUCKET;
+    const uploadedUrls: string[] = [];
+
+    // Upload each file to S3
+    for (const file of files) {
+      const originalName = file.originalname;
+      const fileExtension = originalName.split('.').pop(); // get file extension
+
+      // 🧹 Sanitize filename: remove spaces & special chars
+      const baseName = originalName
+        .replace(/\.[^/.]+$/, '') // remove extension
+        .replace(/[^a-zA-Z0-9 ]/g, '') // remove special chars except spaces
+        .replace(/\s+(\w)/g, (_, c) => c.toUpperCase()) // convert spaces to camelCase
+        .replace(/^\w/, (c) => c.toLowerCase()); // lowercase first letter
+
+      const uniqueKey = `public/catalog/${baseName}-${uuidv4()}.${fileExtension}`;
+      const s3ImgUrl = await this.s3Service.putObject(uniqueKey, file.buffer);
+      uploadedUrls.push(s3ImgUrl.url);
+    }
+
+    // Add images in DB
+    const updatedProduct = await this.catalogService.addProductImages(
+      productId,
+      uploadedUrls,
+      updatedBy,
+    );
+
+    return {
+      success: true,
+      message: 'Images uploaded successfully',
+      totalImages: updatedProduct.images.length,
+      images: updatedProduct.images,
+    };
+  }
+
+  // Soft Delete Product (Deactivate)
+
+  @Delete('images')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Delete a specific product image' })
+  @ApiBody({
+    schema: {
+      example: {
+        productId: 1,
+        imageUrl: 'https://domain/entity/folder/sample-image.webp',
+        updatedBy: 'admin_user',
+        updatedAt: '2025-10-15T11:00:00Z',
+      },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Image deleted successfully.' })
+  @ApiResponse({ status: 404, description: 'Product or image not found' })
+  async deleteImage(
+    @Body('productId') productId: number,
+    @Body('imageUrl') imageUrl: string,
+    @Body('updatedBy') updatedBy: string,
+    @Body('updatedAt') updatedAt: string,
+  ) {
+    if (!productId || !imageUrl) {
+      throw new BadRequestException('productId and imageUrl are required');
+    }
+
+    return await this.catalogService.deleteProductImage(
+      productId,
+      imageUrl,
+      updatedBy,
+      updatedAt,
+    );
+  }
+
+  @Post('publish')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update only the publish status of a product' })
+  @ApiBody({
+    description: 'Pass productId and publish value (true/false)',
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 5 },
+        publish: { type: 'boolean', example: true },
+      },
+    },
+  })
+  async updatePublish(@Body() body: any) {
+    const { productId, publish } = body;
+
+    if (!productId || publish === undefined) {
+      throw new BadRequestException('productId and publish value are required');
+    }
+
+    return await this.catalogService.updateProductPublishStatus(
+      Number(productId),
+      Boolean(publish),
+    );
+  }
+
+  @Delete(':id')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Soft delete (deactivate) a product' })
+  @ApiParam({
+    name: 'id',
+    type: Number,
+    example: 101,
+    description: 'Product ID',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Product deactivated successfully',
+    schema: {
+      example: {
+        message: 'Product deactivated successfully',
+        product: {
+          productId: 101,
+          name: 'Luxury Villa',
+          isActive: false,
+          updatedBy: 'admin',
+          updatedAt: '2025-10-14T10:30:00.000Z',
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 404, description: 'Product not found' })
+  // @UseGuards(AuthGuard('jwt')) // ✅ enable when JWT is ready
+  // @ApiBearerAuth('JWT-auth')
+  async softDelete(@Param('id', ParseIntPipe) id: number) {
+    return this.catalogService.updateProductStatus(id, false, '1'); // TODO: replace 'admin' with actual user
+  }
+  // 🔄 Restore Product (Activate)
+  @Patch(':id/restore')
+  @ApiOperation({ summary: 'Restore (activate) a soft-deleted product' })
+  @ApiParam({
+    name: 'id',
+    type: Number,
+    example: 101,
+    description: 'Product ID',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Product restored successfully',
+    schema: {
+      example: {
+        message: 'Product restored successfully',
+        product: {
+          productId: 101,
+          name: 'Luxury Villa',
+          isActive: true,
+          updatedBy: 'admin',
+          updatedAt: '2025-10-14T10:35:00.000Z',
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 404, description: 'Product not found' })
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  async restore(@Param('id', ParseIntPipe) id: number) {
+    return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
+  }
+
+  @Post('product-amenities')
+  // @UseGuards(AuthGuard('jwt'))
+  // @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Create/Update/Delete product-amenity mapping' })
+  @ApiBody({
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'number', example: 10 },
+          amenityId: { type: 'number', example: 6 },
+        },
+        required: ['productId', 'amenityId'],
+      },
+      example: [
+        { productId: 10, amenityId: 6 },
+        { productId: 10, amenityId: 3 },
+        { productId: 10, amenityId: 1 },
+      ],
+    },
+  })
+  async upsertProductAmenities(
+    @Body() body: { productId: number; amenityId: number }[],
+  ) {
+    // 1️⃣ Validate input
+    if (!Array.isArray(body) || body.length === 0) {
+      throw new BadRequestException('Request body must be a non-empty array');
+    }
+
+    // 2️⃣ Call service
+    const result =
+      await this.catalogService.upsertProductCatalogAmenities(body);
+
+    // 3️⃣ Calculate totals
+    const total = result.data.length;
+    const failed = result.data.filter((r) => r.status === 'failed').length;
+    const success = total - failed;
+
+    // 4️⃣ Determine HTTP status
+    let statusCode: number;
+    let successFlag: boolean;
+    let message: string;
+
+    if (failed === total) {
+      // all failed
+      statusCode = HttpStatus.BAD_REQUEST;
+      successFlag = false;
+      message = 'All product-amenity updates failed';
+    } else if (failed > 0) {
+      // partial success
+      statusCode = 207; // HttpStatus.MULTI_STATUS
+      successFlag = false;
+      message = 'Some product-amenity updates failed';
+    } else {
+      // all success
+      statusCode = HttpStatus.OK;
+      successFlag = true;
+      message = 'All product-amenity mappings updated successfully';
+    }
+
+    // 5️⃣ Return formatted response
+    return {
+      statusCode,
+      success: successFlag,
+      message,
+      data: result.data, // service returns { status, added, kept, deleted, total, data }
+    };
+  }
+
+  @Get('product-amenities')
+  @ApiOperation({ summary: 'Get all product-amenity mappings' })
+  async getAllProductAmenities() {
+    return await this.catalogService.getAllProductCatalogAmenities();
+  }
+}

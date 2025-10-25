@@ -2,6 +2,7 @@
 /dist
 /node_modules
 /build
+/keys
 
 # Logs
 logs
@@ -46,6 +47,7 @@ lerna-debug.log*
 .temp
 .tmp
 *.zip
+*.tgz
 
 # Runtime data
 pids

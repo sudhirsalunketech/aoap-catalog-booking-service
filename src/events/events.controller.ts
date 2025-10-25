@@ -1,31 +1,54 @@
 import {
+  EventsRepo,
+  S3Service,
+  CreateEventMasterDto,
+  CreateEventTypeDto,
+  UpdateEventMasterDto,
+  UpdateEventTypeDto,
+} from '@aoap/aoap-data-layer';
+import {
+  Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
   Post,
   Put,
-  Delete,
-  Param,
-  Body,
   Query,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiTags, ApiQuery } from '@nestjs/swagger';
-import { EventsRepo } from '@aoap/aoap-data-layer';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
-  CreateEventTypeDto,
-  UpdateEventTypeDto,
-  CreateEventMasterDto,
-  UpdateEventMasterDto,
-} from './dto';
+  ApiConsumes,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 
 @ApiTags('Events')
 @Controller('events')
 export class EventsController {
-  constructor(private readonly eventService: EventsRepo) {}
+  constructor(
+    private readonly eventService: EventsRepo,
+    private readonly s3Service: S3Service,
+  ) {}
 
   // ---------- EventType endpoints ----------
   @Post('types')
+  @HttpCode(201)
+  @ApiOperation({ summary: 'Create a new event type' })
+  @ApiResponse({
+    status: 201,
+    description: 'Event type created successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid input data' })
   async createType(@Body() dto: CreateEventTypeDto) {
-    const result = await this.eventService.createEventType(dto);
+    const result = await this.eventService.createType(dto);
     return {
       success: true,
       message: 'Event type created successfully',
@@ -34,8 +57,13 @@ export class EventsController {
   }
 
   @Get('types')
-  async getTypes() {
-    const result = await this.eventService.getEventTypes();
+  @ApiOperation({ summary: 'Get all event types' })
+  @ApiResponse({
+    status: 200,
+    description: 'List of all event types retrieved successfully',
+  })
+  async findAllTypes() {
+    const result = await this.eventService.findAllTypes();
     return {
       success: true,
       message: 'Event types retrieved successfully',
@@ -43,9 +71,36 @@ export class EventsController {
     };
   }
 
+  @Get('types/:id')
+  @ApiOperation({ summary: 'Get event type by ID' })
+  @ApiParam({ name: 'id', type: Number, description: 'Event type ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Event type data retrieved successfully',
+  })
+  @ApiResponse({ status: 404, description: 'Event type not found' })
+  async findTypeById(@Param('id', ParseIntPipe) id: number) {
+    const result = await this.eventService.findTypeById(id);
+    return {
+      success: true,
+      message: 'Event type data retrieved successfully',
+      data: result,
+    };
+  }
+
   @Put('types/:id')
-  async updateType(@Param('id') id: string, @Body() dto: UpdateEventTypeDto) {
-    const result = await this.eventService.updateEventType(id, dto);
+  @ApiOperation({ summary: 'Update an existing event type' })
+  @ApiParam({ name: 'id', type: Number, description: 'Event type ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Event type updated successfully',
+  })
+  @ApiResponse({ status: 404, description: 'Event type not found' })
+  async updateType(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateEventTypeDto,
+  ) {
+    const result = await this.eventService.updateType(id, dto);
     return {
       success: true,
       message: 'Event type updated successfully',
@@ -54,21 +109,50 @@ export class EventsController {
   }
 
   @Delete('types/:id')
-  async deleteType(@Param('id') id: string) {
-    const result = await this.eventService.deleteEventType(id);
+  @ApiOperation({ summary: 'Delete an event type' })
+  @ApiParam({ name: 'id', type: Number, description: 'Event type ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Event type deleted successfully',
+  })
+  @ApiResponse({ status: 404, description: 'Event type not found' })
+  async deleteType(@Param('id', ParseIntPipe) id: number) {
+    await this.eventService.deleteType(id);
     return {
       success: true,
       message: 'Event type deleted successfully',
-      data: result,
     };
   }
 
   // ---------- EventMaster endpoints ----------
   @Post()
-  async createEvent(@Body() dto: CreateEventMasterDto) {
+  @HttpCode(201)
+  @ApiOperation({ summary: 'Create a new event' })
+  @ApiConsumes('multipart/form-data')
+  @ApiResponse({
+    status: 201,
+    description: 'Event created successfully',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid event data' })
+  @UseInterceptors(FilesInterceptor('images'))
+  async createEvent(
+    @UploadedFiles() files: Express.Multer.File[],
+    @Body() dto: CreateEventMasterDto,
+  ) {
     // Auto-generate event code
-    const eventCode = this.generateEventCode(dto.name);
+    const eventCode = this.generateEventCode(dto.title);
     dto.eventCode = eventCode;
+
+    const uploadedUrls: string[] = [];
+
+    for (const file of files) {
+      const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
+      const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+      const fileUrl = response.url;
+      uploadedUrls.push(fileUrl);
+    }
+
+    dto.images = uploadedUrls;
 
     const result = await this.eventService.createEvent(dto);
     return {
@@ -79,15 +163,30 @@ export class EventsController {
   }
 
   @Get()
-  @ApiQuery({ name: 'search', required: false })
-  @ApiQuery({ name: 'page', required: false, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  @ApiOperation({ summary: 'Get all events with optional search & pagination' })
+  @ApiQuery({ name: 'search', required: false, description: 'Search keyword' })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    example: 1,
+    description: 'Page number for pagination',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    example: 10,
+    description: 'Number of records per page',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Events retrieved successfully',
+  })
   async getEvents(
     @Query('search') search?: string,
     @Query('page') page = 1,
     @Query('limit') limit = 10,
   ) {
-    const result = await this.eventService.getEvents(search, +page, +limit);
+    const result = await this.eventService.findAllEvents(search, +page, +limit);
     return {
       success: true,
       message: 'Events retrieved successfully',
@@ -96,8 +195,15 @@ export class EventsController {
   }
 
   @Get(':id')
+  @ApiOperation({ summary: 'Get event by ID' })
+  @ApiParam({ name: 'id', type: String, description: 'Event ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Event data fetched successfully',
+  })
+  @ApiResponse({ status: 404, description: 'Event not found' })
   async getEventById(@Param('id') id: string) {
-    const result = await this.eventService.getEventById(id);
+    const result = await this.eventService.findEventById(id);
     return {
       success: true,
       message: 'Event data fetched successfully',
@@ -106,16 +212,71 @@ export class EventsController {
   }
 
   @Put(':id')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Update an existing event' })
+  @ApiParam({ name: 'id', type: String, description: 'Event ID' })
+  @ApiConsumes('multipart/form-data')
+  @ApiResponse({
+    status: 200,
+    description: 'Event updated successfully',
+  })
+  @ApiResponse({ status: 404, description: 'Event not found' })
+  @UseInterceptors(FilesInterceptor('images'))
   async updateEvent(
     @Param('id') id: string,
+    @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdateEventMasterDto,
   ) {
-    // If name is updated, regenerate event code
-    if (dto.name) {
-      dto.eventCode = this.generateEventCode(dto.name);
+    // If title is updated, regenerate event code
+    if (dto.title) {
+      dto.eventCode = this.generateEventCode(dto.title);
     }
 
+    // Handle new image uploads
+    const uploadedUrls: string[] = [];
+
+    if (files && files.length > 0) {
+      for (const file of files) {
+        // Handle S3 upload
+        const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
+        const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+        const fileUrl = response.url;
+        uploadedUrls.push(fileUrl);
+      }
+    }
+
+    let mergedImages: string[] = [];
+
+    // add the images with the existing ones
+    if (dto.existingImages) {
+      try {
+        const existing = Array.isArray(dto.existingImages)
+          ? dto.existingImages
+          : JSON.parse(dto.existingImages);
+        mergedImages = [...existing, ...uploadedUrls];
+      } catch {
+        mergedImages = uploadedUrls;
+      }
+    } else {
+      mergedImages = uploadedUrls;
+    }
+
+    // delete the deleted images from the bucket
+    if (dto.deletedImages) {
+      const deleted = Array.isArray(dto.deletedImages)
+        ? dto.deletedImages
+        : JSON.parse(dto.deletedImages);
+
+      for (const imageUrl of deleted) {
+        const key = imageUrl.split('.amazonaws.com/')[1];
+        await this.s3Service.deleteObject(key);
+      }
+    }
+
+    dto.images = mergedImages;
+
     const result = await this.eventService.updateEvent(id, dto);
+
     return {
       success: true,
       message: 'Event updated successfully',
@@ -124,25 +285,41 @@ export class EventsController {
   }
 
   @Delete(':id')
+  @ApiOperation({ summary: 'Delete an event by ID' })
+  @ApiParam({ name: 'id', type: String, description: 'Event ID' })
+  @ApiResponse({
+    status: 200,
+    description: 'Event deleted successfully',
+  })
+  @ApiResponse({ status: 404, description: 'Event not found' })
   async deleteEvent(@Param('id') id: string) {
-    const result = await this.eventService.deleteEvent(id);
+    await this.eventService.deleteEvent(id);
     return {
       success: true,
       message: 'Event deleted successfully',
-      data: result,
+    };
+  }
+
+  @Put(':id/publish')
+  async publishEvent(
+    @Param('id') id: string,
+    @Body() body: { publish: number },
+  ) {
+    await this.eventService.publishEvent(id, body.publish);
+    return {
+      success: true,
+      message: `Event ${body.publish ? 'published' : 'unpublished'} successfully`,
     };
   }
 
   // ---------- Utility: event code generator ----------
-  private generateEventCode(name: string): string {
-    // Convert event name to uppercase, replace spaces with underscores
-    const baseCode = name
+  private generateEventCode(title: string): string {
+    const baseCode = title
       .trim()
       .toUpperCase()
       .replace(/\s+/g, '_')
       .replace(/[^A-Z0-9_]/g, '');
 
-    // Add a short timestamp for uniqueness
     const timestamp = Date.now().toString().slice(-5);
     return `EVT_${baseCode}_${timestamp}`;
   }
