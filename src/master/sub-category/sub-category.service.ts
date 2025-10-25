@@ -20,17 +20,23 @@ export class SubCategoryService {
 
   async findAllSubCategories({
     search,
+    categoryCode,
     page,
     limit,
+    inactive = false,
   }: {
     search?: string;
+    categoryCode?: string;
     page?: number;
     limit?: number;
+    inactive?: boolean;
   }) {
     const result = await this.catalogSubCategory.findAllSubCategories(
       search,
+      categoryCode,
       page,
       limit,
+      inactive,
     );
     return {
       success: true,

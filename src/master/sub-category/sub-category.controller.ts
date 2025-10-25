@@ -18,7 +18,7 @@ import {
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog master sub category')
-@Controller('master/catalog/sub-category')
+@Controller('master/catalog/sub-categories')
 export class SubCategoryController {
   constructor(private subCategoryService: SubCategoryService) {}
 
@@ -40,6 +40,11 @@ export class SubCategoryController {
   })
   @ApiQuery({ name: 'search', required: false, description: 'Search keyword' })
   @ApiQuery({
+    name: 'categoryCode',
+    required: false,
+    description: 'Enter category code',
+  })
+  @ApiQuery({
     name: 'page',
     required: false,
     example: 1,
@@ -51,19 +56,29 @@ export class SubCategoryController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'inactive',
+    required: false,
+    example: 10,
+    description: 'To get inactive records or not',
+  })
   @ApiResponse({
     status: 200,
     description: 'Catalog sub categories retrieved successfully',
   })
   async findAllSubCategories(
     @Query('search') search?: string,
+    @Query('categoryCode') categoryCode?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('inactive') inactive?: boolean,
   ) {
     return await this.subCategoryService.findAllSubCategories({
       search,
+      categoryCode,
       page,
       limit,
+      inactive,
     });
   }
 

@@ -22,15 +22,18 @@ export class CategoryService {
     search,
     page,
     limit,
+    inactive,
   }: {
     search?: string;
     page?: number;
     limit?: number;
+    inactive?: boolean;
   }) {
     const result = await this.catalogCategory.findAllCategories(
       search,
       page,
       limit,
+      inactive,
     );
     return {
       success: true,
