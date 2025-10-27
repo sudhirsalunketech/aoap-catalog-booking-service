@@ -5,6 +5,7 @@ import {
   UpdatePropertyMasterDto,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
+import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class PropertyMasterService {
@@ -92,7 +93,9 @@ export class PropertyMasterService {
 
     if (Array.isArray(files) && files.length > 0) {
       for (const file of files) {
-        const uniqueKey = `public/catalog/property-masters/${Date.now()}-${file.originalname}`;
+        const fileData = file.originalname?.split('.');
+        const fileExtension = fileData[fileData.length - 1];
+        const uniqueKey = `public/catalog/property-masters/${uuidv4()}.${fileExtension}`;
         const response = await this.s3Service.putObject(uniqueKey, file.buffer);
         const fileUrl = response.url;
         uploadedUrls.push(fileUrl);

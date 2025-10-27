@@ -5,6 +5,7 @@ import {
   UpdatePropertyAmenityDto,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
+import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class PropertyAmenitiesService {
@@ -94,7 +95,9 @@ export class PropertyAmenitiesService {
 
     if (Array.isArray(files) && files.length > 0) {
       for (const file of files) {
-        const uniqueKey = `public/catalog/property-amenities/${Date.now()}-${file.originalname}`;
+        const fileData = file.originalname?.split('.');
+        const fileExtension = fileData[fileData.length - 1];
+        const uniqueKey = `public/catalog/property-amenities/${uuidv4()}.${fileExtension}`;
         const response = await this.s3Service.putObject(uniqueKey, file.buffer);
         const fileUrl = response.url;
         uploadedUrls.push(fileUrl);

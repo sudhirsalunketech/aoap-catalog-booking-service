@@ -29,6 +29,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { v4 as uuidv4 } from 'uuid';
 
 @ApiTags('Events')
 @Controller('events')
@@ -146,7 +147,10 @@ export class EventsController {
     const uploadedUrls: string[] = [];
 
     for (const file of files) {
-      const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
+      const fileData = file.originalname?.split('.');
+      const fileExtension = fileData[fileData.length - 1];
+
+      const uniqueKey = `public/events/${uuidv4()}.${fileExtension}`;
       const response = await this.s3Service.putObject(uniqueKey, file.buffer);
       const fileUrl = response.url;
       uploadedUrls.push(fileUrl);
@@ -238,7 +242,9 @@ export class EventsController {
     if (files && files.length > 0) {
       for (const file of files) {
         // Handle S3 upload
-        const uniqueKey = `public/events/${Date.now()}-${file.originalname}`;
+        const fileData = file.originalname?.split('.');
+        const fileExtension = fileData[fileData.length - 1];
+        const uniqueKey = `public/events/${uuidv4()}.${fileExtension}`;
         const response = await this.s3Service.putObject(uniqueKey, file.buffer);
         const fileUrl = response.url;
         uploadedUrls.push(fileUrl);
