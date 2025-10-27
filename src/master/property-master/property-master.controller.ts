@@ -10,6 +10,7 @@ import {
   Put,
   Query,
   UploadedFiles,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import {
@@ -18,6 +19,7 @@ import {
 } from '@aoap/aoap-data-layer';
 import { PropertyMasterService } from './property-master.service';
 import {
+  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiQuery,
@@ -25,8 +27,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog property master')
+@UseGuards(AuthGuard('jwt'))
+@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/property-masters')
 export class PropertyMasterController {
   constructor(private propertyMasterService: PropertyMasterService) {}

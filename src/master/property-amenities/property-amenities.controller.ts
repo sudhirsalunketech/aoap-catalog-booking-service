@@ -10,9 +10,11 @@ import {
   Put,
   Query,
   UploadedFiles,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiQuery,
@@ -25,8 +27,11 @@ import {
   UpdatePropertyAmenityDto,
 } from '@aoap/aoap-data-layer';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog master property amenities')
+@UseGuards(AuthGuard('jwt'))
+@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/property-amenities')
 export class PropertyAmenitiesController {
   constructor(private propertyAmenitiesService: PropertyAmenitiesService) {}
