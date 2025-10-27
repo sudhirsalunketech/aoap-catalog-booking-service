@@ -459,6 +459,79 @@ export class ProductCatalogService {
     };
   }
 
+  async upsertProductCatalogUnits(
+    units: {
+      productId: number;
+      unitCode: string;
+      status: string;
+      location?: Record<string, any>;
+      name?: string;
+      isActive?: boolean;
+    }[],
+    actionName?: string,
+    actionDate?: string,
+  ) {
+    if (!Array.isArray(units) || units.length === 0) {
+      throw new BadRequestException('Units array must be non-empty');
+    }
+
+    const results: any[] = [];
+
+    for (const unit of units) {
+      try {
+        const existingUnit =
+          await this.productCatalogRepo.getUnitByCodeAndProduct(
+            unit.productId,
+            unit.unitCode,
+          );
+
+        if (existingUnit) {
+          // ✅ Update existing
+          await this.productCatalogRepo.updateUnit(existingUnit.unitId, {
+            ...unit,
+            updatedBy: actionName || 'system',
+            updatedAt: actionDate ? new Date(actionDate) : new Date(),
+          });
+
+          results.push({
+            productId: unit.productId,
+            unitCode: unit.unitCode,
+            status: 'updated',
+            message: 'Unit updated successfully',
+          });
+        } else {
+          // ✅ Insert new
+          await this.productCatalogRepo.insertUnit({
+            ...unit,
+            createdBy: actionName || 'system',
+            createdAt: actionDate ? new Date(actionDate) : new Date(),
+          });
+
+          results.push({
+            productId: unit.productId,
+            unitCode: unit.unitCode,
+            status: 'created',
+            message: 'Unit added successfully',
+          });
+        }
+      } catch (error) {
+        results.push({
+          productId: unit.productId,
+          unitCode: unit.unitCode,
+          status: 'failed',
+          message: error.message,
+        });
+      }
+    }
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Units processed successfully',
+      data: results,
+    };
+  }
+
   async getAllProductCatalogAmenities() {
     return this.productCatalogRepo.getAll();
   }

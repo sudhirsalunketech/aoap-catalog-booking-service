@@ -502,6 +502,107 @@ export class ProductCatalogController {
     };
   }
 
+  @Post('product-amenities-units')
+  @ApiOperation({
+    summary: 'Create/Update/Delete product-amenity and product-unit mappings',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        amenities: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              productId: { type: 'number', example: 10 },
+              amenityId: { type: 'number', example: 6 },
+            },
+            required: ['productId', 'amenityId'],
+          },
+          example: [
+            { productId: 10, amenityId: 6 },
+            { productId: 10, amenityId: 3 },
+            { productId: 10, amenityId: 1 },
+          ],
+        },
+        units: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              productId: { type: 'number', example: 10 },
+              unitCode: { type: 'string', example: 'U001' },
+              status: { type: 'string', example: 'maintenance' },
+              location: { type: 'object', example: { floor: '2', wing: 'A' } },
+              name: { type: 'string', example: 'Deluxe Room' },
+              isActive: { type: 'boolean', example: true },
+            },
+            required: ['productId', 'unitCode', 'status'],
+          },
+          example: [
+            {
+              productId: 10,
+              unitCode: 'U001',
+              status: 'maintenance',
+              location: { floor: '2' },
+              name: 'Deluxe Room',
+              isActive: true,
+            },
+          ],
+        },
+        actionName: { type: 'string', example: 'admin' },
+        actionDate: { type: 'string', example: '2025-10-27T12:00:00Z' },
+      },
+    },
+  })
+  async upsertProductAmenitiesAndUnits(
+    @Body()
+    body: {
+      amenities?: { productId: number; amenityId: number }[];
+      units?: {
+        productId: number;
+        unitCode: string;
+        status: string;
+        location?: Record<string, any>;
+        name?: string;
+        isActive?: boolean;
+      }[];
+      actionName?: string;
+      actionDate?: string;
+    },
+  ) {
+    const { amenities = [], units = [], actionName, actionDate } = body;
+
+    if (!amenities.length && !units.length) {
+      throw new BadRequestException(
+        'Request body must include at least amenities or units array',
+      );
+    }
+
+    const responses: any = {};
+
+    if (amenities.length > 0) {
+      responses.amenities =
+        await this.catalogService.upsertProductCatalogAmenities(amenities);
+    }
+
+    if (units.length > 0) {
+      responses.units = await this.catalogService.upsertProductCatalogUnits(
+        units,
+        actionName,
+        actionDate,
+      );
+    }
+
+    return {
+      statusCode: HttpStatus.OK,
+      success: true,
+      message: 'Product amenities and units processed successfully',
+      data: responses,
+    };
+  }
+
   @Get('product-amenities')
   @ApiOperation({ summary: 'Get all product-amenity mappings' })
   async getAllProductAmenities() {
