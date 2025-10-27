@@ -34,18 +34,13 @@ export class PropertyMasterController {
   @Post()
   @HttpCode(201)
   @ApiOperation({ summary: 'Create a new property master' })
-  @ApiConsumes('multipart/form-data')
   @ApiResponse({
     status: 201,
     description: 'Property master created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  @UseInterceptors(FilesInterceptor('images'))
-  async createPropertyMaster(
-    @UploadedFiles() files: Express.Multer.File[],
-    @Body() dto: CreatePropertyMasterDto,
-  ) {
-    return await this.propertyMasterService.createPropertyMaster(files, dto);
+  async createPropertyMaster(@Body() dto: CreatePropertyMasterDto) {
+    return await this.propertyMasterService.createPropertyMaster(dto);
   }
 
   @Get()
@@ -65,6 +60,12 @@ export class PropertyMasterController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'inactive',
+    required: false,
+    example: 10,
+    description: 'To get the data of inactive or not',
+  })
   @ApiResponse({
     status: 200,
     description: 'Property masters retrieved successfully',
@@ -73,31 +74,38 @@ export class PropertyMasterController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('inactive') inactive?: boolean,
   ) {
     return await this.propertyMasterService.findAllPropertyMasters({
       search,
       page,
       limit,
+      inactive,
     });
   }
 
+  @Get(':id')
+  async findPropertyMasterById(@Param('id', ParseIntPipe) id: number) {
+    return await this.propertyMasterService.findPropertyMasterById(id);
+  }
+
   @Put(':id')
-  @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('images'))
   async updatePropertyMasterById(
     @Param('id', ParseIntPipe) id: number,
-    @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdatePropertyMasterDto,
   ) {
-    return await this.propertyMasterService.updatePropertyMaster(
-      id,
-      files,
-      dto,
-    );
+    return await this.propertyMasterService.updatePropertyMaster(id, dto);
   }
 
   @Delete(':id')
   async deletePropertyMasterById(@Param('id', ParseIntPipe) id: number) {
     return await this.propertyMasterService.deletePropertyMaster(id);
+  }
+
+  @Post('/upload/images')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
+  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return await this.propertyMasterService.uploadImages(files);
   }
 }

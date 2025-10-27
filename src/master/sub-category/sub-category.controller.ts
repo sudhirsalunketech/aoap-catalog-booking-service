@@ -82,6 +82,11 @@ export class SubCategoryController {
     });
   }
 
+  @Get(':id')
+  async findSubCategoryById(@Param('id', ParseIntPipe) id: number) {
+    return await this.subCategoryService.findSubCategoryById(id);
+  }
+
   @Put(':id')
   async updateSubCategoryById(
     @Param('id', ParseIntPipe) id: number,

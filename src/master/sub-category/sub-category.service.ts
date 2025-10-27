@@ -18,6 +18,15 @@ export class SubCategoryService {
     };
   }
 
+  async findSubCategoryById(id: number) {
+    const result = await this.catalogSubCategory.findSubCategoryById(id);
+    return {
+      success: true,
+      message: 'Catalog sub category data retrieved successfully',
+      data: result,
+    };
+  }
+
   async findAllSubCategories({
     search,
     categoryCode,

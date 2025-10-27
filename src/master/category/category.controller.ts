@@ -75,6 +75,11 @@ export class CategoryController {
     });
   }
 
+  @Get(':id')
+  async findCategoryById(@Param('id', ParseIntPipe) id: number) {
+    return await this.categoryService.findCategoryById(id);
+  }
+
   @Put(':id')
   async updateCategoryById(
     @Param('id', ParseIntPipe) id: number,

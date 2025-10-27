@@ -13,21 +13,7 @@ export class PropertyMasterService {
     private s3Service: S3Service,
   ) {}
 
-  async createPropertyMaster(
-    files: Express.Multer.File[],
-    dto: CreatePropertyMasterDto,
-  ) {
-    const uploadedUrls: string[] = [];
-
-    for (const file of files) {
-      const uniqueKey = `public/catalog/property-master/${Date.now()}-${file.originalname}`;
-      const response = await this.s3Service.putObject(uniqueKey, file.buffer);
-      const fileUrl = response.url;
-      uploadedUrls.push(fileUrl);
-    }
-
-    dto.images = uploadedUrls;
-
+  async createPropertyMaster(dto: CreatePropertyMasterDto) {
     const result = await this.catalogPropertyMaster.createPropertyMaster(dto);
     return {
       success: true,
@@ -36,19 +22,31 @@ export class PropertyMasterService {
     };
   }
 
+  async findPropertyMasterById(id: number) {
+    const result = await this.catalogPropertyMaster.findPropertyMasterById(id);
+    return {
+      success: true,
+      message: 'Property master data retrieved successfully',
+      data: result,
+    };
+  }
+
   async findAllPropertyMasters({
     search,
     page,
     limit,
+    inactive,
   }: {
     search?: string;
     page?: number;
     limit?: number;
+    inactive?: boolean;
   }) {
     const result = await this.catalogPropertyMaster.findAllPropertyMaster(
       search,
       page,
       limit,
+      inactive,
     );
     return {
       success: true,
@@ -57,40 +55,7 @@ export class PropertyMasterService {
     };
   }
 
-  async updatePropertyMaster(
-    id: number,
-    files: Express.Multer.File[],
-    dto: UpdatePropertyMasterDto,
-  ) {
-    // Handle new image uploads
-    const uploadedUrls: string[] = [];
-
-    if (files && files.length > 0) {
-      for (const file of files) {
-        // Handle S3 upload
-        const uniqueKey = `public/catalog/property-master/${Date.now()}-${file.originalname}`;
-        const response = await this.s3Service.putObject(uniqueKey, file.buffer);
-        const fileUrl = response.url;
-        uploadedUrls.push(fileUrl);
-      }
-    }
-
-    let mergedImages: string[] = [];
-
-    // add the images with the existing ones
-    if (dto.existingImages) {
-      try {
-        const existing = Array.isArray(dto.existingImages)
-          ? dto.existingImages
-          : JSON.parse(dto.existingImages);
-        mergedImages = [...existing, ...uploadedUrls];
-      } catch {
-        mergedImages = uploadedUrls;
-      }
-    } else {
-      mergedImages = uploadedUrls;
-    }
-
+  async updatePropertyMaster(id: number, dto: UpdatePropertyMasterDto) {
     // delete the deleted images from the bucket
     if (dto.deletedImages) {
       const deleted = Array.isArray(dto.deletedImages)
@@ -102,8 +67,6 @@ export class PropertyMasterService {
         await this.s3Service.deleteObject(key);
       }
     }
-
-    dto.images = mergedImages;
 
     const result = await this.catalogPropertyMaster.updatePropertyMaster(
       id,
@@ -121,6 +84,24 @@ export class PropertyMasterService {
     return {
       success: true,
       message: 'Property master deleted successfully',
+    };
+  }
+
+  async uploadImages(files: Express.Multer.File[]) {
+    const uploadedUrls: string[] = [];
+
+    if (Array.isArray(files) && files.length > 0) {
+      for (const file of files) {
+        const uniqueKey = `public/catalog/property-masters/${Date.now()}-${file.originalname}`;
+        const response = await this.s3Service.putObject(uniqueKey, file.buffer);
+        const fileUrl = response.url;
+        uploadedUrls.push(fileUrl);
+      }
+    }
+
+    return {
+      success: true,
+      uploadedUrls,
     };
   }
 }
