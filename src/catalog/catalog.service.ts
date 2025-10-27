@@ -36,6 +36,7 @@ export class ProductCatalogService {
       | 'createdAt'
       | 'updatedAt'
       | 'productId'
+      | 'productCode'
       | 'category'
       | 'subCategory'
       | 'date' = 'date',
@@ -108,6 +109,7 @@ export class ProductCatalogService {
       description: dto.description,
       attributes: dto.attributes ?? {},
       images: uploaded,
+      productCode: dto.productCode,
       title: dto.title,
       overview: dto.overview,
       isActive: true,
@@ -197,6 +199,7 @@ export class ProductCatalogService {
         productId: product.productId,
         productName: product.name,
         productTitle: product.title,
+        productCode: product.productCode,
         productDescription: product.description,
         productOverview: product.overview,
         attributes: product.attributes,

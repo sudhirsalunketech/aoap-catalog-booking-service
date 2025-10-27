@@ -107,6 +107,7 @@ export class ProductCatalogController {
       'createdAt',
       'updatedAt',
       'productId',
+      'productCode',
       'category',
       'subCategory',
       'date',
@@ -196,6 +197,7 @@ export class ProductCatalogController {
       type: 'object',
       properties: {
         name: { type: 'string', example: 'Luxury Villa' },
+        productCode: { type: 'string', example: 'STAY_CABINS_A6' }, // 🆕 Added
         title: { type: 'string', example: 'Luxury Beach Villa' },
         description: {
           type: 'string',
@@ -217,6 +219,7 @@ export class ProductCatalogController {
   async createBasic(@Body() body: any) {
     const dto = plainToInstance(CreateProductDto, {
       ...body,
+      productCode: body.productCode,
       propertyId: Number(body.propertyId),
       subCategoryId: Number(body.subCategoryId),
       images: [],
