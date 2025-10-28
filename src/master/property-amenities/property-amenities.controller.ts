@@ -10,9 +10,11 @@ import {
   Put,
   Query,
   UploadedFiles,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiQuery,
@@ -25,8 +27,11 @@ import {
   UpdatePropertyAmenityDto,
 } from '@aoap/aoap-data-layer';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog master property amenities')
+@UseGuards(AuthGuard('jwt'))
+@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/property-amenities')
 export class PropertyAmenitiesController {
   constructor(private propertyAmenitiesService: PropertyAmenitiesService) {}
@@ -39,16 +44,8 @@ export class PropertyAmenitiesController {
     description: 'Property amenity created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('images'))
-  async createPropertyAmenity(
-    @UploadedFiles() files: Express.Multer.File[],
-    @Body() dto: CreatePropertyAmenityDto,
-  ) {
-    return await this.propertyAmenitiesService.createPropertyAmenity(
-      files,
-      dto,
-    );
+  async createPropertyAmenity(@Body() dto: CreatePropertyAmenityDto) {
+    return await this.propertyAmenitiesService.createPropertyAmenity(dto);
   }
 
   @Get()
@@ -68,6 +65,12 @@ export class PropertyAmenitiesController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'inactive',
+    required: false,
+    example: 10,
+    description: 'To get the inactive data or not',
+  })
   @ApiResponse({
     status: 200,
     description: 'Property amenities retrieved successfully',
@@ -76,31 +79,38 @@ export class PropertyAmenitiesController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('inactive') inactive?: boolean,
   ) {
     return await this.propertyAmenitiesService.findAllPropertyAmenities({
       search,
       page,
       limit,
+      inactive,
     });
   }
 
+  @Get(':id')
+  async findPropertyAmenityById(@Param('id', ParseIntPipe) id: number) {
+    return await this.propertyAmenitiesService.findPropertyAmenityById(id);
+  }
+
   @Put(':id')
-  @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('images'))
   async updatePropertyAmenityById(
     @Param('id', ParseIntPipe) id: number,
-    @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdatePropertyAmenityDto,
   ) {
-    return await this.propertyAmenitiesService.updatePropertyAmenity(
-      id,
-      files,
-      dto,
-    );
+    return await this.propertyAmenitiesService.updatePropertyAmenity(id, dto);
   }
 
   @Delete(':id')
   async deletePropertyAmenityById(@Param('id', ParseIntPipe) id: number) {
     return await this.propertyAmenitiesService.deletePropertyAmenity(id);
+  }
+
+  @Post('/upload/images')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
+  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return await this.propertyAmenitiesService.uploadImages(files);
   }
 }

@@ -18,6 +18,15 @@ export class CategoryService {
     };
   }
 
+  async findCategoryById(id: number) {
+    const result = await this.catalogCategory.findCategoryById(id);
+    return {
+      success: true,
+      message: 'Catalog category data retrieved successfully',
+      data: result,
+    };
+  }
+
   async findAllCategories({
     search,
     page,
