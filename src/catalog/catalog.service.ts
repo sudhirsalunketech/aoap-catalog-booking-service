@@ -25,6 +25,7 @@ export class ProductCatalogService {
   async getFilteredCatalog(
     category?: string,
     subCategory?: string,
+    productCode?: string,
     search?: string,
     limit = 10,
     page?: number,
@@ -56,6 +57,7 @@ export class ProductCatalogService {
     const result = await this.productCatalogRepo.findFiltered(
       category,
       subCategory,
+      productCode,
       search,
       safeLimit,
       safeOffset,
@@ -88,7 +90,7 @@ export class ProductCatalogService {
    * - constructs payload and passes to repository
    */
   async createProduct(dto: CreateProductDto) {
-    let uploaded: string[] = dto.images ?? [];
+    // 1️⃣ Check if property exists
     const property = await this.propertyMasterRepo.findPropertyMasterById(
       dto.propertyId,
     );
@@ -96,19 +98,28 @@ export class ProductCatalogService {
       throw new NotFoundException(`Property ${dto.propertyId} not found`);
     }
 
+    // 2️⃣ Check if subcategory exists
     const subCategory = await this.subCategoryRepo.findSubCategoryById(
       dto.subCategoryId,
     );
-
     if (!subCategory) {
       throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
+    }
+
+    // 3️⃣ Check if product code already exists
+    const existingProduct = await this.productCatalogRepo.findByProductCode(
+      dto.productCode,
+    );
+    if (existingProduct) {
+      throw new BadRequestException(
+        `Product code "${dto.productCode}" is already in use.`,
+      );
     }
 
     const payload: Partial<ProductCatalogMaster> = {
       name: dto.name,
       description: dto.description,
       attributes: dto.attributes ?? {},
-      images: uploaded,
       productCode: dto.productCode,
       title: dto.title,
       overview: dto.overview,
@@ -121,6 +132,62 @@ export class ProductCatalogService {
     const created = await this.productCatalogRepo.createProduct(payload);
     // 2️⃣ Return cleaned output
     return this.cleanProductOutput([created])[0]; // wrap in array to reuse mapper
+  }
+
+  async updateProductBasicInfo(id: number, dto: UpdateProductDto) {
+    const existing = await this.productCatalogRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundException(`Product with ID ${id} not found`);
+    }
+
+    const property = dto.propertyId
+      ? await this.propertyMasterRepo.findPropertyMasterById(dto.propertyId)
+      : null;
+    if (!property) {
+      throw new NotFoundException(`Property ${dto.propertyId} not found`);
+    }
+
+    const subCategory = dto.subCategoryId
+      ? await this.subCategoryRepo.findSubCategoryById(dto.subCategoryId)
+      : null;
+    if (!subCategory) {
+      throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
+    }
+
+    if (dto.productCode) {
+      const existingProduct = await this.productCatalogRepo.findByProductCode(
+        dto.productCode,
+      );
+      // ⚠️ Allow same product to keep its own code
+      if (existingProduct && existingProduct.productId !== id) {
+        throw new BadRequestException(
+          `Product code "${dto.productCode}" is already in use by another product.`,
+        );
+      }
+    }
+    const payload: Partial<ProductCatalogMaster> = {
+      name: dto.name ?? existing.name,
+      title: dto.title ?? existing.title,
+      description: dto.description ?? existing.description,
+      overview: dto.overview ?? existing.overview,
+      attributes: dto.attributes ?? existing.attributes,
+      productCode: dto.productCode ?? existing.productCode,
+      property: property,
+      subCategory: subCategory,
+    };
+
+    const updated = await this.productCatalogRepo.updateProductBasicInfo(
+      id,
+      payload,
+    );
+
+    if (!updated) {
+      throw new NotFoundException(
+        `Product with ID ${id} not found after update`,
+      );
+    }
+
+    return this.cleanProductOutput([updated])[0];
   }
 
   async addProductImages(
@@ -242,63 +309,20 @@ export class ProductCatalogService {
           propertyAmenityType: a.propertyAmenity?.type,
           propertyAmenityImages: a.propertyAmenity?.images,
         })) ?? [],
-      // 💰 base rate
-      productBaseRate:
-        product.baseRates?.map((r) => ({
-          baseRateId: r.baseRateId,
-          baseRate: r.baseRate,
-          extraGuestFee: r.extraGuestFee,
-          minUnits: r.minUnits,
-          maxUnits: r.maxUnits,
-          durationUnit: r.durationUnit,
-          weekendMultiplier: r.weekendMultiplier,
-          includedItems: r.includedItems,
-        })) ?? [],
-
-      productRateOverrid:
-        product.rateOverrides?.map((o) => ({
-          overrideId: o.overrideId,
-          overrideType: o.overrideType,
-          overrideName: o.overrideName,
-          overrideRate: o.overrideRate,
-          overrideExtraGuestFee: o.overrideExtraGuestFee,
-          overrideStartDate: o.overrideStartDate,
-          overrideEndDate: o.overrideEndDate,
-        })) ?? [],
-
-      productPolicies:
-        product.policies?.map((o) => ({
-          policyId: o.policyId,
-          checkInTime: o.checkInTime,
-          checkOutTime: o.checkOutTime,
-          petsAllowed: o.petsAllowed,
-          smokingAllowed: o.smokingAllowed,
-          cancellationPolicy: o.cancellationPolicy,
-        })) ?? [],
+      productPolicies: product.policy
+        ? [
+            {
+              policyId: product.policy.policyId,
+              checkInTime: product.policy.checkInTime,
+              checkOutTime: product.policy.checkOutTime,
+              petsAllowed: product.policy.petsAllowed,
+              wheelchairAccessible: product.policy.wheelchairAccessible,
+              smokingAllowed: product.policy.smokingAllowed,
+              cancellationPolicy: product.policy.cancellationPolicy,
+            },
+          ]
+        : [],
     }));
-  }
-
-  /** Update product
-   * - fetch existing
-   * - upload new files (if any) and append or replace depending on business rule
-   * - call repository.updateProduct
-   */
-  async updateProduct(
-    productId: number,
-    dto: UpdateProductDto,
-  ): Promise<ProductCatalogMaster> {
-    const existing = await this.getById(productId);
-    if (!existing) throw new NotFoundException('Product not found');
-
-    const patch: Partial<UpdateProductDto> = {
-      ...existing,
-      ...dto,
-      updatedAt: dto.updatedAt ?? new Date(),
-      updatedBy: dto.updatedBy ?? 'system',
-    };
-
-    await this.productCatalogRepo.updateProduct(productId, patch);
-    return this.getById(productId);
   }
 
   async getById(productId: number) {
@@ -326,6 +350,9 @@ export class ProductCatalogService {
     }
 
     const dto: UpdateProductDto = {
+      propertyId: product.propertyId,
+      name: product.name,
+      productCode: product.productCode,
       isActive: status,
       updatedAt: new Date(), // 👈 Convert here
       updatedBy: currentUser,
@@ -472,7 +499,6 @@ export class ProductCatalogService {
       isActive?: boolean;
     }[],
     actionName?: string,
-    actionDate?: string,
   ) {
     if (!Array.isArray(units) || units.length === 0) {
       throw new BadRequestException('Units array must be non-empty');
@@ -493,7 +519,6 @@ export class ProductCatalogService {
           await this.productCatalogRepo.updateUnit(existingUnit.unitId, {
             ...unit,
             updatedBy: actionName || 'system',
-            updatedAt: actionDate ? new Date(actionDate) : new Date(),
           });
 
           results.push({
@@ -507,7 +532,6 @@ export class ProductCatalogService {
           await this.productCatalogRepo.insertUnit({
             ...unit,
             createdBy: actionName || 'system',
-            createdAt: actionDate ? new Date(actionDate) : new Date(),
           });
 
           results.push({

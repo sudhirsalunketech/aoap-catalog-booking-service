@@ -4,6 +4,7 @@ import { AwsModule, PostgresConnectionModule } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CatalogModule } from './catalog/catalog.module';
+import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -18,6 +19,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     CatalogModule, // ✅ this handles ProductCatalogRepo + Service + Controller
     EventsModule,
     MasterModule,
+    CatalogPolicyModule,
     AwsModule.forRoot(),
   ],
   controllers: [AppController],

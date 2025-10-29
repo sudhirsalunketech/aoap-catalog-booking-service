@@ -2,6 +2,7 @@ import {
   CreateProductDto,
   ProductCatalogMaster,
   S3Service,
+  UpdateProductDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -72,6 +73,12 @@ export class ProductCatalogController {
     description: 'Filter by subcategory name',
   })
   @ApiQuery({
+    name: 'productCode',
+    required: false,
+    type: String,
+    description: 'Filter by productCode',
+  })
+  @ApiQuery({
     name: 'search',
     required: false,
     type: String,
@@ -130,6 +137,7 @@ export class ProductCatalogController {
   async getFilteredCatalog(
     @Query('category') category?: string,
     @Query('subCategory') subCategory?: string,
+    @Query('productCode') productCode?: string,
     @Query('search') search?: string,
     @Query('limit') limit = 10,
     @Query('page') page?: number,
@@ -142,6 +150,7 @@ export class ProductCatalogController {
       | 'createdAt'
       | 'updatedAt'
       | 'productId'
+      | 'productCode'
       | 'category'
       | 'subCategory'
       | 'date' = 'date',
@@ -150,6 +159,7 @@ export class ProductCatalogController {
     return this.catalogService.getFilteredCatalog(
       category,
       subCategory,
+      productCode,
       search,
       limit,
       page,
@@ -160,6 +170,8 @@ export class ProductCatalogController {
   }
 
   @Get('basic-info')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Get basic info of active products (paginated)',
     description: 'Returns product list with limit and offset pagination',
@@ -184,12 +196,16 @@ export class ProductCatalogController {
   }
 
   @Get('detail/:id')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get catalog product details' })
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
   }
 
   @Post('basic-info')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create product without images' })
   @ApiBody({
     description: 'Basic product creation',
@@ -239,9 +255,65 @@ export class ProductCatalogController {
     };
   }
 
+  @Patch('basic-info/:id')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({ summary: 'Update basic product information (no images)' })
+  @ApiBody({
+    description: 'Basic product update (no images)',
+    schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', example: 'Updated Luxury Villa' },
+        productCode: { type: 'string', example: 'STAY_CABINS_A6' },
+        title: { type: 'string', example: 'Updated Beach Villa' },
+        description: {
+          type: 'string',
+          example: 'Updated description for the luxury villa',
+        },
+        overview: {
+          type: 'string',
+          example: 'Updated villa overview information',
+        },
+        propertyId: { type: 'number', example: 1 },
+        subCategoryId: { type: 'number', example: 2 },
+        attributes: {
+          type: 'object',
+          example: { size: '2200 sqft', rooms: 4 },
+        },
+      },
+    },
+  })
+  async updateBasicInfo(@Param('id') id: number, @Body() body: any) {
+    const dto = plainToInstance(UpdateProductDto, {
+      ...body,
+      productCode: body.productCode,
+      propertyId: body.propertyId ? Number(body.propertyId) : undefined,
+      subCategoryId: body.subCategoryId
+        ? Number(body.subCategoryId)
+        : undefined,
+    });
+
+    const errors = await validate(dto);
+    if (errors.length > 0) {
+      throw new BadRequestException(errors);
+    }
+
+    const updatedProduct = await this.catalogService.updateProductBasicInfo(
+      id,
+      dto,
+    );
+
+    return {
+      success: true,
+      message: 'Product updated successfully (basic info only)',
+      product: updatedProduct,
+    };
+  }
+
   @Patch('images')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
   @ApiOperation({ summary: 'Upload and append images to existing product' })
   @ApiConsumes('multipart/form-data')
@@ -273,22 +345,13 @@ export class ProductCatalogController {
       throw new BadRequestException('No images uploaded');
     }
 
-    const bucketName = process.env.AWS_S3_BUCKET;
     const uploadedUrls: string[] = [];
 
     // Upload each file to S3
     for (const file of files) {
       const originalName = file.originalname;
       const fileExtension = originalName.split('.').pop(); // get file extension
-
-      // 🧹 Sanitize filename: remove spaces & special chars
-      const baseName = originalName
-        .replace(/\.[^/.]+$/, '') // remove extension
-        .replace(/[^a-zA-Z0-9 ]/g, '') // remove special chars except spaces
-        .replace(/\s+(\w)/g, (_, c) => c.toUpperCase()) // convert spaces to camelCase
-        .replace(/^\w/, (c) => c.toLowerCase()); // lowercase first letter
-
-      const uniqueKey = `public/catalog/${baseName}-${uuidv4()}.${fileExtension}`;
+      const uniqueKey = `public/catalog/${uuidv4()}.${fileExtension}`;
       const s3ImgUrl = await this.s3Service.putObject(uniqueKey, file.buffer);
       uploadedUrls.push(s3ImgUrl.url);
     }
@@ -311,8 +374,8 @@ export class ProductCatalogController {
   // Soft Delete Product (Deactivate)
 
   @Delete('images')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a specific product image' })
   @ApiBody({
     schema: {
@@ -345,8 +408,8 @@ export class ProductCatalogController {
   }
 
   @Post('publish')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update only the publish status of a product' })
   @ApiBody({
     description: 'Pass productId and publish value (true/false)',
@@ -372,8 +435,8 @@ export class ProductCatalogController {
   }
 
   @Delete(':id')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Soft delete (deactivate) a product' })
   @ApiParam({
     name: 'id',
@@ -398,13 +461,13 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  // @UseGuards(AuthGuard('jwt')) // ✅ enable when JWT is ready
-  // @ApiBearerAuth('JWT-auth')
   async softDelete(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, false, '1'); // TODO: replace 'admin' with actual user
   }
   // 🔄 Restore Product (Activate)
-  @Patch(':id/restore')
+  @Patch('restore/:id')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Restore (activate) a soft-deleted product' })
   @ApiParam({
     name: 'id',
@@ -429,15 +492,13 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   async restore(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
   }
 
   @Post('product-amenities')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create/Update/Delete product-amenity mapping' })
   @ApiBody({
     schema: {
@@ -505,30 +566,16 @@ export class ProductCatalogController {
     };
   }
 
-  @Post('product-amenities-units')
+  @Post('product-units')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
-    summary: 'Create/Update/Delete product-amenity and product-unit mappings',
+    summary: 'Create/Update/Delete product-unit mappings',
   })
   @ApiBody({
     schema: {
       type: 'object',
       properties: {
-        amenities: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              productId: { type: 'number', example: 10 },
-              amenityId: { type: 'number', example: 6 },
-            },
-            required: ['productId', 'amenityId'],
-          },
-          example: [
-            { productId: 10, amenityId: 6 },
-            { productId: 10, amenityId: 3 },
-            { productId: 10, amenityId: 1 },
-          ],
-        },
         units: {
           type: 'array',
           items: {
@@ -555,7 +602,6 @@ export class ProductCatalogController {
           ],
         },
         actionName: { type: 'string', example: 'admin' },
-        actionDate: { type: 'string', example: '2025-10-27T12:00:00Z' },
       },
     },
   })
@@ -572,12 +618,11 @@ export class ProductCatalogController {
         isActive?: boolean;
       }[];
       actionName?: string;
-      actionDate?: string;
     },
   ) {
-    const { amenities = [], units = [], actionName, actionDate } = body;
+    const { units = [], actionName } = body;
 
-    if (!amenities.length && !units.length) {
+    if (!units.length) {
       throw new BadRequestException(
         'Request body must include at least amenities or units array',
       );
@@ -585,28 +630,24 @@ export class ProductCatalogController {
 
     const responses: any = {};
 
-    if (amenities.length > 0) {
-      responses.amenities =
-        await this.catalogService.upsertProductCatalogAmenities(amenities);
-    }
-
     if (units.length > 0) {
       responses.units = await this.catalogService.upsertProductCatalogUnits(
         units,
         actionName,
-        actionDate,
       );
     }
 
     return {
       statusCode: HttpStatus.OK,
       success: true,
-      message: 'Product amenities and units processed successfully',
+      message: 'Product units processed successfully',
       data: responses,
     };
   }
 
   @Get('product-amenities')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get all product-amenity mappings' })
   async getAllProductAmenities() {
     return await this.catalogService.getAllProductCatalogAmenities();
