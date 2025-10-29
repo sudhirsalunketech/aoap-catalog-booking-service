@@ -646,9 +646,9 @@ export class ProductCatalogController {
   }
 
   @Get('product-amenities')
+  @ApiOperation({ summary: 'Get all product-amenity mappings' })
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth('JWT-auth')
-  @ApiOperation({ summary: 'Get all product-amenity mappings' })
   async getAllProductAmenities() {
     return await this.catalogService.getAllProductCatalogAmenities();
   }
