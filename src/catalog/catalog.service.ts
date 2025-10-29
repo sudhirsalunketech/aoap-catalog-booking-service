@@ -1,10 +1,10 @@
 import {
-  CreateProductCatalogAmenityDto,
+  CatalogPropertyMasterRepo,
+  CatalogSubCategoryRepo,
   CreateProductDto,
   ProductCatalogMaster,
   ProductCatalogRepo,
   S3Service,
-  UpdateProductCatalogAmenityDto,
   UpdateProductDto,
 } from '@aoap/aoap-data-layer';
 import {
@@ -18,11 +18,14 @@ export class ProductCatalogService {
   constructor(
     private readonly productCatalogRepo: ProductCatalogRepo,
     private readonly s3: S3Service,
+    private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
+    private readonly subCategoryRepo: CatalogSubCategoryRepo,
   ) {}
 
   async getFilteredCatalog(
     category?: string,
     subCategory?: string,
+    productCode?: string,
     search?: string,
     limit = 10,
     page?: number,
@@ -34,6 +37,7 @@ export class ProductCatalogService {
       | 'createdAt'
       | 'updatedAt'
       | 'productId'
+      | 'productCode'
       | 'category'
       | 'subCategory'
       | 'date' = 'date',
@@ -53,6 +57,7 @@ export class ProductCatalogService {
     const result = await this.productCatalogRepo.findFiltered(
       category,
       subCategory,
+      productCode,
       search,
       safeLimit,
       safeOffset,
@@ -85,27 +90,37 @@ export class ProductCatalogService {
    * - constructs payload and passes to repository
    */
   async createProduct(dto: CreateProductDto) {
-    let uploaded: string[] = dto.images ?? [];
-    const property = await this.productCatalogRepo.findPropertyId(
+    // 1️⃣ Check if property exists
+    const property = await this.propertyMasterRepo.findPropertyMasterById(
       dto.propertyId,
     );
     if (!property) {
       throw new NotFoundException(`Property ${dto.propertyId} not found`);
     }
 
-    const subCategory = await this.productCatalogRepo.findSubCategoryId(
+    // 2️⃣ Check if subcategory exists
+    const subCategory = await this.subCategoryRepo.findSubCategoryById(
       dto.subCategoryId,
     );
-
     if (!subCategory) {
       throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
+    }
+
+    // 3️⃣ Check if product code already exists
+    const existingProduct = await this.productCatalogRepo.findByProductCode(
+      dto.productCode,
+    );
+    if (existingProduct) {
+      throw new BadRequestException(
+        `Product code "${dto.productCode}" is already in use.`,
+      );
     }
 
     const payload: Partial<ProductCatalogMaster> = {
       name: dto.name,
       description: dto.description,
       attributes: dto.attributes ?? {},
-      images: uploaded,
+      productCode: dto.productCode,
       title: dto.title,
       overview: dto.overview,
       isActive: true,
@@ -117,6 +132,62 @@ export class ProductCatalogService {
     const created = await this.productCatalogRepo.createProduct(payload);
     // 2️⃣ Return cleaned output
     return this.cleanProductOutput([created])[0]; // wrap in array to reuse mapper
+  }
+
+  async updateProductBasicInfo(id: number, dto: UpdateProductDto) {
+    const existing = await this.productCatalogRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundException(`Product with ID ${id} not found`);
+    }
+
+    const property = dto.propertyId
+      ? await this.propertyMasterRepo.findPropertyMasterById(dto.propertyId)
+      : null;
+    if (!property) {
+      throw new NotFoundException(`Property ${dto.propertyId} not found`);
+    }
+
+    const subCategory = dto.subCategoryId
+      ? await this.subCategoryRepo.findSubCategoryById(dto.subCategoryId)
+      : null;
+    if (!subCategory) {
+      throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
+    }
+
+    if (dto.productCode) {
+      const existingProduct = await this.productCatalogRepo.findByProductCode(
+        dto.productCode,
+      );
+      // ⚠️ Allow same product to keep its own code
+      if (existingProduct && existingProduct.productId !== id) {
+        throw new BadRequestException(
+          `Product code "${dto.productCode}" is already in use by another product.`,
+        );
+      }
+    }
+    const payload: Partial<ProductCatalogMaster> = {
+      name: dto.name ?? existing.name,
+      title: dto.title ?? existing.title,
+      description: dto.description ?? existing.description,
+      overview: dto.overview ?? existing.overview,
+      attributes: dto.attributes ?? existing.attributes,
+      productCode: dto.productCode ?? existing.productCode,
+      property: property,
+      subCategory: subCategory,
+    };
+
+    const updated = await this.productCatalogRepo.updateProductBasicInfo(
+      id,
+      payload,
+    );
+
+    if (!updated) {
+      throw new NotFoundException(
+        `Product with ID ${id} not found after update`,
+      );
+    }
+
+    return this.cleanProductOutput([updated])[0];
   }
 
   async addProductImages(
@@ -195,6 +266,7 @@ export class ProductCatalogService {
         productId: product.productId,
         productName: product.name,
         productTitle: product.title,
+        productCode: product.productCode,
         productDescription: product.description,
         productOverview: product.overview,
         attributes: product.attributes,
@@ -237,63 +309,20 @@ export class ProductCatalogService {
           propertyAmenityType: a.propertyAmenity?.type,
           propertyAmenityImages: a.propertyAmenity?.images,
         })) ?? [],
-      // 💰 base rate
-      productBaseRate:
-        product.baseRates?.map((r) => ({
-          baseRateId: r.baseRateId,
-          baseRate: r.baseRate,
-          extraGuestFee: r.extraGuestFee,
-          minUnits: r.minUnits,
-          maxUnits: r.maxUnits,
-          durationUnit: r.durationUnit,
-          weekendMultiplier: r.weekendMultiplier,
-          includedItems: r.includedItems,
-        })) ?? [],
-
-      productRateOverrid:
-        product.rateOverrides?.map((o) => ({
-          overrideId: o.overrideId,
-          overrideType: o.overrideType,
-          overrideName: o.overrideName,
-          overrideRate: o.overrideRate,
-          overrideExtraGuestFee: o.overrideExtraGuestFee,
-          overrideStartDate: o.overrideStartDate,
-          overrideEndDate: o.overrideEndDate,
-        })) ?? [],
-
-      productPolicies:
-        product.policies?.map((o) => ({
-          policyId: o.policyId,
-          checkInTime: o.checkInTime,
-          checkOutTime: o.checkOutTime,
-          petsAllowed: o.petsAllowed,
-          smokingAllowed: o.smokingAllowed,
-          cancellationPolicy: o.cancellationPolicy,
-        })) ?? [],
+      productPolicies: product.policy
+        ? [
+            {
+              policyId: product.policy.policyId,
+              checkInTime: product.policy.checkInTime,
+              checkOutTime: product.policy.checkOutTime,
+              petsAllowed: product.policy.petsAllowed,
+              wheelchairAccessible: product.policy.wheelchairAccessible,
+              smokingAllowed: product.policy.smokingAllowed,
+              cancellationPolicy: product.policy.cancellationPolicy,
+            },
+          ]
+        : [],
     }));
-  }
-
-  /** Update product
-   * - fetch existing
-   * - upload new files (if any) and append or replace depending on business rule
-   * - call repository.updateProduct
-   */
-  async updateProduct(
-    productId: number,
-    dto: UpdateProductDto,
-  ): Promise<ProductCatalogMaster> {
-    const existing = await this.getById(productId);
-    if (!existing) throw new NotFoundException('Product not found');
-
-    const patch: Partial<UpdateProductDto> = {
-      ...existing,
-      ...dto,
-      updatedAt: dto.updatedAt ?? new Date(),
-      updatedBy: dto.updatedBy ?? 'system',
-    };
-
-    await this.productCatalogRepo.updateProduct(productId, patch);
-    return this.getById(productId);
   }
 
   async getById(productId: number) {
@@ -321,6 +350,9 @@ export class ProductCatalogService {
     }
 
     const dto: UpdateProductDto = {
+      propertyId: product.propertyId,
+      name: product.name,
+      productCode: product.productCode,
       isActive: status,
       updatedAt: new Date(), // 👈 Convert here
       updatedBy: currentUser,
@@ -370,72 +402,161 @@ export class ProductCatalogService {
     const cleaned = this.cleanProductOutput([updatedProduct]); // 👈 wrap it
     return { message, product: cleaned[0] };
   }
-  async createProductCatalogAmenity(dto: CreateProductCatalogAmenityDto) {
-    // 1️⃣ Check if product exists
-    const product = await this.getById(dto.productId);
-    if (!product) {
-      return {
-        code: HttpStatus.NOT_FOUND,
-        message: `Product ${dto.productId} not found`,
-        success: false,
-      };
+
+  async upsertProductCatalogAmenities(
+    dataArray: { productId: number; amenityId: number }[],
+  ) {
+    if (!Array.isArray(dataArray) || dataArray.length === 0) {
+      throw new BadRequestException('Request body must be a non-empty array');
     }
 
-    // 2️⃣ Try to create amenity
-    const result = await this.productCatalogRepo.createRecord(dto);
+    const results: any[] = [];
 
-    // 3️⃣ Return proper dynamic response
-    if (result.isDuplicate) {
-      return {
-        code: HttpStatus.CONFLICT, // Conflict
-        message: 'Amenity already exists for this product',
-        success: false,
-      };
+    // 1️⃣ Group amenities by productId
+    const productMap = new Map<number, number[]>();
+    for (const item of dataArray) {
+      const productId = item.productId;
+      const amenityIds = [item.amenityId];
+      if (!productMap.has(productId)) productMap.set(productId, []);
+      const currentList = productMap.get(productId)!;
+      for (const id of amenityIds)
+        if (!currentList.includes(id)) currentList.push(id);
+    }
+
+    // 2️⃣ Process each product
+    for (const [productId, amenityIds] of productMap.entries()) {
+      try {
+        // Check product exists
+        const product = await this.productCatalogRepo.findById(productId);
+        if (!product) throw new Error(`Product ${productId} not found`);
+
+        // Fetch existing mappings
+        const existingMappings =
+          await this.productCatalogRepo.getAmenitiesByProduct(productId);
+        const existingAmenityIds = existingMappings.map((a) =>
+          Number(a.amenityId),
+        );
+
+        // Diff
+        const toAdd = amenityIds.filter(
+          (id) => !existingAmenityIds.includes(id),
+        );
+        const toKeep = amenityIds.filter((id) =>
+          existingAmenityIds.includes(id),
+        );
+        const toDelete = existingAmenityIds.filter(
+          (id) => !amenityIds.includes(id),
+        );
+
+        // Delete removed mappings
+        await this.productCatalogRepo.deleteMappingsAmenities(
+          productId,
+          toDelete,
+        );
+
+        // Insert new mappings safely
+        for (const amenityId of toAdd) {
+          await this.productCatalogRepo.safeInsertMapping(productId, amenityId);
+        }
+
+        // Commit transaction
+
+        // Final state
+        const finalMappings =
+          await this.productCatalogRepo.getAmenitiesByProduct(productId);
+
+        results.push({
+          productId,
+          status: 'success',
+          message: 'Product amenities updated successfully',
+          data: finalMappings,
+        });
+      } catch (error) {
+        results.push({
+          productId,
+          status: 'failed',
+          message: error.message,
+          data: [],
+        });
+      }
     }
 
     return {
-      code: HttpStatus.CREATED, // Created
-      message: 'Amenity added successfully',
+      statusCode: 200,
       success: true,
-      data: result.data,
+      message: 'All product-amenity mappings updated successfully',
+      data: results,
     };
   }
 
-  async updateProductCatalogAmenity(dto: UpdateProductCatalogAmenityDto) {
-    if (dto.productId === undefined || dto.amenityId === undefined) {
-      throw new BadRequestException('productId and amenityId are required');
-    }
-    // 1️⃣ Check product exists
-    const product = await this.getById(dto.productId);
-    if (!product) {
-      throw new NotFoundException(`Product ${dto.productId} not found`);
-    }
-    const updated = await this.productCatalogRepo.updateRecord(
-      dto.productId,
-      dto.amenityId,
-      {},
-    );
-
-    if (!updated) {
-      throw new NotFoundException(
-        `Mapping with productId ${dto.productId} and amenityId ${dto.amenityId} not found`,
-      );
+  async upsertProductCatalogUnits(
+    units: {
+      productId: number;
+      unitCode: string;
+      status: string;
+      location?: Record<string, any>;
+      name?: string;
+      isActive?: boolean;
+    }[],
+    actionName?: string,
+  ) {
+    if (!Array.isArray(units) || units.length === 0) {
+      throw new BadRequestException('Units array must be non-empty');
     }
 
-    return updated;
-  }
+    const results: any[] = [];
 
-  async deleteProductCatalogAmenity(productId: number, amenityId: number) {
-    const deleted = await this.productCatalogRepo.deleteRecord(
-      productId,
-      amenityId,
-    );
-    if (!deleted) {
-      throw new NotFoundException(
-        `Mapping with productId ${productId} and amenityId ${amenityId} not found`,
-      );
+    for (const unit of units) {
+      try {
+        const existingUnit =
+          await this.productCatalogRepo.getUnitByCodeAndProduct(
+            unit.productId,
+            unit.unitCode,
+          );
+
+        if (existingUnit) {
+          // ✅ Update existing
+          await this.productCatalogRepo.updateUnit(existingUnit.unitId, {
+            ...unit,
+            updatedBy: actionName || 'system',
+          });
+
+          results.push({
+            productId: unit.productId,
+            unitCode: unit.unitCode,
+            status: 'updated',
+            message: 'Unit updated successfully',
+          });
+        } else {
+          // ✅ Insert new
+          await this.productCatalogRepo.insertUnit({
+            ...unit,
+            createdBy: actionName || 'system',
+          });
+
+          results.push({
+            productId: unit.productId,
+            unitCode: unit.unitCode,
+            status: 'created',
+            message: 'Unit added successfully',
+          });
+        }
+      } catch (error) {
+        results.push({
+          productId: unit.productId,
+          unitCode: unit.unitCode,
+          status: 'failed',
+          message: error.message,
+        });
+      }
     }
-    return { success: true };
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Units processed successfully',
+      data: results,
+    };
   }
 
   async getAllProductCatalogAmenities() {
