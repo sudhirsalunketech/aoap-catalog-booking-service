@@ -26,13 +26,13 @@ import {
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog product code master')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth('JWT-auth')
+// @UseGuards(AuthGuard('jwt'))
+// @ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/product-code-masters')
 export class ProductCodeMasterController {
   constructor(
     private readonly productCodeMasterService: ProductCodeMasterService,
-  ) {}
+  ) { }
 
   @Post()
   @HttpCode(201)

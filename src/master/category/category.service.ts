@@ -2,15 +2,23 @@ import {
   CatalogCategoryRepo,
   CreateCatalogCategoryDto,
   UpdateCatalogCategoryDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
 export class CategoryService {
-  constructor(private catalogCategory: CatalogCategoryRepo) {}
+
+  private readonly context = CategoryService.name;
+
+  constructor(
+    private catalogCategory: CatalogCategoryRepo,
+    private readonly logger: WinstonLogger,
+  ) { }
 
   async createCategory(dto: CreateCatalogCategoryDto) {
     const result = await this.catalogCategory.createCategory(dto);
+
     return {
       success: true,
       message: 'Catalog category created successfully',
@@ -44,6 +52,13 @@ export class CategoryService {
       limit,
       inactive,
     );
+
+    this.logger.log(
+      'Attempting to create a new booking...',
+      this.context,
+      result,
+    );
+
     return {
       success: true,
       message: 'Catalog categories retrieved successfully',
