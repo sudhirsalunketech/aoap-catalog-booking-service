@@ -2,6 +2,7 @@ import { ProductCatalogModule, S3Module } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { CategoryModule } from './category/category.module';
 import { PropertyAmenitiesModule } from './property-amenities/property-amenities.module';
+import { ProductCodeMasterModule } from './product-code-master/product-code-master.module';
 import { PropertyMasterModule } from './property-master/property-master.module';
 import { SubCategoryModule } from './sub-category/sub-category.module';
 
@@ -13,6 +14,7 @@ import { SubCategoryModule } from './sub-category/sub-category.module';
     SubCategoryModule,
     PropertyMasterModule,
     PropertyAmenitiesModule,
+    ProductCodeMasterModule,
   ],
   controllers: [],
   providers: [],

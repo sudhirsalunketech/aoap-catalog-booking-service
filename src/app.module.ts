@@ -1,6 +1,10 @@
 import { AppController } from '@/app.controller';
 import { AppService } from '@/app.service';
-import { AwsModule, PostgresConnectionModule } from '@aoap/aoap-data-layer';
+import {
+  AwsModule,
+  PostgresConnectionModule,
+  WinstonLoggingModule,
+} from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CatalogModule } from './catalog/catalog.module';
@@ -8,6 +12,7 @@ import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
 import { JwtStrategy } from './strategies/jwt.strategy';
+
 @Module({
   imports: [
     PostgresConnectionModule.forRoot(),
@@ -21,6 +26,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     MasterModule,
     CatalogPolicyModule,
     AwsModule.forRoot(),
+    WinstonLoggingModule.register({ serviceName: 'booking' }),
   ],
   controllers: [AppController],
   providers: [AppService, JwtStrategy],
