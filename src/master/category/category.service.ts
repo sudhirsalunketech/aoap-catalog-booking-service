@@ -8,17 +8,15 @@ import { Injectable } from '@nestjs/common';
 
 @Injectable()
 export class CategoryService {
-
   private readonly context = CategoryService.name;
 
   constructor(
     private catalogCategory: CatalogCategoryRepo,
     private readonly logger: WinstonLogger,
-  ) { }
+  ) {}
 
   async createCategory(dto: CreateCatalogCategoryDto) {
     const result = await this.catalogCategory.createCategory(dto);
-
     return {
       success: true,
       message: 'Catalog category created successfully',
@@ -46,6 +44,8 @@ export class CategoryService {
     limit?: number;
     inactive?: boolean;
   }) {
+    this.logger.log('Attempting to find categories...', this.context);
+
     const result = await this.catalogCategory.findAllCategories(
       search,
       page,
@@ -53,11 +53,7 @@ export class CategoryService {
       inactive,
     );
 
-    this.logger.log(
-      'Attempting to create a new booking...',
-      this.context,
-      result,
-    );
+    this.logger.log('Found categories successfully', this.context, result);
 
     return {
       success: true,

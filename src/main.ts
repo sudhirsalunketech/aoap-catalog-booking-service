@@ -4,10 +4,22 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import {
+  AllExceptionsFilter,
+  CorrelationMiddleware,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api/');
+
+  // 1. Correlation ID + CLS
+  app.use(new CorrelationMiddleware().use.bind(new CorrelationMiddleware()));
+
+  // 2. Global exception filter (auto-injected logger)
+  const logger = app.get(WinstonLogger);
+  app.useGlobalFilters(new AllExceptionsFilter(logger));
 
   // ✅ Security middleware
   app.use(helmet());

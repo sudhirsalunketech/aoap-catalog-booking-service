@@ -26,11 +26,11 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog master category')
-// @UseGuards(AuthGuard('jwt'))
-// @ApiBearerAuth('JWT-auth')
+@UseGuards(AuthGuard('jwt'))
+@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/categories')
 export class CategoryController {
-  constructor(private categoryService: CategoryService) { }
+  constructor(private categoryService: CategoryService) {}
 
   @Post()
   @HttpCode(201)
