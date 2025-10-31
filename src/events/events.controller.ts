@@ -5,6 +5,7 @@ import {
   CreateEventTypeDto,
   UpdateEventMasterDto,
   UpdateEventTypeDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
@@ -42,7 +43,10 @@ export class EventsController {
   constructor(
     private readonly eventService: EventsRepo,
     private readonly s3Service: S3Service,
+    private readonly logger: WinstonLogger,
   ) {}
+
+  private readonly context = EventsController.name;
 
   // ---------- EventType endpoints ----------
   @Post('types')
@@ -54,7 +58,10 @@ export class EventsController {
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
   async createType(@Body() dto: CreateEventTypeDto) {
+    this.logger.log('Attempting to create event type...', this.context, dto);
     const result = await this.eventService.createType(dto);
+    this.logger.log('Event type created successfully', this.context, dto);
+
     return {
       success: true,
       message: 'Event type created successfully',
@@ -69,7 +76,10 @@ export class EventsController {
     description: 'List of all event types retrieved successfully',
   })
   async findAllTypes() {
+    this.logger.log('Attempting to find all event types...', this.context);
     const result = await this.eventService.findAllTypes();
+    this.logger.log('Found all event types successfully', this.context, result);
+
     return {
       success: true,
       message: 'Event types retrieved successfully',
@@ -86,7 +96,16 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event type not found' })
   async findTypeById(@Param('id', ParseIntPipe) id: number) {
+    this.logger.log('Attempting to find event type by id...', this.context, {
+      id,
+    });
     const result = await this.eventService.findTypeById(id);
+    this.logger.log(
+      'Found event type by id successfully',
+      this.context,
+      result,
+    );
+
     return {
       success: true,
       message: 'Event type data retrieved successfully',
@@ -106,7 +125,14 @@ export class EventsController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateEventTypeDto,
   ) {
+    this.logger.log('Attempting to update event type by id...', this.context, {
+      id,
+    });
     const result = await this.eventService.updateType(id, dto);
+    this.logger.log('Updated event type by id successfully', this.context, {
+      id,
+    });
+
     return {
       success: true,
       message: 'Event type updated successfully',
@@ -123,7 +149,14 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event type not found' })
   async deleteType(@Param('id', ParseIntPipe) id: number) {
+    this.logger.log('Attempting to delete event type by id...', this.context, {
+      id,
+    });
     await this.eventService.deleteType(id);
+    this.logger.log('Deleted event type by id  successfully', this.context, {
+      id,
+    });
+
     return {
       success: true,
       message: 'Event type deleted successfully',
@@ -145,6 +178,8 @@ export class EventsController {
     @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: CreateEventMasterDto,
   ) {
+    this.logger.log('Attempting to create event...', this.context, dto);
+
     // Auto-generate event code
     const eventCode = this.generateEventCode(dto.title);
     dto.eventCode = eventCode;
@@ -156,14 +191,24 @@ export class EventsController {
       const fileExtension = fileData[fileData.length - 1];
 
       const uniqueKey = `public/events/${uuidv4()}.${fileExtension}`;
+
+      this.logger.log('Attempting to upload the image file...', this.context, {
+        file: uniqueKey,
+      });
       const response = await this.s3Service.putObject(uniqueKey, file.buffer);
       const fileUrl = response.url;
+      this.logger.log('Uploaded the image file successfully', this.context, {
+        file: fileUrl,
+      });
+
       uploadedUrls.push(fileUrl);
     }
 
     dto.images = uploadedUrls;
 
     const result = await this.eventService.createEvent(dto);
+    this.logger.log('Created event successfully', this.context, result);
+
     return {
       success: true,
       message: 'Event created successfully',
@@ -195,7 +240,10 @@ export class EventsController {
     @Query('page') page = 1,
     @Query('limit') limit = 10,
   ) {
+    this.logger.log('Attempting to find all events...', this.context);
     const result = await this.eventService.findAllEvents(search, +page, +limit);
+    this.logger.log('Found all events successfully', this.context, result);
+
     return {
       success: true,
       message: 'Events retrieved successfully',
@@ -212,7 +260,14 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event not found' })
   async getEventById(@Param('id') id: string) {
+    this.logger.log('Attempting to find event by id...', this.context, { id });
     const result = await this.eventService.findEventById(id);
+    this.logger.log(
+      'Found event by id successfully',
+      this.context,
+      result ? result : {},
+    );
+
     return {
       success: true,
       message: 'Event data fetched successfully',
@@ -236,6 +291,9 @@ export class EventsController {
     @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdateEventMasterDto,
   ) {
+    this.logger.log('Attempting to update event by id...', this.context, {
+      id,
+    });
     // If title is updated, regenerate event code
     if (dto.title) {
       dto.eventCode = this.generateEventCode(dto.title);
@@ -250,8 +308,15 @@ export class EventsController {
         const fileData = file.originalname?.split('.');
         const fileExtension = fileData[fileData.length - 1];
         const uniqueKey = `public/events/${uuidv4()}.${fileExtension}`;
+
+        this.logger.log('Attempting to upload image file...', this.context, {
+          file: uniqueKey,
+        });
         const response = await this.s3Service.putObject(uniqueKey, file.buffer);
         const fileUrl = response.url;
+        this.logger.log('Uploaded image file successfully', this.context, {
+          file: fileUrl,
+        });
         uploadedUrls.push(fileUrl);
       }
     }
@@ -280,13 +345,20 @@ export class EventsController {
 
       for (const imageUrl of deleted) {
         const key = imageUrl.split('.amazonaws.com/')[1];
+        this.logger.log('Attempting to delete image file...', this.context, {
+          file: key,
+        });
         await this.s3Service.deleteObject(key);
+        this.logger.log('Deleted image file successfully', this.context, {
+          file: key,
+        });
       }
     }
 
     dto.images = mergedImages;
 
     const result = await this.eventService.updateEvent(id, dto);
+    this.logger.log('Updated event successfully', this.context, result);
 
     return {
       success: true,
@@ -304,7 +376,11 @@ export class EventsController {
   })
   @ApiResponse({ status: 404, description: 'Event not found' })
   async deleteEvent(@Param('id') id: string) {
+    this.logger.log('Attempting to delete event by id...', this.context, {
+      id,
+    });
     await this.eventService.deleteEvent(id);
+    this.logger.log('Deleted event by id successfully', this.context, { id });
     return {
       success: true,
       message: 'Event deleted successfully',
@@ -316,7 +392,15 @@ export class EventsController {
     @Param('id') id: string,
     @Body() body: { publish: number },
   ) {
+    this.logger.log('Attempting to publish event by id...', this.context, {
+      id,
+    });
     await this.eventService.publishEvent(id, body.publish);
+    this.logger.log(
+      `Event ${body.publish ? 'published' : 'unpublished'} successfully`,
+      this.context,
+      { id },
+    );
     return {
       success: true,
       message: `Event ${body.publish ? 'published' : 'unpublished'} successfully`,

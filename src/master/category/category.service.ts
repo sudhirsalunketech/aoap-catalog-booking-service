@@ -16,7 +16,17 @@ export class CategoryService {
   ) {}
 
   async createCategory(dto: CreateCatalogCategoryDto) {
+    this.logger.log(
+      'Attempting to create catalog category...',
+      this.context,
+      dto,
+    );
     const result = await this.catalogCategory.createCategory(dto);
+    this.logger.log(
+      'Catalog category created successfully',
+      this.context,
+      result,
+    );
     return {
       success: true,
       message: 'Catalog category created successfully',
@@ -25,7 +35,11 @@ export class CategoryService {
   }
 
   async findCategoryById(id: number) {
+    this.logger.log('Attempting to find category by id...', this.context, {
+      id,
+    });
     const result = await this.catalogCategory.findCategoryById(id);
+    this.logger.log('Found category by id successfully', this.context, result);
     return {
       success: true,
       message: 'Catalog category data retrieved successfully',
@@ -45,7 +59,6 @@ export class CategoryService {
     inactive?: boolean;
   }) {
     this.logger.log('Attempting to find categories...', this.context);
-
     const result = await this.catalogCategory.findAllCategories(
       search,
       page,
@@ -63,7 +76,15 @@ export class CategoryService {
   }
 
   async updateCategory(id: number, dto: UpdateCatalogCategoryDto) {
+    this.logger.log('Attempting to update category by id...', this.context, {
+      id,
+    });
     const result = await this.catalogCategory.updateCategory(id, dto);
+    this.logger.log(
+      'Updated category by id successfully',
+      this.context,
+      result,
+    );
     return {
       success: true,
       message: 'Catalog category updated successfully',
@@ -72,7 +93,13 @@ export class CategoryService {
   }
 
   async deleteCategory(id: number) {
+    this.logger.log('Attempting to delete category by id...', this.context, {
+      id,
+    });
     await this.catalogCategory.deleteCategory(id);
+    this.logger.log('Deleted category by id successfully', this.context, {
+      id,
+    });
     return {
       success: true,
       message: 'Catalog category deleted successfully',

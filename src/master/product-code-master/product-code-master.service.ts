@@ -2,15 +2,31 @@ import {
   CatalogProductCodeMasterRepo,
   CreateProductCodeMasterDto,
   UpdateProductCodeMasterDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
 export class ProductCodeMasterService {
-  constructor(private productCodeMasterRepo: CatalogProductCodeMasterRepo) {}
+  private readonly context = ProductCodeMasterService.name;
+
+  constructor(
+    private productCodeMasterRepo: CatalogProductCodeMasterRepo,
+    private readonly logger: WinstonLogger,
+  ) {}
 
   async createProductCodeMaster(dto: CreateProductCodeMasterDto) {
+    this.logger.log(
+      'Attempting to create product code master...',
+      this.context,
+      dto,
+    );
     const result = await this.productCodeMasterRepo.createProductCode(dto);
+    this.logger.log(
+      'Product code master created successfully',
+      this.context,
+      result,
+    );
     return {
       success: true,
       message: 'Product code master created successfully',
@@ -19,7 +35,17 @@ export class ProductCodeMasterService {
   }
 
   async findById(id: number) {
+    this.logger.log(
+      'Attempting to find product code master by id...',
+      this.context,
+      { id },
+    );
     const result = await this.productCodeMasterRepo.findById(id);
+    this.logger.log(
+      'Found product code master by id successfully',
+      this.context,
+      result,
+    );
     return {
       success: true,
       message: 'Product code master retrieved successfully',
@@ -38,11 +64,20 @@ export class ProductCodeMasterService {
     limit?: number;
     inactive?: boolean;
   }) {
+    this.logger.log(
+      'Attempting to find all product code masters...',
+      this.context,
+    );
     const result = await this.productCodeMasterRepo.findAllProductCodes(
       search,
       page,
       limit,
       inactive,
+    );
+    this.logger.log(
+      'Found all product code masters successfully',
+      this.context,
+      result,
     );
     return {
       success: true,
@@ -52,7 +87,17 @@ export class ProductCodeMasterService {
   }
 
   async update(id: number, dto: UpdateProductCodeMasterDto) {
+    this.logger.log(
+      'Attempting to update product code master by id...',
+      this.context,
+      { id },
+    );
     const result = await this.productCodeMasterRepo.updateProductCode(id, dto);
+    this.logger.log(
+      'Updated product code master by id successfully',
+      this.context,
+      result,
+    );
     return {
       success: true,
       message: 'Product code master updated successfully',
@@ -61,7 +106,17 @@ export class ProductCodeMasterService {
   }
 
   async remove(id: number) {
+    this.logger.log(
+      'Attempting to delete product code master by id...',
+      this.context,
+      { id },
+    );
     const result = await this.productCodeMasterRepo.deleteProductCode(id);
+    this.logger.log(
+      'Deleted product code master by id successfully',
+      this.context,
+      { id },
+    );
     return {
       success: true,
       message: 'Product code master deleted successfully',
@@ -70,9 +125,19 @@ export class ProductCodeMasterService {
   }
 
   async publishProductCodeMaster(id: number, isPublished: number = 1) {
+    this.logger.log(
+      'Attempting to publish product code master by id...',
+      this.context,
+      { id, isPublished },
+    );
     const result = await this.productCodeMasterRepo.publishProductCode(
       id,
       isPublished,
+    );
+    this.logger.log(
+      `Product code master ${isPublished === 1 ? 'published' : 'unpublished'} successfully`,
+      this.context,
+      { id },
     );
     return {
       success: true,
@@ -85,9 +150,19 @@ export class ProductCodeMasterService {
   }
 
   async publishProductCodeMasterByCode(code: string, isPublished: number = 1) {
+    this.logger.log(
+      'Attempting to publish product code master by code...',
+      this.context,
+      { code, isPublished },
+    );
     const result = await this.productCodeMasterRepo.publishProductCodeByCode(
       code,
       isPublished,
+    );
+    this.logger.log(
+      `Product code master ${isPublished === 1 ? 'published' : 'unpublished'} successfully (by code)`,
+      this.context,
+      { code },
     );
     return {
       success: true,
