@@ -48,7 +48,6 @@ import { ProductCatalogService } from './catalog.service';
 @ApiTags('Product Catalog')
 @Controller('/catalog')
 export class ProductCatalogController {
-  private maxImages: number;
   constructor(
     private readonly catalogService: ProductCatalogService,
     private readonly s3Service: S3Service,

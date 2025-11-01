@@ -6,20 +6,23 @@ import {
   ProductCatalogRepo,
   S3Service,
   UpdateProductDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 @Injectable()
 export class ProductCatalogService {
+  private readonly context = ProductCatalogService.name;
+
   constructor(
     private readonly productCatalogRepo: ProductCatalogRepo,
     private readonly s3: S3Service,
     private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
     private readonly subCategoryRepo: CatalogSubCategoryRepo,
+    private readonly logger: WinstonLogger,
   ) {}
 
   async getFilteredCatalog(
@@ -45,7 +48,7 @@ export class ProductCatalogService {
   ) {
     const safeLimit = Math.max(1, Number(limit) || 10);
 
-    // 🧮 Calculate offset
+    // Calculate offset
     let safeOffset: number;
     if (offset !== undefined && !isNaN(Number(offset))) {
       safeOffset = Math.max(0, Number(offset));
@@ -66,6 +69,11 @@ export class ProductCatalogService {
     );
 
     const cleanedData = this.cleanProductOutput(result.data);
+    this.logger.log(
+      'Filtered catalog fetched successfully',
+      this.context,
+      result,
+    );
 
     return {
       pagination: result.pagination,
@@ -74,15 +82,32 @@ export class ProductCatalogService {
   }
 
   async productBasicInfo(limit?: number, offset?: number) {
-    return await this.productCatalogRepo.findAllActiveProducts(limit, offset);
+    this.logger.log('Fetching basic product info', this.context, {
+      limit,
+      offset,
+    });
+    const result = await this.productCatalogRepo.findAllActiveProducts(
+      limit,
+      offset,
+    );
+    this.logger.log('Basic product info fetched', this.context, result);
+    return result;
   }
 
   async getProductDetail(productId: number) {
+    this.logger.log('Fetching product detail', this.context, { productId });
     const product = await this.productCatalogRepo.findProductDetails(productId);
-    if (!product) return null;
-
-    const cleaned = this.cleanProductOutput([product]); // 👈 wrap it
-    return cleaned[0]; // return the single cleaned product
+    if (!product) {
+      this.logger.warn(`Product ${productId} not found`, this.context);
+      return null;
+    }
+    const cleaned = this.cleanProductOutput([product])[0];
+    this.logger.log(
+      'Product detail fetched successfully',
+      this.context,
+      cleaned,
+    );
+    return cleaned;
   }
 
   /** Create product
@@ -90,6 +115,8 @@ export class ProductCatalogService {
    * - constructs payload and passes to repository
    */
   async createProduct(dto: CreateProductDto) {
+    this.logger.log('Creating new product', this.context, dto);
+
     // 1️⃣ Check if property exists
     const property = await this.propertyMasterRepo.findPropertyMasterById(
       dto.propertyId,
@@ -130,11 +157,14 @@ export class ProductCatalogService {
     };
 
     const created = await this.productCatalogRepo.createProduct(payload);
-    // 2️⃣ Return cleaned output
-    return this.cleanProductOutput([created])[0]; // wrap in array to reuse mapper
+    const cleaned = this.cleanProductOutput([created])[0];
+    this.logger.log('Product created successfully', this.context, cleaned);
+    return cleaned;
   }
 
   async updateProductBasicInfo(id: number, dto: UpdateProductDto) {
+    this.logger.log('Updating product basic info', this.context, { id, dto });
+
     const existing = await this.productCatalogRepo.findById(id);
     if (!existing) {
       throw new NotFoundException(`Product with ID ${id} not found`);
@@ -187,7 +217,9 @@ export class ProductCatalogService {
       );
     }
 
-    return this.cleanProductOutput([updated])[0];
+    const cleaned = this.cleanProductOutput([updated])[0];
+    this.logger.log('Product updated successfully', this.context, cleaned);
+    return cleaned;
   }
 
   async addProductImages(
@@ -195,6 +227,11 @@ export class ProductCatalogService {
     imageUrls: string[],
     updatedBy: string,
   ) {
+    this.logger.log('Adding product images', this.context, {
+      productId,
+      imageUrls,
+    });
+
     // 1️⃣ Check product
     const product = await this.getById(productId);
 
@@ -213,6 +250,12 @@ export class ProductCatalogService {
       updatedAt,
     );
 
+    this.logger.log(
+      'Product images added successfully',
+      this.context,
+      uniqueImages,
+    );
+
     return { ...product, images: uniqueImages };
   }
 
@@ -222,6 +265,11 @@ export class ProductCatalogService {
     updatedBy?: string,
     updatedAt?: string,
   ) {
+    this.logger.log('Deleting product image', this.context, {
+      productId,
+      imageUrl,
+    });
+
     // 1️⃣ Validate product existence
     const product = await this.getById(productId);
     if (!product) throw new NotFoundException('Product not found');
@@ -231,8 +279,9 @@ export class ProductCatalogService {
     // 2️⃣ Check if imageUrl exists in DB
     const imageExists = existingImages.includes(imageUrl);
     if (!imageExists) {
-      console.warn(
-        `Image not found in DB for product ${productId}: ${imageUrl}`,
+      this.logger.warn(
+        `Image not found in DB for product ${productId}`,
+        this.context,
       );
       return { success: false, message: 'Image not found in DB' };
     }
@@ -252,6 +301,10 @@ export class ProductCatalogService {
     const key = imageUrl.split('.amazonaws.com/')[1];
     if (key) await this.s3.deleteObject(key, bucket);
 
+    this.logger.log('Image deleted successfully', this.context, {
+      productId,
+      imageUrl,
+    });
     // 6️⃣ Return response
     return {
       success: true,
@@ -326,15 +379,65 @@ export class ProductCatalogService {
   }
 
   async getById(productId: number) {
-    const p = await this.productCatalogRepo.findById(productId);
-    if (!p) throw new NotFoundException('Product not found');
-    return p;
+    this.logger.log('Fetching product by ID', this.context, { productId });
+
+    try {
+      const product = await this.productCatalogRepo.findById(productId);
+
+      if (!product) {
+        this.logger.warn('Product not found', this.context, { productId });
+        throw new NotFoundException('Product not found');
+      }
+
+      this.logger.log('Product fetched successfully', this.context, {
+        productId,
+      });
+      return product;
+    } catch (error) {
+      this.logger.error(
+        `Error fetching product by ID: ${productId}`,
+        error.stack,
+        this.context,
+        { message: error.message },
+      );
+      throw error;
+    }
   }
 
   async getProductById(productId: number) {
-    const product = await this.productCatalogRepo.findById(productId);
-    if (!product) throw new NotFoundException('Product not found');
-    return this.cleanProductOutput([product])[0]; // clean single product
+    this.logger.log('Fetching product details by ID', this.context, {
+      productId,
+    });
+
+    try {
+      const product = await this.productCatalogRepo.findById(productId);
+
+      if (!product) {
+        this.logger.warn('Product not found', this.context, { productId });
+        throw new NotFoundException('Product not found');
+      }
+
+      const cleaned = this.cleanProductOutput([product])[0];
+
+      this.logger.log(
+        'Product details fetched and cleaned successfully',
+        this.context,
+        {
+          productId,
+          cleanedKeys: Object.keys(cleaned),
+        },
+      );
+
+      return cleaned;
+    } catch (error) {
+      this.logger.error(
+        `Error fetching or cleaning product by ID: ${productId}`,
+        error.stack,
+        this.context,
+        { message: error.message },
+      );
+      throw error;
+    }
   }
 
   // Service method to toggle status
@@ -343,6 +446,11 @@ export class ProductCatalogService {
     status: boolean,
     currentUser?: string,
   ) {
+    this.logger.log('Updating product status', this.context, {
+      productId,
+      status,
+    });
+
     // 1️⃣ Fetch product
     const product = await this.getById(productId);
     if (!product) {
@@ -366,6 +474,9 @@ export class ProductCatalogService {
 
     // 4️⃣ Return response
     const action = status ? 'restored' : 'deactivated';
+    this.logger.log(`Product ${action} successfully`, this.context, {
+      productId,
+    });
 
     const cleaned = this.cleanProductOutput([product]); // 👈 wrap it
     return { message: `Product ${action} successfully`, product: cleaned[0] };
@@ -376,6 +487,11 @@ export class ProductCatalogService {
     publish: boolean,
     currentUser?: string,
   ) {
+    this.logger.log('Updating product publish status', this.context, {
+      productId,
+      publish,
+    });
+
     // 1️⃣ Check product exists
     const product = await this.getById(productId);
     if (!product) {
@@ -400,12 +516,20 @@ export class ProductCatalogService {
         ? 'Product published successfully'
         : 'Product unpublished successfully';
     const cleaned = this.cleanProductOutput([updatedProduct]); // 👈 wrap it
+    this.logger.log(message, this.context, cleaned);
+
     return { message, product: cleaned[0] };
   }
 
   async upsertProductCatalogAmenities(
     dataArray: { productId: number; amenityId: number }[],
   ) {
+    this.logger.log(
+      'Upserting product catalog amenities',
+      this.context,
+      dataArray,
+    );
+
     if (!Array.isArray(dataArray) || dataArray.length === 0) {
       throw new BadRequestException('Request body must be a non-empty array');
     }
@@ -426,6 +550,10 @@ export class ProductCatalogService {
     // 2️⃣ Process each product
     for (const [productId, amenityIds] of productMap.entries()) {
       try {
+        this.logger.debug?.(
+          `Processing product ${productId} amenities: ${amenityIds}`,
+          this.context,
+        );
         // Check product exists
         const product = await this.productCatalogRepo.findById(productId);
         if (!product) throw new Error(`Product ${productId} not found`);
@@ -471,7 +599,19 @@ export class ProductCatalogService {
           message: 'Product amenities updated successfully',
           data: finalMappings,
         });
+
+        this.logger.log(
+          `Product ${productId} amenities updated successfully`,
+          this.context,
+          { added: toAdd, removed: toDelete, final: finalMappings },
+        );
       } catch (error) {
+        this.logger.error(
+          `Failed to update product ${productId} amenities`,
+          error.stack,
+          this.context,
+          { message: error.message },
+        );
         results.push({
           productId,
           status: 'failed',
@@ -481,12 +621,19 @@ export class ProductCatalogService {
       }
     }
 
-    return {
+    const response = {
       statusCode: 200,
       success: true,
       message: 'All product-amenity mappings updated successfully',
       data: results,
     };
+
+    this.logger.log(
+      'Completed upserting all product amenities',
+      this.context,
+      response,
+    );
+    return response;
   }
 
   async upsertProductCatalogUnits(
@@ -500,6 +647,11 @@ export class ProductCatalogService {
     }[],
     actionName?: string,
   ) {
+    this.logger.log('Upserting product catalog units', this.context, {
+      units,
+      actionName,
+    });
+
     if (!Array.isArray(units) || units.length === 0) {
       throw new BadRequestException('Units array must be non-empty');
     }
@@ -508,6 +660,12 @@ export class ProductCatalogService {
 
     for (const unit of units) {
       try {
+        this.logger.debug?.(
+          `Processing unit ${unit.unitCode}`,
+          this.context,
+          unit,
+        );
+
         const existingUnit =
           await this.productCatalogRepo.getUnitByCodeAndProduct(
             unit.productId,
@@ -527,6 +685,11 @@ export class ProductCatalogService {
             status: 'updated',
             message: 'Unit updated successfully',
           });
+
+          this.logger.log(
+            `Unit ${unit.unitCode} updated successfully for product ${unit.productId}`,
+            this.context,
+          );
         } else {
           // ✅ Insert new
           await this.productCatalogRepo.insertUnit({
@@ -540,8 +703,20 @@ export class ProductCatalogService {
             status: 'created',
             message: 'Unit added successfully',
           });
+
+          this.logger.log(
+            `Unit ${unit.unitCode} added successfully for product ${unit.productId}`,
+            this.context,
+          );
         }
       } catch (error) {
+        this.logger.error(
+          `Error processing unit ${unit.unitCode} for product ${unit.productId}`,
+          error.stack,
+          this.context,
+          { message: error.message },
+        );
+
         results.push({
           productId: unit.productId,
           unitCode: unit.unitCode,
@@ -551,15 +726,29 @@ export class ProductCatalogService {
       }
     }
 
-    return {
+    const response = {
       statusCode: 200,
       success: true,
       message: 'Units processed successfully',
       data: results,
     };
+
+    this.logger.log(
+      'Completed upserting all product units',
+      this.context,
+      response,
+    );
+    return response;
   }
 
   async getAllProductCatalogAmenities() {
-    return this.productCatalogRepo.getAll();
+    this.logger.log('Fetching all product catalog amenities', this.context);
+    const result = await this.productCatalogRepo.getAll();
+    this.logger.log(
+      'Fetched all product catalog amenities successfully',
+      this.context,
+      result,
+    );
+    return result;
   }
 }
