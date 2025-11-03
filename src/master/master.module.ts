@@ -5,6 +5,7 @@ import { PropertyAmenitiesModule } from './property-amenities/property-amenities
 import { ProductCodeMasterModule } from './product-code-master/product-code-master.module';
 import { PropertyMasterModule } from './property-master/property-master.module';
 import { SubCategoryModule } from './sub-category/sub-category.module';
+import { ProductBaseRateModule } from './product-base-rate/product-base-rate.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { SubCategoryModule } from './sub-category/sub-category.module';
     PropertyMasterModule,
     PropertyAmenitiesModule,
     ProductCodeMasterModule,
+    ProductBaseRateModule,
   ],
   controllers: [],
   providers: [],
