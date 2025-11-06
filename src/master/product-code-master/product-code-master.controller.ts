@@ -28,7 +28,7 @@ import {
 @ApiTags('Catalog product code master')
 @UseGuards(AuthGuard('jwt'))
 @ApiBearerAuth('JWT-auth')
-@Controller('master/catalog/product-code-masters')
+@Controller('master/catalog/product-codes')
 export class ProductCodeMasterController {
   constructor(
     private readonly productCodeMasterService: ProductCodeMasterService,
@@ -72,8 +72,8 @@ export class ProductCodeMasterController {
   })
   async findAll(
     @Query('search') search?: string,
-    @Query('page', ParseIntPipe) page: number = 1,
-    @Query('limit', ParseIntPipe) limit: number = 10,
+    @Query('page') page: number = 1,
+    @Query('limit') limit: number = 10,
     @Query('inactive') inactive: boolean = false,
   ) {
     return await this.productCodeMasterService.findAll({
