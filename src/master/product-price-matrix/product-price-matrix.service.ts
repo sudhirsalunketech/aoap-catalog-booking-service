@@ -1,0 +1,158 @@
+import {
+  CatalogProductPriceMatrixRepo,
+  CreateProductPriceMatrixDto,
+  UpdateProductPriceMatrixDto,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
+import { Injectable } from '@nestjs/common';
+
+@Injectable()
+export class ProductPriceMatrixService {
+  private readonly context = ProductPriceMatrixService.name;
+
+  constructor(
+    private readonly priceMatrixRepo: CatalogProductPriceMatrixRepo,
+    private readonly logger: WinstonLogger,
+  ) {}
+
+  async createProductPriceMatrix(dto: CreateProductPriceMatrixDto) {
+    this.logger.log(
+      'Attempting to create product price matrix...',
+      this.context,
+      dto,
+    );
+    const result = await this.priceMatrixRepo.createProductPriceMatrix(dto);
+    this.logger.log(
+      'Product price matrix created successfully',
+      this.context,
+      result,
+    );
+    return {
+      success: true,
+      message: 'Product price matrix created successfully',
+      data: result,
+    };
+  }
+
+  async findProductPriceMatrixById(id: string) {
+    this.logger.log(
+      'Attempting to find product price matrix by id...',
+      this.context,
+      {
+        id,
+      },
+    );
+    const result = await this.priceMatrixRepo.findProductPriceMatrixById(id);
+    this.logger.log(
+      'Found product price matrix by id successfully',
+      this.context,
+      result,
+    );
+    return {
+      success: true,
+      message: 'Product price matrix retrieved successfully',
+      data: result,
+    };
+  }
+
+  async findAllProductPriceMatrices({
+    search,
+    page,
+    limit,
+    inactive,
+    productCodeId,
+    dayType,
+    currencyCode,
+  }: {
+    search?: string;
+    page?: number;
+    limit?: number;
+    inactive?: boolean;
+    productCodeId?: number;
+    dayType?: 'WEEKDAY' | 'WEEKEND';
+    currencyCode?: string;
+  }) {
+    this.logger.log(
+      'Attempting to find all product price matrices...',
+      this.context,
+    );
+    const result = await this.priceMatrixRepo.findAllProductPriceMatrices(
+      search,
+      page,
+      limit,
+      inactive,
+      productCodeId,
+      dayType,
+      currencyCode,
+    );
+    this.logger.log(
+      'Found all product price matrices successfully',
+      this.context,
+      result,
+    );
+    return {
+      success: true,
+      message: 'Product price matrices retrieved successfully',
+      ...result,
+    };
+  }
+
+  async updateProductPriceMatrix(id: string, dto: UpdateProductPriceMatrixDto) {
+    this.logger.log(
+      'Attempting to update product price matrix by id...',
+      this.context,
+      { id },
+    );
+    const result = await this.priceMatrixRepo.updateProductPriceMatrix(id, dto);
+    this.logger.log(
+      'Updated product price matrix by id successfully',
+      this.context,
+      result,
+    );
+    return {
+      success: true,
+      message: 'Product price matrix updated successfully',
+      data: result,
+    };
+  }
+
+  async deleteProductPriceMatrix(id: string) {
+    this.logger.log(
+      'Attempting to delete product price matrix by id...',
+      this.context,
+      { id },
+    );
+    const result = await this.priceMatrixRepo.deleteProductPriceMatrix(id);
+    this.logger.log(
+      'Deleted product price matrix by id successfully',
+      this.context,
+      {
+        id,
+      },
+    );
+    return {
+      success: true,
+      message: 'Product price matrix deleted successfully',
+      data: result,
+    };
+  }
+
+  async activateProductPriceMatrix(id: string) {
+    this.logger.log(
+      'Attempting to activate product price matrix by id...',
+      this.context,
+      { id },
+    );
+    const result = await this.priceMatrixRepo.activateProductPriceMatrix(id);
+    this.logger.log(
+      'Activated product price matrix by id successfully',
+      this.context,
+      result,
+    );
+    return {
+      success: true,
+      message: 'Product price matrix activated successfully',
+      data: result,
+    };
+  }
+}
