@@ -11,7 +11,6 @@ import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
-import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
   imports: [
@@ -29,6 +28,6 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     WinstonLoggingModule.register({ serviceName: 'booking' }),
   ],
   controllers: [AppController],
-  providers: [AppService, JwtStrategy],
+  providers: [AppService],
 })
 export class AppModule {}
