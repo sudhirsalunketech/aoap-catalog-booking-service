@@ -8,16 +8,8 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductPriceMatrixService } from './product-price-matrix.service';
 import {
   CreateProductPriceMatrixDto,
@@ -25,8 +17,6 @@ import {
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog product price matrix')
-// @UseGuards(AuthGuard('jwt'))
-// @ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/product-price-matrices')
 export class ProductPriceMatrixController {
   constructor(private readonly priceMatrixService: ProductPriceMatrixService) {}

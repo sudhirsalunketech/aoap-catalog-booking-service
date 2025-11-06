@@ -9,16 +9,8 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductCodeMasterService } from './product-code-master.service';
 import {
   CreateProductCodeMasterDto,
@@ -26,8 +18,6 @@ import {
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog product code master')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/product-codes')
 export class ProductCodeMasterController {
   constructor(

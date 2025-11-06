@@ -9,25 +9,15 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SubCategoryService } from './sub-category.service';
 import {
   CreateCatalogSubCategoryDto,
   UpdateCatalogSubCategoryDto,
 } from '@aoap/aoap-data-layer';
-import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog master sub category')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/sub-categories')
 export class SubCategoryController {
   constructor(private subCategoryService: SubCategoryService) {}
