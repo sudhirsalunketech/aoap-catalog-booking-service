@@ -8,16 +8,8 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductBaseRateService } from './product-base-rate.service';
 import {
   CreateProductBaseRateDto,
@@ -25,8 +17,6 @@ import {
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog product base rate')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/product-base-rates')
 export class ProductBaseRateController {
   constructor(private readonly baseRateService: ProductBaseRateService) {}
