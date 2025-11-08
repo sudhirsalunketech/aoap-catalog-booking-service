@@ -1,7 +1,7 @@
-import { Module } from '@nestjs/common';
-import { CategoryService } from './category.service';
-import { CategoryController } from './category.controller';
+import { CategoryController } from '@/master/category/category.controller';
+import { CategoryService } from '@/master/category/category.service';
 import { ProductCatalogModule } from '@aoap/aoap-data-layer';
+import { Module } from '@nestjs/common';
 
 @Module({
   imports: [ProductCatalogModule],
