@@ -1,6 +1,8 @@
 import {
   CatalogProductPriceMatrixRepo,
   CreateProductPriceMatrixDto,
+  DayTypeEnum,
+  StatusEnum,
   UpdateProductPriceMatrixDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -59,7 +61,7 @@ export class ProductPriceMatrixService {
     search,
     page,
     limit,
-    inactive,
+    status,
     productCodeId,
     dayType,
     currencyCode,
@@ -67,24 +69,24 @@ export class ProductPriceMatrixService {
     search?: string;
     page?: number;
     limit?: number;
-    inactive?: boolean;
+    status?: StatusEnum;
     productCodeId?: number;
-    dayType?: 'WEEKDAY' | 'WEEKEND';
+    dayType?: DayTypeEnum;
     currencyCode?: string;
   }) {
     this.logger.log(
       'Attempting to find all product price matrices...',
       this.context,
     );
-    const result = await this.priceMatrixRepo.findAllProductPriceMatrices(
+    const result = await this.priceMatrixRepo.findAllProductPriceMatrices({
       search,
       page,
       limit,
-      inactive,
+      status,
       productCodeId,
       dayType,
       currencyCode,
-    );
+    });
     this.logger.log(
       'Found all product price matrices successfully',
       this.context,

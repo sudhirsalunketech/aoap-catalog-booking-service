@@ -13,6 +13,8 @@ import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductPriceMatrixService } from './product-price-matrix.service';
 import {
   CreateProductPriceMatrixDto,
+  DayTypeEnum,
+  StatusEnum,
   UpdateProductPriceMatrixDto,
 } from '@aoap/aoap-data-layer';
 
@@ -34,7 +36,7 @@ export class ProductPriceMatrixController {
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
-  @ApiQuery({ name: 'inactive', required: false, example: false })
+  @ApiQuery({ name: 'status', required: false, example: 'active' })
   @ApiQuery({ name: 'productCodeId', required: false, type: Number })
   @ApiQuery({ name: 'dayType', required: false, enum: ['WEEKDAY', 'WEEKEND'] })
   @ApiQuery({ name: 'currencyCode', required: false })
@@ -42,16 +44,16 @@ export class ProductPriceMatrixController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status?: StatusEnum,
     @Query('productCodeId') productCodeId?: number,
-    @Query('dayType') dayType?: 'WEEKDAY' | 'WEEKEND',
+    @Query('dayType') dayType?: DayTypeEnum,
     @Query('currencyCode') currencyCode?: string,
   ) {
     return await this.priceMatrixService.findAllProductPriceMatrices({
       search,
       page,
       limit,
-      inactive,
+      status,
       productCodeId,
       dayType,
       currencyCode,
