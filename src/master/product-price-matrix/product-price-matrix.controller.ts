@@ -44,7 +44,7 @@ export class ProductPriceMatrixController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('status') status?: StatusEnum,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
     @Query('productCodeId') productCodeId?: number,
     @Query('dayType') dayType?: DayTypeEnum,
     @Query('currencyCode') currencyCode?: string,

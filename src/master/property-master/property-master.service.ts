@@ -1,6 +1,7 @@
 import {
   CatalogPropertyMasterRepo,
   CreatePropertyMasterDto,
+  FindAllPropertyMastersDto,
   S3Service,
   UpdatePropertyMasterDto,
   WinstonLogger,
@@ -60,20 +61,15 @@ export class PropertyMasterService {
     search,
     page,
     limit,
-    inactive,
-  }: {
-    search?: string;
-    page?: number;
-    limit?: number;
-    inactive?: boolean;
-  }) {
+    status,
+  }: FindAllPropertyMastersDto) {
     this.logger.log('Attempting to find all property masters...', this.context);
-    const result = await this.catalogPropertyMaster.findAllPropertyMaster(
+    const result = await this.catalogPropertyMaster.findAllPropertyMaster({
       search,
       page,
       limit,
-      inactive,
-    );
+      status,
+    });
     this.logger.log(
       'Found all property masters successfully',
       this.context,

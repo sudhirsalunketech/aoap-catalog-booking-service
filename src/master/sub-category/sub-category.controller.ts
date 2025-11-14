@@ -14,6 +14,7 @@ import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SubCategoryService } from './sub-category.service';
 import {
   CreateCatalogSubCategoryDto,
+  StatusEnum,
   UpdateCatalogSubCategoryDto,
 } from '@aoap/aoap-data-layer';
 
@@ -57,10 +58,9 @@ export class SubCategoryController {
     description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: 10,
-    description: 'To get inactive records or not',
+    example: StatusEnum.ACTIVE,
   })
   @ApiResponse({
     status: 200,
@@ -71,14 +71,14 @@ export class SubCategoryController {
     @Query('categoryCode') categoryCode?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.subCategoryService.findAllSubCategories({
       search,
       categoryCode,
       page,
       limit,
-      inactive,
+      status,
     });
   }
 

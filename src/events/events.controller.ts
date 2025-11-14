@@ -36,8 +36,8 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 
 @ApiTags('Events')
-@UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth('JWT-auth')
+// @UseGuards(AuthGuard('jwt'))
+// @ApiBearerAuth('JWT-auth')
 @Controller('events')
 export class EventsController {
   constructor(

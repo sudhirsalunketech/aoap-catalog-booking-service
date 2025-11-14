@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import {
   CreatePropertyMasterDto,
+  StatusEnum,
   UpdatePropertyMasterDto,
 } from '@aoap/aoap-data-layer';
 import { PropertyMasterService } from './property-master.service';
@@ -61,10 +62,9 @@ export class PropertyMasterController {
     description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: 10,
-    description: 'To get the data of inactive or not',
+    example: StatusEnum.ACTIVE,
   })
   @ApiResponse({
     status: 200,
@@ -74,13 +74,13 @@ export class PropertyMasterController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.propertyMasterService.findAllPropertyMasters({
       search,
       page,
       limit,
-      inactive,
+      status,
     });
   }
 

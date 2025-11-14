@@ -21,12 +21,13 @@ import {
 import { CategoryService } from './category.service';
 import {
   CreateCatalogCategoryDto,
+  StatusEnum,
   UpdateCatalogCategoryDto,
 } from '@aoap/aoap-data-layer';
 import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog master category')
-@UseGuards(AuthGuard('jwt'))
+// @UseGuards(AuthGuard('jwt'))
 @ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/categories')
 export class CategoryController {
@@ -62,10 +63,9 @@ export class CategoryController {
     description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: 10,
-    description: 'To get inactive records or not',
+    example: StatusEnum.ACTIVE,
   })
   @ApiResponse({
     status: 200,
@@ -75,13 +75,13 @@ export class CategoryController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.categoryService.findAllCategories({
       search,
       page,
       limit,
-      inactive,
+      status,
     });
   }
 

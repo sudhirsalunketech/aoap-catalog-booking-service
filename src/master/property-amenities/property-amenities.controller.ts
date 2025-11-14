@@ -22,6 +22,7 @@ import {
 import { PropertyAmenitiesService } from './property-amenities.service';
 import {
   CreatePropertyAmenityDto,
+  StatusEnum,
   UpdatePropertyAmenityDto,
 } from '@aoap/aoap-data-layer';
 import { FilesInterceptor } from '@nestjs/platform-express';
@@ -61,10 +62,9 @@ export class PropertyAmenitiesController {
     description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: 10,
-    description: 'To get the inactive data or not',
+    example: StatusEnum.ACTIVE,
   })
   @ApiResponse({
     status: 200,
@@ -74,13 +74,13 @@ export class PropertyAmenitiesController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.propertyAmenitiesService.findAllPropertyAmenities({
       search,
       page,
       limit,
-      inactive,
+      status,
     });
   }
 
