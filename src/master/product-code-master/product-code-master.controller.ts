@@ -14,6 +14,7 @@ import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductCodeMasterService } from './product-code-master.service';
 import {
   CreateProductCodeMasterDto,
+  StatusEnum,
   UpdateProductCodeMasterDto,
 } from '@aoap/aoap-data-layer';
 
@@ -46,53 +47,50 @@ export class ProductCodeMasterController {
     name: 'page',
     required: false,
     example: 1,
-    description: 'Page number for pagination',
   })
   @ApiQuery({
     name: 'limit',
     required: false,
     example: 10,
-    description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: false,
-    description: 'Whether to include inactive records',
+    example: StatusEnum.ACTIVE,
   })
-  async findAll(
+  async findAllProductCodesMaster(
     @Query('search') search?: string,
     @Query('page') page: number = 1,
     @Query('limit') limit: number = 10,
-    @Query('inactive') inactive: boolean = false,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
-    return await this.productCodeMasterService.findAll({
+    return await this.productCodeMasterService.findAllProductCodesMaster({
       search,
       page,
       limit,
-      inactive,
+      status,
     });
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get a product code master by ID' })
-  async findById(@Param('id', ParseIntPipe) id: number) {
-    return await this.productCodeMasterService.findById(id);
+  async findProductCodeMasterById(@Param('id', ParseIntPipe) id: number) {
+    return await this.productCodeMasterService.findProductCodeMasterById(id);
   }
 
   @Put(':id')
   @ApiOperation({ summary: 'Update a product code master by ID' })
-  async update(
+  async updateProductCodeMaster(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateProductCodeMasterDto,
   ) {
-    return await this.productCodeMasterService.update(id, dto);
+    return await this.productCodeMasterService.updateProductCodeMaster(id, dto);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Delete a product code master by ID' })
-  async remove(@Param('id', ParseIntPipe) id: number) {
-    return await this.productCodeMasterService.remove(id);
+  async deleteProductCodeMaster(@Param('id', ParseIntPipe) id: number) {
+    return await this.productCodeMasterService.deleteProductCodeMaster(id);
   }
 
   @Put(':id/publish')
@@ -103,7 +101,7 @@ export class ProductCodeMasterController {
     example: 1,
     description: '1 = publish, 0 = unpublish',
   })
-  async publishById(
+  async publishProductCodeMaster(
     @Param('id', ParseIntPipe) id: number,
     @Query('isPublished') isPublished: number = 1,
   ) {
@@ -123,7 +121,7 @@ export class ProductCodeMasterController {
     example: 1,
     description: '1 = publish, 0 = unpublish',
   })
-  async publishByCode(
+  async publishProductCodeMasterByCode(
     @Param('code') code: string,
     @Query('isPublished') isPublished: number = 1,
   ) {

@@ -13,6 +13,7 @@ import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ProductBaseRateService } from './product-base-rate.service';
 import {
   CreateProductBaseRateDto,
+  StatusEnum,
   UpdateProductBaseRateDto,
 } from '@aoap/aoap-data-layer';
 
@@ -35,14 +36,14 @@ export class ProductBaseRateController {
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
-  @ApiQuery({ name: 'inactive', required: false, example: false })
+  @ApiQuery({ name: 'status', required: false, example: StatusEnum.ACTIVE })
   @ApiQuery({ name: 'productCodeId', required: false, type: Number })
   @ApiQuery({ name: 'currencyCode', required: false })
   async findAllProductBaseRates(
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
     @Query('productCodeId') productCodeId?: number,
     @Query('currencyCode') currencyCode?: string,
   ) {
@@ -50,7 +51,7 @@ export class ProductBaseRateController {
       search,
       page,
       limit,
-      inactive,
+      status,
       productCodeId,
       currencyCode,
     });

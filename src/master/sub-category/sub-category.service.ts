@@ -1,6 +1,7 @@
 import {
   CatalogSubCategoryRepo,
   CreateCatalogSubCategoryDto,
+  FindAllSubCategoriesDto,
   UpdateCatalogSubCategoryDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -56,22 +57,16 @@ export class SubCategoryService {
     categoryCode,
     page,
     limit,
-    inactive = false,
-  }: {
-    search?: string;
-    categoryCode?: string;
-    page?: number;
-    limit?: number;
-    inactive?: boolean;
-  }) {
+    status,
+  }: FindAllSubCategoriesDto) {
     this.logger.log('Attempting to find all sub categories...', this.context);
-    const result = await this.catalogSubCategory.findAllSubCategories(
+    const result = await this.catalogSubCategory.findAllSubCategories({
       search,
       categoryCode,
       page,
       limit,
-      inactive,
-    );
+      status,
+    });
     this.logger.log(
       'Found all sub categories successfully',
       this.context,

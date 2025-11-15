@@ -1,6 +1,8 @@
 import {
   CatalogCategoryRepo,
   CreateCatalogCategoryDto,
+  FindAllCategoriesDto,
+  StatusEnum,
   UpdateCatalogCategoryDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -51,20 +53,15 @@ export class CategoryService {
     search,
     page,
     limit,
-    inactive,
-  }: {
-    search?: string;
-    page?: number;
-    limit?: number;
-    inactive?: boolean;
-  }) {
+    status,
+  }: FindAllCategoriesDto) {
     this.logger.log('Attempting to find categories...', this.context);
-    const result = await this.catalogCategory.findAllCategories(
+    const result = await this.catalogCategory.findAllCategories({
       search,
       page,
       limit,
-      inactive,
-    );
+      status,
+    });
 
     this.logger.log('Found categories successfully', this.context, result);
 

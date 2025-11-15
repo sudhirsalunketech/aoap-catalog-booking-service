@@ -1,6 +1,7 @@
 import {
   CatalogProductCodeMasterRepo,
   CreateProductCodeMasterDto,
+  FindAllProductCodesDto,
   UpdateProductCodeMasterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -34,7 +35,7 @@ export class ProductCodeMasterService {
     };
   }
 
-  async findById(id: number) {
+  async findProductCodeMasterById(id: number) {
     this.logger.log(
       'Attempting to find product code master by id...',
       this.context,
@@ -53,27 +54,22 @@ export class ProductCodeMasterService {
     };
   }
 
-  async findAll({
+  async findAllProductCodesMaster({
     search,
     page,
     limit,
-    inactive,
-  }: {
-    search?: string;
-    page?: number;
-    limit?: number;
-    inactive?: boolean;
-  }) {
+    status,
+  }: FindAllProductCodesDto) {
     this.logger.log(
       'Attempting to find all product code masters...',
       this.context,
     );
-    const result = await this.productCodeMasterRepo.findAllProductCodes(
+    const result = await this.productCodeMasterRepo.findAllProductCodes({
       search,
       page,
       limit,
-      inactive,
-    );
+      status,
+    });
     this.logger.log(
       'Found all product code masters successfully',
       this.context,
@@ -86,7 +82,7 @@ export class ProductCodeMasterService {
     };
   }
 
-  async update(id: number, dto: UpdateProductCodeMasterDto) {
+  async updateProductCodeMaster(id: number, dto: UpdateProductCodeMasterDto) {
     this.logger.log(
       'Attempting to update product code master by id...',
       this.context,
@@ -105,7 +101,7 @@ export class ProductCodeMasterService {
     };
   }
 
-  async remove(id: number) {
+  async deleteProductCodeMaster(id: number) {
     this.logger.log(
       'Attempting to delete product code master by id...',
       this.context,

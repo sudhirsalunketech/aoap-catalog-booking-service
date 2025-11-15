@@ -1,6 +1,7 @@
 import {
   CatalogProductBaseRateRepo,
   CreateProductBaseRateDto,
+  FindAllProductBaseRatesDto,
   UpdateProductBaseRateDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -51,26 +52,19 @@ export class ProductBaseRateService {
     search,
     page,
     limit,
-    inactive,
+    status,
     productCodeId,
     currencyCode,
-  }: {
-    search?: string;
-    page?: number;
-    limit?: number;
-    inactive?: boolean;
-    productCodeId?: number;
-    currencyCode?: string;
-  }) {
+  }: FindAllProductBaseRatesDto) {
     this.logger.log('Attempting to find all base rates...', this.context);
-    const result = await this.baseRateRepo.findAllProductBaseRates(
+    const result = await this.baseRateRepo.findAllProductBaseRates({
       search,
       page,
       limit,
-      inactive,
+      status,
       productCodeId,
       currencyCode,
-    );
+    });
     this.logger.log('Found all base rates successfully', this.context, result);
     return {
       success: true,

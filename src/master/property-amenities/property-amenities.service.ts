@@ -1,6 +1,7 @@
 import {
   CatalogPropertyAmenitiesRepo,
   CreatePropertyAmenityDto,
+  FindAllPropertyAmenitiesDto,
   S3Service,
   UpdatePropertyAmenityDto,
   WinstonLogger,
@@ -62,22 +63,19 @@ export class PropertyAmenitiesService {
     search,
     page,
     limit,
-    inactive,
-  }: {
-    search?: string;
-    page?: number;
-    limit?: number;
-    inactive?: boolean;
-  }) {
+    status,
+  }: FindAllPropertyAmenitiesDto) {
     this.logger.log(
       'Attempting to find all property amenities...',
       this.context,
     );
     const result = await this.catalogPropertyAmenities.findAllPropertyAmenities(
-      search,
-      page,
-      limit,
-      inactive,
+      {
+        search,
+        page,
+        limit,
+        status,
+      },
     );
     this.logger.log(
       'Found all property amenities successfully',
