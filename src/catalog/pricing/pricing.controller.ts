@@ -1,9 +1,11 @@
 import { PricingService } from '@/catalog/pricing/pricing.service';
 import {
+  GetBulkProductPricingDto,
+  GetBulkProductPricingResponseDto,
   GetProductPricingDto,
   GetProductPricingResponseDto,
 } from '@aoap/aoap-data-layer';
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
@@ -31,5 +33,21 @@ export class PricingController {
   ): Promise<GetProductPricingResponseDto> {
     const data = await this.pricingService.getProductPricing(dto);
     return { data };
+  }
+
+  @Get('bulk-product-pricing')
+  @ApiOperation({
+    summary: 'Get bulk product pricing for all products with pricing entries',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Returns paginated pricing data for all products with pricing entries',
+    type: GetBulkProductPricingResponseDto,
+  })
+  async getBulkProductPricing(
+    @Query() dto: GetBulkProductPricingDto,
+  ): Promise<GetBulkProductPricingResponseDto> {
+    return await this.pricingService.getBulkProductPricing(dto);
   }
 }

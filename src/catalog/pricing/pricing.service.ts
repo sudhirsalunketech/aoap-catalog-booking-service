@@ -1,4 +1,6 @@
 import {
+  GetBulkProductPricingDto,
+  GetBulkProductPricingResponseDto,
   GetProductPricingDto,
   PricingSource,
   ProductPricingRepo,
@@ -78,6 +80,27 @@ export class PricingService {
     }
 
     return results;
+  }
+
+  async getBulkProductPricing(
+    dto: GetBulkProductPricingDto,
+  ): Promise<GetBulkProductPricingResponseDto> {
+    const { startDate, endDate, page = 1, limit } = dto;
+
+    // Business Logic: Validate date range
+    if (endDate < startDate) {
+      throw new BadRequestException('endDate cannot be earlier than startDate');
+    }
+
+    // Data Layer: Get bulk product pricing
+    const result = await this.productPricingRepo.getBulkProductPricing(
+      startDate,
+      endDate,
+      page,
+      limit,
+    );
+
+    return result;
   }
 
   /**
