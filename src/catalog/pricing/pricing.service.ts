@@ -1,6 +1,8 @@
 import {
   GetBulkProductPricingDto,
   GetBulkProductPricingResponseDto,
+  GetDetailedBulkProductPricingDto,
+  GetDetailedBulkProductPricingResponseDto,
   GetProductPricingDto,
   PricingSource,
   ProductPricingRepo,
@@ -11,6 +13,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { log } from 'console';
+import { bookingConfig } from '@/config/config';
 
 enum DayType {
   WEEKDAY = 'WEEKDAY',
@@ -85,9 +89,28 @@ export class PricingService {
   async getBulkProductPricing(
     dto: GetBulkProductPricingDto,
   ): Promise<GetBulkProductPricingResponseDto> {
-    const { startDate, endDate, page = 1, limit } = dto;
+    const { startDate, endDate, numberOfGuests, page = 1, limit } = dto;
+
+    // Business Logic: Validate numberOfGuests (max 16)
+    if (numberOfGuests > bookingConfig.maxGuests) {
+      throw new BadRequestException(
+        `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+      );
+    }
 
     // Business Logic: Validate date range
+    const currentDate = new Date();
+    currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
+
+    const startDateOnly = new Date(startDate);
+    startDateOnly.setHours(0, 0, 0, 0);
+
+    if (startDateOnly < currentDate) {
+      throw new BadRequestException(
+        'startDate cannot be earlier than the current date',
+      );
+    }
+
     if (endDate < startDate) {
       throw new BadRequestException('endDate cannot be earlier than startDate');
     }
@@ -96,10 +119,51 @@ export class PricingService {
     const result = await this.productPricingRepo.getBulkProductPricing(
       startDate,
       endDate,
+      numberOfGuests,
       page,
       limit,
     );
+    return result;
+  }
 
+  async getDetailedBulkProductPricing(
+    dto: GetDetailedBulkProductPricingDto,
+  ): Promise<GetDetailedBulkProductPricingResponseDto> {
+    const { startDate, endDate, numberOfGuests, page = 1, limit, productCodeId } = dto;
+
+    // Business Logic: Validate numberOfGuests (max 16)
+    if (numberOfGuests > bookingConfig.maxGuests) {
+      throw new BadRequestException(
+        `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+      );
+    }
+
+    // Business Logic: Validate date range
+    const currentDate = new Date();
+    currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
+
+    const startDateOnly = new Date(startDate);
+    startDateOnly.setHours(0, 0, 0, 0);
+
+    // if (startDateOnly < currentDate) {
+    //   throw new BadRequestException(
+    //     'startDate cannot be earlier than the current date',
+    //   );
+    // }
+
+    if (endDate < startDate) {
+      throw new BadRequestException('endDate cannot be earlier than startDate');
+    }
+
+    // Data Layer: Get detailed bulk product pricing
+    const result = await this.productPricingRepo.getDetailedBulkProductPricing(
+      startDate,
+      endDate,
+      numberOfGuests,
+      page,
+      limit,
+      productCodeId,
+    );
     return result;
   }
 
