@@ -129,7 +129,7 @@ export class PricingService {
   async getDetailedBulkProductPricing(
     dto: GetDetailedBulkProductPricingDto,
   ): Promise<GetDetailedBulkProductPricingResponseDto> {
-    const { startDate, endDate, numberOfGuests, page = 1, limit, productCodeId } = dto;
+    const { startDate, endDate, numberOfGuests, productCodeId } = dto;
 
     // Business Logic: Validate numberOfGuests (max 16)
     if (numberOfGuests > bookingConfig.maxGuests) {
@@ -160,8 +160,6 @@ export class PricingService {
       startDate,
       endDate,
       numberOfGuests,
-      page,
-      limit,
       productCodeId,
     );
     return result;
