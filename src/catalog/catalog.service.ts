@@ -314,68 +314,74 @@ export class ProductCatalogService {
 
   // 🧹 Mapper to clean and camelCase output
   private cleanProductOutput(data: ProductCatalogMaster[]) {
-    return data.map((product) => ({
-      catalog: {
-        productId: product.productId,
-        productName: product.name,
-        productTitle: product.title,
-        productCode: product.productCode,
-        productDescription: product.description,
-        productOverview: product.overview,
-        attributes: product.attributes,
-        productImages: product.images,
-        productIsActive: product.isActive,
-        productIsPublished: product.isPublished,
-        productCreatedBy: product.createdBy,
-        productCreatedAt: product.createdAt,
-        productUpdatedBy: product.updatedBy,
-        productUpdatedAt: product.updatedAt,
-      },
-      mediaImages: product.media?.map((m) => m.url) ?? [],
-      category: product.subCategory.category
-        ? {
-            categoryId: product.subCategory.category.categoryId,
-            categoryName: product.subCategory.category.name,
-            categoryCode: product.subCategory.category.code,
-            categoryDescription: product.subCategory.category.description,
-          }
-        : null,
-      subCategory: product.subCategory
-        ? {
-            subCategoryId: product.subCategory.subCategoryId,
-            subCategoryName: product.subCategory.name,
-            subCategoryCode: product.subCategory.code,
-            subCategoryDescription: product.subCategory.description,
-          }
-        : null,
-      units:
-        product.units?.map((u) => ({
-          unitId: u.unitId,
-          unitCode: u.unitCode,
-          unitName: u.name,
-          unitStatus: u.status,
-        })) ?? [],
-      amenities:
-        product.amenities?.map((a) => ({
-          amenityId: a.amenityId,
-          amenityName: a.propertyAmenity?.name,
-          propertyAmenityType: a.propertyAmenity?.type,
-          propertyAmenityImages: a.propertyAmenity?.images,
-        })) ?? [],
-      productPolicies: product.policy
-        ? [
-            {
-              policyId: product.policy.policyId,
-              checkInTime: product.policy.checkInTime,
-              checkOutTime: product.policy.checkOutTime,
-              petsAllowed: product.policy.petsAllowed,
-              wheelchairAccessible: product.policy.wheelchairAccessible,
-              smokingAllowed: product.policy.smokingAllowed,
-              cancellationPolicy: product.policy.cancellationPolicy,
-            },
-          ]
-        : [],
-    }));
+    return data.map((product) => {
+      const units = product.units?.map((u) => ({
+        unitId: u.unitId,
+        unitCode: u.unitCode,
+        unitName: u.name,
+        unitStatus: u.status,
+      })) ?? [];
+
+      const amenities = product.amenities?.map((a) => ({
+        amenityId: a.amenityId,
+        amenityName: a.subCategory.name,
+        propertyAmenityCode: a.subCategory.code,
+        propertyAmenityDescription: a.subCategory.description,
+      })) ?? [];
+
+      return {
+        catalog: {
+          productId: product.productId,
+          productName: product.name,
+          productTitle: product.title,
+          productCode: product.productCode,
+          productDescription: product.description,
+          productOverview: product.overview,
+          attributes: product.attributes,
+          productImages: product.images,
+          productIsActive: product.isActive,
+          productIsPublished: product.isPublished,
+          productCreatedBy: product.createdBy,
+          productCreatedAt: product.createdAt,
+          productUpdatedBy: product.updatedBy,
+          productUpdatedAt: product.updatedAt,
+        },
+        mediaImages: product.media?.map((m) => m.url) ?? [],
+        category: product.subCategory.category
+          ? {
+              categoryId: product.subCategory.category.categoryId,
+              categoryName: product.subCategory.category.name,
+              categoryCode: product.subCategory.category.code,
+              categoryDescription: product.subCategory.category.description,
+            }
+          : null,
+        subCategory: product.subCategory
+          ? {
+              subCategoryId: product.subCategory.subCategoryId,
+              subCategoryName: product.subCategory.name,
+              subCategoryCode: product.subCategory.code,
+              subCategoryDescription: product.subCategory.description,
+            }
+          : null,
+        units: units,
+        unitCount: units.length,
+        amenities: amenities,
+        amenityCount: amenities.length,
+        productPolicies: product.policy
+          ? [
+              {
+                policyId: product.policy.policyId,
+                checkInTime: product.policy.checkInTime,
+                checkOutTime: product.policy.checkOutTime,
+                petsAllowed: product.policy.petsAllowed,
+                wheelchairAccessible: product.policy.wheelchairAccessible,
+                smokingAllowed: product.policy.smokingAllowed,
+                cancellationPolicy: product.policy.cancellationPolicy,
+              },
+            ]
+          : [],
+      };
+    });
   }
 
   async getById(productId: number) {
