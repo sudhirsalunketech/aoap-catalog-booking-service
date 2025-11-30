@@ -3,6 +3,7 @@ import {
   CatalogProductBundleMapRepo,
   CreateProductBundleMapDto,
   FindProductBundleMapDto,
+  UpdateProductBundleMapDto,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 
@@ -15,42 +16,62 @@ export class ProductBundleMapService {
     private readonly bundleMapRepo: CatalogProductBundleMapRepo,
   ) {}
 
-  async addProductToBundle(dto: CreateProductBundleMapDto) {
-    this.logger.log('Adding product to bundle...', this.context, dto);
+  async createProductBundleMap(dto: CreateProductBundleMapDto) {
+    this.logger.log('Adding product bundle mappings ...', this.context, dto);
     const result = await this.bundleMapRepo.createProductBundleMap(dto);
     this.logger.log(
-      'Product added to bundle successfully',
+      'Product bundle mappings added successfully',
       this.context,
       result,
     );
     return {
-      message: 'Product added to bundle successfully',
+      success: true,
+      message: 'Product bundle mappings added successfully',
       data: result,
     };
   }
 
-  async getBundleMappings(dto: FindProductBundleMapDto) {
+  async getAllBundleMappings(dto: FindProductBundleMapDto) {
     this.logger.log('Fetching bundle mappings...', this.context, dto);
     const result = await this.bundleMapRepo.findAllProductBundleMap(dto);
-    this.logger.log('Bundle mappings fetched successfully', this.context);
+    this.logger.log('Fetched bundle mappings successfully', this.context);
     return {
-      message: 'Bundle mappings fetched successfully',
+      success: true,
+      message: 'Fetched bundle mappings successfully',
       ...result,
     };
   }
 
-  async deleteProductBundleMap(bundleItemId: string, productId: string) {
-    this.logger.log('Attempting to delete bundle mappings...', this.context, {
-      bundleItemId,
-      productId,
-    });
-    const result = await this.bundleMapRepo.deleteProductBundleMap(
-      bundleItemId,
-      productId,
+  async updateProductBundleMap(dto: UpdateProductBundleMapDto) {
+    this.logger.log('Updating product bundle mappings...', this.context, dto);
+    const result = await this.bundleMapRepo.updateProductBundleMap(dto);
+    this.logger.log(
+      'Product bundle mappings updated successfully',
+      this.context,
     );
-    this.logger.log('Deleted bundle mapping successfully', this.context);
     return {
-      message: 'Deleted bundle mapping successfully',
+      success: true,
+      message: 'Product bundle mappings updated successfully',
+      result: result,
+    };
+  }
+
+  async deleteProductBundleMap(productId: string) {
+    this.logger.log(
+      'Attempting to delete all product bundle mappings...',
+      this.context,
+      {
+        productId,
+      },
+    );
+    const result = await this.bundleMapRepo.deleteProductBundleMap(productId);
+    this.logger.log(
+      'Deleted all product bundle mappings successfully',
+      this.context,
+    );
+    return {
+      success: true,
+      message: 'Deleted all product bundle mappings successfully',
       data: result,
     };
   }
