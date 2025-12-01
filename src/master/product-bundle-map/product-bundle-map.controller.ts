@@ -26,14 +26,14 @@ export class ProductBundleMapController {
 
   @Post()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Add a product to a bundle' })
+  @ApiOperation({ summary: 'Add product bundle items mappings' })
   async createProductBundleMap(@Body() dto: CreateProductBundleMapDto) {
     return this.productBundleMapService.createProductBundleMap(dto);
   }
 
   @Put()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Update a product to a bundle' })
+  @ApiOperation({ summary: 'Update product bundle items mappings' })
   async updateProductBundleMap(@Body() dto: UpdateProductBundleMapDto) {
     return this.productBundleMapService.updateProductBundleMap(dto);
   }
@@ -50,9 +50,9 @@ export class ProductBundleMapController {
     return this.productBundleMapService.getAllBundleMappings(dto);
   }
 
-  @Delete('bundle/:productId')
+  @Delete('product/:productId')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Remove product bundle mappings' })
+  @ApiOperation({ summary: 'Delete all product bundle items mappings' })
   async deleteProductBundleMap(@Param('productId') productId: string) {
     return this.productBundleMapService.deleteProductBundleMap(productId);
   }
