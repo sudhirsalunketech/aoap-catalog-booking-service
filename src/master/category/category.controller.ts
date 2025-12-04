@@ -1,4 +1,9 @@
 import {
+  CreateCatalogCategoryDto,
+  StatusEnum,
+  UpdateCatalogCategoryDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,26 +14,11 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CategoryService } from './category.service';
-import {
-  CreateCatalogCategoryDto,
-  StatusEnum,
-  UpdateCatalogCategoryDto,
-} from '@aoap/aoap-data-layer';
-import { AuthGuard } from '@nestjs/passport';
 
 @ApiTags('Catalog master category')
-// @UseGuards(AuthGuard('jwt'))
-@ApiBearerAuth('JWT-auth')
 @Controller('master/catalog/categories')
 export class CategoryController {
   constructor(private categoryService: CategoryService) {}

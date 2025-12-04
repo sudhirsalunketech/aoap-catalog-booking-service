@@ -1,8 +1,8 @@
 import {
-  EventsRepo,
-  S3Service,
   CreateEventMasterDto,
   CreateEventTypeDto,
+  EventsRepo,
+  S3Service,
   UpdateEventMasterDto,
   UpdateEventTypeDto,
   WinstonLogger,
@@ -19,13 +19,10 @@ import {
   Put,
   Query,
   UploadedFiles,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
-  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiParam,
@@ -36,8 +33,6 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 
 @ApiTags('Events')
-// @UseGuards(AuthGuard('jwt'))
-// @ApiBearerAuth('JWT-auth')
 @Controller('events')
 export class EventsController {
   constructor(
