@@ -25,6 +25,7 @@ import {
 import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiOperation,
   ApiResponse,
   ApiTags,
@@ -39,31 +40,269 @@ export class CartController {
   @Post('add-item')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Add item to cart',
+    summary: 'Add or Update item(s) in cart - Single or Multiple Products',
     description:
-      'Step 1: Creates cart session in cart.cart_sessions table. Step 2: Adds item to cart_items table. ' +
+      'Unified endpoint for adding new products or updating existing ones in the cart. ' +
+      'If a product with the same productId, unitId, startDate, and endDate already exists, ' +
+      'it will be updated (quantities are merged/additive). Otherwise, a new item is added. ' +
+      '\n\n' +
+      'Cart Session Handling: ' +
+      '- If cartId is provided: Uses existing cart session (no new session created). Use this when sharing cart or adding to existing cart. ' +
+      '- If cartId is NOT provided: Creates new cart session or uses existing from cookie/JWT token. ' +
+      '\n\n' +
+      'Payload Formats: ' +
+      '1) Single item: Provide productId and other fields directly in the root object. ' +
+      '2) Multiple items: Provide an items array with one or more products. ' +
+      '\n\n' +
+      'Update Behavior: ' +
+      '- Same productId + unitId + startDate + endDate = UPDATE (merge quantities, update other fields) ' +
+      '- Different combination = ADD (new cart item) ' +
+      '\n\n' +
+      'Technical Details: ' +
+      'Step 1: Gets existing cart (if cartId provided) OR creates cart session in cart.cart_sessions table. ' +
+      'Step 2: Adds/updates item(s) in cart_items table. ' +
       'If guest_id in payload OR from JWT token, gets auth_session_id from auth_refresh_tokens. ' +
       'Sets session_token as cookie (server-side). Status: ACTIVE, expires_at: 15 days, ' +
-      'last_activity_at: updated when item added, created_at: current time.',
+      'last_activity_at: updated when item added/updated, created_at: current time. ' +
+      'Note: startDate and endDate must be in YYYY-MM-DD format (date only, not datetime).',
   })
   @ApiResponse({
     status: 200,
     description:
-      'Item added to cart successfully. Returns cart data with sessionToken and cartId.',
-    schema: {
-      example: {
-        cart: {
-          cartId: '1',
-          sessionToken: 'uuid-here',
-          guestId: '123', // Can be guest ID string or null if not logged in
-          authSessionId: '456', // token_id from auth_refresh_tokens or null
-          status: 'ACTIVE',
-          expiresAt: '2025-01-14T10:30:00Z', // 15 days from now
-          lastActivityAt: '2024-12-30T10:30:00Z',
+      'Item(s) added or updated in cart successfully. Returns cart data with sessionToken and cartId.',
+  })
+  @ApiBody({
+    description:
+      'Request body supports two formats: single item (productId at root) or multiple items (items array). ' +
+      'If an item with the same productId + unitId + startDate + endDate exists, it will be updated (quantities merged). ' +
+      'Otherwise, a new cart item will be created.',
+    examples: {
+      'Example 1: Single Item - Add New Product (New Cart)': {
+        summary: 'Adding a new product to cart (creates new cart session)',
+        description:
+          'Use this format when adding a product for the first time. Creates a new cart session and cart item. ' +
+          'No cartId provided = new cart session created.',
+        value: {
+          productId: '3',
+          unitId: '1',
+          quantity: 1,
+          durationUnit: 'day',
+          startDate: '2025-12-07',
+          endDate: '2025-12-17',
+          guestsCount: 2,
+          specialRequests: 'Late checkout requested',
         },
-        sessionToken: 'uuid-here',
-        cartId: '1',
-        message: 'Item added to cart successfully',
+      },
+      'Example 1b: Single Item - Add to Existing Cart (cartId provided)': {
+        summary: 'Adding a product to existing cart (using cartId)',
+        description:
+          'Use this when you have a cartId (e.g., from shared cart). ' +
+          'cartId provided = uses existing cart session, no new session created.',
+        value: {
+          cartId: '123', // Existing cart ID - uses this cart, doesn't create new
+          productId: '3',
+          unitId: '1',
+          quantity: 1,
+          durationUnit: 'day',
+          startDate: '2025-12-07',
+          endDate: '2025-12-17',
+          guestsCount: 2,
+        },
+      },
+      'Example 2: Single Item - Update Existing Product': {
+        summary: 'Updating an existing product in cart',
+        description:
+          'If the same productId + unitId + startDate + endDate already exists in cart, ' +
+          'this will UPDATE it: quantity will be added (1 + existing), rate snapshot refreshed, ' +
+          'and other fields updated. If different dates/unit, it will ADD as new item.',
+        value: {
+          productId: '3',
+          unitId: '1',
+          quantity: 1, // This will be ADDED to existing quantity (e.g., if cart has 2, becomes 3)
+          durationUnit: 'day',
+          startDate: '2025-12-07', // Same dates as existing item
+          endDate: '2025-12-17', // Same dates as existing item
+          guestsCount: 2,
+          specialRequests: 'Updated special request',
+        },
+      },
+      'Example 3: Single Item - Add Same Product Different Dates': {
+        summary: 'Adding same product with different dates (creates new item)',
+        description:
+          'Same productId and unitId but different startDate/endDate will create a NEW cart item ' +
+          'because the date combination is different.',
+        value: {
+          productId: '3',
+          unitId: '1',
+          quantity: 1,
+          durationUnit: 'day',
+          startDate: '2025-12-20', // Different dates = new item
+          endDate: '2025-12-25', // Different dates = new item
+          guestsCount: 2,
+        },
+      },
+      'Example 4: Multiple Items - Add Multiple New Products': {
+        summary: 'Adding multiple different products at once',
+        description:
+          'Add multiple products in one API call. Each product is checked individually - ' +
+          'if it exists (same productId + unitId + dates), it updates; otherwise, it adds new.',
+        value: {
+          items: [
+            {
+              productId: '3',
+              unitId: '1',
+              quantity: 1,
+              durationUnit: 'day',
+              startDate: '2025-12-07',
+              endDate: '2025-12-17',
+              guestsCount: 2,
+              specialRequests: 'Late checkout',
+            },
+            {
+              productId: '2',
+              unitId: '5',
+              quantity: 2,
+              durationUnit: 'day',
+              startDate: '2025-12-10',
+              endDate: '2025-12-15',
+              guestsCount: 1,
+            },
+          ],
+        },
+      },
+      'Example 5: Multiple Items - Mix Add and Update': {
+        summary: 'Adding new product AND updating existing one in same call',
+        description:
+          'First item already exists in cart (will UPDATE - merge quantities). ' +
+          'Second item is new (will ADD as new cart item).',
+        value: {
+          items: [
+            {
+              productId: '3',
+              unitId: '1',
+              quantity: 1, // Will be ADDED to existing quantity (if item exists)
+              durationUnit: 'day',
+              startDate: '2025-12-07', // Same as existing item = UPDATE
+              endDate: '2025-12-17', // Same as existing item = UPDATE
+              guestsCount: 2,
+            },
+            {
+              productId: '4', // New product - will be ADDED as new item
+              unitId: '2',
+              quantity: 1,
+              durationUnit: 'day',
+              startDate: '2025-12-20',
+              endDate: '2025-12-25',
+              guestsCount: 1,
+            },
+          ],
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Success response. Shows cart with all items. Items may be newly added or updated (if they already existed).',
+    schema: {
+      examples: {
+        'Single Item Added': {
+          summary: 'Response when adding a new product',
+          value: {
+            cart: {
+              cartId: '1',
+              sessionToken: 'uuid-here',
+              guestId: null,
+              authSessionId: null,
+              status: 'ACTIVE',
+              expiresAt: '2025-01-14T10:30:00Z',
+              lastActivityAt: '2024-12-30T10:30:00Z',
+              items: [
+                {
+                  cartItemId: '1',
+                  productId: '3',
+                  productName: 'Blue Duplex D Cabins',
+                  unitId: '1',
+                  quantity: 1, // New item added
+                  startDate: '2025-12-07',
+                  endDate: '2025-12-17',
+                  guestsCount: 2,
+                },
+              ],
+            },
+            sessionToken: 'uuid-here',
+            cartId: '1',
+            message: 'Item added to cart successfully',
+          },
+        },
+        'Single Item Updated': {
+          summary: 'Response when updating an existing product',
+          value: {
+            cart: {
+              cartId: '1',
+              sessionToken: 'uuid-here',
+              guestId: null,
+              authSessionId: null,
+              status: 'ACTIVE',
+              expiresAt: '2025-01-14T10:30:00Z',
+              lastActivityAt: '2024-12-30T10:30:00Z',
+              items: [
+                {
+                  cartItemId: '1',
+                  productId: '3',
+                  productName: 'Blue Duplex D Cabins',
+                  unitId: '1',
+                  quantity: 2, // Updated: was 1, added 1 more = 2
+                  startDate: '2025-12-07',
+                  endDate: '2025-12-17',
+                  guestsCount: 2,
+                  specialRequests: 'Updated request',
+                },
+              ],
+            },
+            sessionToken: 'uuid-here',
+            cartId: '1',
+            message: 'Item added to cart successfully',
+          },
+        },
+        'Multiple Items - Mix': {
+          summary: 'Response when adding multiple items (some new, some updated)',
+          value: {
+            cart: {
+              cartId: '1',
+              sessionToken: 'uuid-here',
+              guestId: null,
+              authSessionId: null,
+              status: 'ACTIVE',
+              expiresAt: '2025-01-14T10:30:00Z',
+              lastActivityAt: '2024-12-30T10:30:00Z',
+              items: [
+                {
+                  cartItemId: '1',
+                  productId: '3',
+                  productName: 'Blue Duplex D Cabins',
+                  unitId: '1',
+                  quantity: 2, // Updated: was 1, added 1 more
+                  startDate: '2025-12-07',
+                  endDate: '2025-12-17',
+                  guestsCount: 2,
+                },
+                {
+                  cartItemId: '2',
+                  productId: '4',
+                  productName: 'Cabin A7',
+                  quantity: 1, // New item added
+                  startDate: '2025-12-20',
+                  endDate: '2025-12-25',
+                  guestsCount: 1,
+                },
+              ],
+            },
+            sessionToken: 'uuid-here',
+            cartId: '1',
+            message: 'Items added to cart successfully',
+          },
+        },
       },
     },
   })
@@ -105,9 +344,15 @@ export class CartController {
     });
 
     // Return cart data with sessionToken and cartId (client can also set cookie if needed)
+    const itemCount = dto.items && dto.items.length > 0 ? dto.items.length : 1;
+    const message =
+      itemCount > 1
+        ? 'Items processed in cart successfully'
+        : 'Item processed in cart successfully';
+
     return {
       ...result,
-      message: 'Item added to cart successfully',
+      message,
     };
   }
 
@@ -116,7 +361,50 @@ export class CartController {
   @ApiOperation({
     summary: 'Add or update guest information in cart',
     description:
-      'Inserts or updates guest information in cart_guest_info table for the specified cart.',
+      'Stores minimal data in cart_guest_info table (cartId, firstName, lastName, email, phone, type). ' +
+      'Full profile data (gender, dob, address fields, postalCode, preferences) is stored ONLY in auth.guest_profiles table. ' +
+      'Creates or updates guest in auth.guests table and profile in auth.guest_profiles table.',
+  })
+  @ApiBody({
+    description: 'Guest information payload',
+    type: CartGuestInfoDto,
+    examples: {
+      example1: {
+        summary: 'Minimal data (stored in cart_guest_info)',
+        description: 'Minimal required fields stored in cart_guest_info table. State is required and stored in guest_profiles.',
+        value: {
+          cartId: '6',
+          firstName: 'John',
+          lastName: 'Doe',
+          email: 'john.doe@example.com',
+          phone: '+1234567890',
+          state: 'NY',
+          type: 'ADULT',
+        },
+      },
+      example2: {
+        summary: 'Complete data with profile fields',
+        description: 'Includes profile fields (gender, dob, address, postalCode, preferences) that will be stored ONLY in auth.guest_profiles table',
+        value: {
+          cartId: '6',
+          firstName: 'John',
+          lastName: 'Doe',
+          email: 'john.doe@example.com',
+          phone: '+1234567890',
+          type: 'ADULT',
+          gender: 'MALE',
+          dob: '1990-05-15',
+          addressLine1: '123 Main Street',
+          addressLine2: 'Apt 4B',
+          city: 'New York',
+          state: 'NY',
+          country: 'USA',
+          postalCode: '10001',
+          profilePicUrl: 'https://example.com/profile.jpg',
+          preferences: { newsletter: true },
+        },
+      },
+    },
   })
   @ApiResponse({
     status: 200,
