@@ -16,6 +16,27 @@ export class ProductBundleMapService {
     private readonly bundleMapRepo: CatalogProductBundleMapRepo,
   ) {}
 
+  async findProductBundleMapById(productId: string) {
+    this.logger.log(
+      'Attempting to find product bundle mapping by id...',
+      this.context,
+      {
+        productId,
+      },
+    );
+    const result = await this.bundleMapRepo.findProductBundleMapById(productId);
+    this.logger.log(
+      'Found product bundle mapping by id successfully',
+      this.context,
+      { result: result },
+    );
+    return {
+      success: true,
+      message: 'Product bundle mapping retrieved successfully',
+      data: result,
+    };
+  }
+
   async createProductBundleMap(dto: CreateProductBundleMapDto) {
     this.logger.log('Adding product bundle mappings ...', this.context, dto);
     const result = await this.bundleMapRepo.createProductBundleMap(dto);

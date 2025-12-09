@@ -13,6 +13,7 @@ import { ProductBundleMapService } from './product-bundle-map.service';
 import {
   CreateProductBundleMapDto,
   FindProductBundleMapDto,
+  StatusEnum,
   UpdateProductBundleMapDto,
 } from '@aoap/aoap-data-layer';
 import { ApiOperation, ApiTags, ApiQuery } from '@nestjs/swagger';
@@ -46,6 +47,7 @@ export class ProductBundleMapController {
   @ApiQuery({ name: 'productId', required: false, type: String })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
+  @ApiQuery({ name: 'status', required: false, type: StatusEnum.ACTIVE })
   async getAllBundleMappings(@Query() dto: FindProductBundleMapDto) {
     return this.productBundleMapService.getAllBundleMappings(dto);
   }
@@ -55,5 +57,12 @@ export class ProductBundleMapController {
   @ApiOperation({ summary: 'Delete all product bundle items mappings' })
   async deleteProductBundleMap(@Param('productId') productId: string) {
     return this.productBundleMapService.deleteProductBundleMap(productId);
+  }
+
+  @Get('product/:productId')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Get product bundle items mappings' })
+  async findProductBundleMapById(@Param('productId') productId: string) {
+    return this.productBundleMapService.findProductBundleMapById(productId);
   }
 }
