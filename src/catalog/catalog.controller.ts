@@ -10,29 +10,23 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
   NotFoundException,
   Param,
   ParseIntPipe,
   Patch,
   Post,
-  Put,
   Query,
   Req,
   UploadedFiles,
-  UseGuards,
   UseInterceptors,
-  ValidationPipe,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { plainToInstance } from 'class-transformer';
 import { v4 as uuidv4 } from 'uuid';
 import { fileUploadConfig } from '../config/config'; // <-- import the config
 
 import {
-  ApiBearerAuth,
   ApiBody,
   ApiConsumes,
   ApiOperation,
@@ -169,8 +163,6 @@ export class ProductCatalogController {
   }
 
   @Get('basic-info')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Get basic info of active products (paginated)',
     description: 'Returns product list with limit and offset pagination',
@@ -195,16 +187,12 @@ export class ProductCatalogController {
   }
 
   @Get('detail/:id')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Get catalog product details' })
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
   }
 
   @Post('basic-info')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create product without images' })
   @ApiBody({
     description: 'Basic product creation',
@@ -255,8 +243,6 @@ export class ProductCatalogController {
   }
 
   @Patch('basic-info/:id')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update basic product information (no images)' })
   @ApiBody({
     description: 'Basic product update (no images)',
@@ -311,8 +297,6 @@ export class ProductCatalogController {
   }
 
   @Patch('images')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
   @ApiOperation({ summary: 'Upload and append images to existing product' })
   @ApiConsumes('multipart/form-data')
@@ -373,8 +357,6 @@ export class ProductCatalogController {
   // Soft Delete Product (Deactivate)
 
   @Delete('images')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a specific product image' })
   @ApiBody({
     schema: {
@@ -407,8 +389,6 @@ export class ProductCatalogController {
   }
 
   @Post('publish')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update only the publish status of a product' })
   @ApiBody({
     description: 'Pass productId and publish value (true/false)',
@@ -434,8 +414,6 @@ export class ProductCatalogController {
   }
 
   @Delete(':id')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Soft delete (deactivate) a product' })
   @ApiParam({
     name: 'id',
@@ -465,8 +443,6 @@ export class ProductCatalogController {
   }
   // 🔄 Restore Product (Activate)
   @Patch('restore/:id')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Restore (activate) a soft-deleted product' })
   @ApiParam({
     name: 'id',
@@ -496,8 +472,6 @@ export class ProductCatalogController {
   }
 
   @Post('product-amenities')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create/Update/Delete product-amenity mapping' })
   @ApiBody({
     schema: {
@@ -566,8 +540,6 @@ export class ProductCatalogController {
   }
 
   @Post('product-units')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Create/Update/Delete product-unit mappings',
   })
@@ -646,8 +618,6 @@ export class ProductCatalogController {
 
   @Get('product-amenities')
   @ApiOperation({ summary: 'Get all product-amenity mappings' })
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   async getAllProductAmenities() {
     return await this.catalogService.getAllProductCatalogAmenities();
   }

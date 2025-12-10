@@ -1,8 +1,8 @@
 import {
-  EventsRepo,
-  S3Service,
   CreateEventMasterDto,
   CreateEventTypeDto,
+  EventsRepo,
+  S3Service,
   UpdateEventMasterDto,
   UpdateEventTypeDto,
   WinstonLogger,
