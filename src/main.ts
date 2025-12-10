@@ -2,6 +2,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
+import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import {
@@ -23,6 +24,8 @@ async function bootstrap() {
 
   // ✅ Security middleware
   app.use(helmet());
+  // ✅ Enable cookie parsing
+  app.use(cookieParser());
   // Increase JSON payload limit
   app.use(json({ limit: '50mb' }));
   // Increase URL-encoded payload limit (important for form data)

@@ -69,6 +69,13 @@ export class ProductCatalogService {
     );
 
     const cleanedData = this.cleanProductOutput(result.data);
+
+    // Calculate total unit count across all products
+    const totalUnitCount = cleanedData.reduce(
+      (sum, product) => sum + (product.unitCount || 0),
+      0,
+    );
+
     this.logger.log(
       'Filtered catalog fetched successfully',
       this.context,
@@ -78,6 +85,7 @@ export class ProductCatalogService {
     return {
       pagination: result.pagination,
       data: cleanedData,
+      totalUnitCount,
     };
   }
 
@@ -315,19 +323,21 @@ export class ProductCatalogService {
   // 🧹 Mapper to clean and camelCase output
   private cleanProductOutput(data: ProductCatalogMaster[]) {
     return data.map((product) => {
-      const units = product.units?.map((u) => ({
-        unitId: u.unitId,
-        unitCode: u.unitCode,
-        unitName: u.name,
-        unitStatus: u.status,
-      })) ?? [];
+      const units =
+        product.units?.map((u) => ({
+          unitId: u.unitId,
+          unitCode: u.unitCode,
+          unitName: u.name,
+          unitStatus: u.status,
+        })) ?? [];
 
-      const amenities = product.amenities?.map((a) => ({
-        amenityId: a.amenityId,
-        amenityName: a.subCategory.name,
-        propertyAmenityCode: a.subCategory.code,
-        propertyAmenityDescription: a.subCategory.description,
-      })) ?? [];
+      const amenities =
+        product.amenities?.map((a) => ({
+          amenityId: a.amenityId,
+          amenityName: a.subCategory.name,
+          propertyAmenityCode: a.subCategory.code,
+          propertyAmenityDescription: a.subCategory.description,
+        })) ?? [];
 
       return {
         catalog: {

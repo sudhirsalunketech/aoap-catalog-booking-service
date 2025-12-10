@@ -1,4 +1,9 @@
 import {
+  CreateCatalogCategoryDto,
+  StatusEnum,
+  UpdateCatalogCategoryDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -12,11 +17,6 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { CategoryService } from './category.service';
-import {
-  CreateCatalogCategoryDto,
-  StatusEnum,
-  UpdateCatalogCategoryDto,
-} from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog master category')
 @Controller('master/catalog/categories')
