@@ -11,20 +11,18 @@ import {
   Delete,
   Get,
   HttpStatus,
-  NotFoundException,
   Param,
   ParseIntPipe,
   Patch,
   Post,
   Query,
-  Req,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { plainToInstance } from 'class-transformer';
 import { v4 as uuidv4 } from 'uuid';
-import { fileUploadConfig } from '../config/config'; // <-- import the config
+import { fileUploadConfig } from '../config/config';
 
 import {
   ApiBody,
@@ -36,7 +34,6 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { validate } from 'class-validator';
-import { Code } from 'typeorm';
 import { ProductCatalogService } from './catalog.service';
 
 @ApiTags('Product Catalog')
