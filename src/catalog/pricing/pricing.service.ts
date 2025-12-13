@@ -1,5 +1,7 @@
+import { bookingConfig } from '@/config/config';
 import {
-  GetBulkProductPricingDto,
+  BulkProductPricingBodyDto,
+  BulkProductPricingQueryDto,
   GetBulkProductPricingResponseDto,
   GetDetailedBulkProductPricingDto,
   GetDetailedBulkProductPricingResponseDto,
@@ -14,7 +16,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { log } from 'console';
-import { bookingConfig } from '@/config/config';
 
 enum DayType {
   WEEKDAY = 'WEEKDAY',
@@ -87,9 +88,11 @@ export class PricingService {
   }
 
   async getBulkProductPricing(
-    dto: GetBulkProductPricingDto,
+    queryDto: BulkProductPricingQueryDto,
+    bodyDto: BulkProductPricingBodyDto,
   ): Promise<GetBulkProductPricingResponseDto> {
-    const { startDate, endDate, numberOfGuests, page = 1, limit } = dto;
+    const { startDate, endDate, numberOfGuests } = queryDto;
+    const { page = 1, limit } = bodyDto || {};
 
     // Business Logic: Validate numberOfGuests (max 16)
     if (numberOfGuests > bookingConfig.maxGuests) {
@@ -115,13 +118,25 @@ export class PricingService {
       throw new BadRequestException('endDate cannot be earlier than startDate');
     }
 
-    // Data Layer: Get bulk product pricing
+    // Business Logic: Extract filter values from body
+    // Support both 'codes' direct parameter and 'productCodes.codes' nested object
+    const productCodesArray = bodyDto?.codes || bodyDto?.productCodes?.codes;
+    // Support both direct 'min'/'max' parameters and 'priceRange.min'/'priceRange.max' nested object
+    const minPrice = bodyDto?.min ?? bodyDto?.priceRange?.min;
+    const maxPrice = bodyDto?.max ?? bodyDto?.priceRange?.max;
+    const amenityIdsArray = bodyDto?.amenityIds?.ids;
+
+    // Data Layer: Get bulk product pricing with filters
     const result = await this.productPricingRepo.getBulkProductPricing(
       startDate,
       endDate,
       numberOfGuests,
       page,
       limit,
+      productCodesArray,
+      minPrice,
+      maxPrice,
+      amenityIdsArray,
     );
     return result;
   }
