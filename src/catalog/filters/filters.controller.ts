@@ -7,7 +7,6 @@ import { FiltersService } from './filters.service';
 @Controller('catalog-filters-list')
 export class FiltersController {
   constructor(private readonly filtersService: FiltersService) {}
-
   @Get()
   @ApiOperation({
     summary: 'Get available filter options',
