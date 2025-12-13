@@ -4,7 +4,7 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { FiltersService } from './filters.service';
 
 @ApiTags('Filters')
-@Controller('filters')
+@Controller('catalog-filters-list')
 export class FiltersController {
   constructor(private readonly filtersService: FiltersService) {}
 
