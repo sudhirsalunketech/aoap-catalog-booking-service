@@ -6,7 +6,11 @@ import {
   CartShareDto,
   CreateCheckoutSessionDto,
   DeleteCartItemDto,
+  DeleteCartShareDto,
+  RestoreCartShareDto,
   UpdateCartItemDto,
+  UpdateCartShareDto,
+  VerifyCartShareDto,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
@@ -18,6 +22,7 @@ import {
   Param,
   Post,
   Put,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -266,7 +271,8 @@ export class CartController {
           },
         },
         'Multiple Items - Mix': {
-          summary: 'Response when adding multiple items (some new, some updated)',
+          summary:
+            'Response when adding multiple items (some new, some updated)',
           value: {
             cart: {
               cartId: '1',
@@ -371,7 +377,8 @@ export class CartController {
     examples: {
       example1: {
         summary: 'Minimal data (stored in cart_guest_info)',
-        description: 'Minimal required fields stored in cart_guest_info table. State is required and stored in guest_profiles.',
+        description:
+          'Minimal required fields stored in cart_guest_info table. State is required and stored in guest_profiles.',
         value: {
           cartId: '6',
           firstName: 'John',
@@ -384,7 +391,8 @@ export class CartController {
       },
       example2: {
         summary: 'Complete data with profile fields',
-        description: 'Includes profile fields (gender, dob, address, postalCode, preferences) that will be stored ONLY in auth.guest_profiles table',
+        description:
+          'Includes profile fields (gender, dob, address, postalCode, preferences) that will be stored ONLY in auth.guest_profiles table',
         value: {
           cartId: '6',
           firstName: 'John',
@@ -447,38 +455,6 @@ export class CartController {
     return await this.cartService.loginInCart(dto);
   }
 
-  @Post('share')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Share cart with another user',
-    description:
-      'Generates a share code for the cart. Only allowed if cart does not have a registered guest (guest_id is null). Validates that cart has items before sharing.',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Cart shared successfully, returns share code',
-    schema: {
-      example: {
-        cartShareId: 1,
-        cartShareCode: 'ABC12345',
-        cartId: 1,
-        email: 'friend@example.com',
-        permissions: ['read'],
-      },
-    },
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Cannot share cart - either has registered guest or is empty',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Cart not found',
-  })
-  async shareCart(@Body() dto: CartShareDto) {
-    return await this.cartService.shareCart(dto);
-  }
-
   @Post('payment/charges')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -515,6 +491,190 @@ export class CartController {
   })
   async createCheckoutSession(@Body() dto: CreateCheckoutSessionDto) {
     return await this.cartService.createCheckoutSession(dto);
+  }
+
+  @Post('share-invite')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create share invite for cart',
+    description:
+      'Generates 6-character alphanumeric cart_share_code(s) and stores metadata. Accepts single email or array of emails. Requires cart to be ACTIVE. Returns share URL(s).',
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Share invite(s) created',
+  })
+  async shareCart(@Body() dto: CartShareDto) {
+    return await this.cartService.shareCart(dto);
+  }
+
+  @Get('share-invite/:cartShareCode/:cartId')
+  @ApiOperation({
+    summary: 'Verify cart share with cartShareCode, cartId, and email',
+    description:
+      'Checks if cartShareCode exists for the cartId and verifies email matches. Returns true if all three match.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Verification successful - all values match',
+    schema: {
+      example: {
+        isValid: true,
+        message: 'Cart share verified successfully',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart share not found or values do not match',
+  })
+  async verifyCartShareByCode(
+    @Param('cartShareCode') cartShareCode: string,
+    @Param('cartId') cartId: string,
+    @Query('email') email: string,
+  ) {
+    return await this.cartService.verifyCartShareByCode(
+      cartShareCode,
+      cartId,
+      email,
+    );
+  }
+
+  @Get('share-invite/:encryptedCartId')
+  @ApiOperation({
+    summary: 'Validate cart from encrypted cart ID in URL',
+    description:
+      'Decrypts cart ID from URL and checks if cart is available. Returns success if cart exists and is active. Frontend should then show popup for email and code. URL format: /api/cart/share-invite/{encryptedCartId}',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Cart is available and active',
+    schema: {
+      example: {
+        cartId: '2',
+        isValid: true,
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart no longer available',
+  })
+  async validateCartFromUrl(@Param('encryptedCartId') encryptedCartId: string) {
+    return await this.cartService.validateCartFromUrl(encryptedCartId);
+  }
+
+  @Post('share-invite/:cartShareCode/:encryptedCartId/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Verify and access shared cart (legacy format)',
+    description:
+      'Handles legacy URL format. Verifies email and cartShareCode match with the cartId (from encrypted URL).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Verification successful, cart data returned',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart email not present or cart code wrong',
+  })
+  async verifyCartShareLegacy(
+    @Param('cartShareCode') cartShareCode: string,
+    @Param('encryptedCartId') encryptedCartId: string,
+    @Body() dto: VerifyCartShareDto,
+  ) {
+    // Use the encryptedCartId from URL, cartShareCode should match the one in dto
+    return await this.cartService.verifyCartShare(encryptedCartId, dto);
+  }
+
+  @Post('share-invite/:encryptedCartId/verify')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Verify and access shared cart',
+    description:
+      'Verifies email and cartShareCode match with the cartId (from encrypted URL). Returns cart data if verification succeeds.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Verification successful, cart data returned',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart email not present or cart code wrong',
+  })
+  async verifyCartShare(
+    @Param('encryptedCartId') encryptedCartId: string,
+    @Body() dto: VerifyCartShareDto,
+  ) {
+    return await this.cartService.verifyCartShare(encryptedCartId, dto);
+  }
+
+  @Put('share-invite')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Update cart sharing permission',
+    description:
+      'Update permission (VIEWER/EDITOR) for a cart share. Requires cartShareId and permissions.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Share permission updated',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Share link not found',
+  })
+  async updateCartShare(@Body() dto: UpdateCartShareDto) {
+    return await this.cartService.updateCartShare(dto);
+  }
+
+  @Delete('share-invite')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Delete cart share (soft delete)',
+    description:
+      'Soft deletes a cart share by setting isActive to false. Requires cartShareId.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Cart share deleted successfully',
+    schema: {
+      example: {
+        message: 'Cart share deleted successfully',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart share not found',
+  })
+  async deleteCartShare(@Body() dto: DeleteCartShareDto) {
+    return await this.cartService.deleteCartShare(dto);
+  }
+
+  @Post('share-invite/restore')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Restore cart share',
+    description:
+      'Restores a deleted cart share by setting isActive to true. Requires cartShareId.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Cart share restored successfully',
+    schema: {
+      example: {
+        message: 'Cart share restored successfully',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart share not found',
+  })
+  async restoreCartShare(@Body() dto: RestoreCartShareDto) {
+    return await this.cartService.restoreCartShare(dto);
   }
 
   @Put('item')
