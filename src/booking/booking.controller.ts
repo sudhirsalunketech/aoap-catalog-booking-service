@@ -1,12 +1,26 @@
 import { BookingService } from '@/booking/booking.service';
-import { BookingListFilterDto } from '@aoap/aoap-data-layer';
-import { Controller, Get, Query } from '@nestjs/common';
+import {
+  BookingListFilterDto,
+  UserBookingListDto,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
+import {
+  Controller,
+  Get,
+  Query,
+  Req,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 
 @ApiTags('Booking')
 @Controller('/booking')
 export class BookingController {
-  constructor(private readonly bookingService: BookingService) {}
+  constructor(
+    private readonly bookingService: BookingService,
+    private readonly logger: WinstonLogger,
+  ) {}
 
   @Get('calendar/bookings')
   @ApiOperation({
@@ -108,11 +122,42 @@ export class BookingController {
       status,
       startDate,
       endDate,
-      today: today === true || today === ('true' as any),
+      today: today === true || (today as any) === 'true',
       sortBy,
       order,
     };
 
     return this.bookingService.getAdminBookings(filters);
+  }
+
+  @Get('my-bookings')
+  @ApiOperation({
+    summary: 'Get current user booking history',
+    description:
+      'Returns active and past bookings for the authenticated user, including financial breakdown and product details.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Bookings list categorized by active and past',
+    type: UserBookingListDto,
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async getMyBookings(@Req() req: Request) {
+    const guestId = req.headers['x-aoap-sub'];
+
+    if (!guestId) {
+      this.logger.error(
+        'User ID not found in request headers',
+        new Error('User ID missing').stack,
+        'BookingController',
+        { headers: req.headers },
+      );
+      throw new UnauthorizedException('User not identified in headers');
+    }
+
+    return this.bookingService.getUserBookings(guestId as string);
   }
 }
