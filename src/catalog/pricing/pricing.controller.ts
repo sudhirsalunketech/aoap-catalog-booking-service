@@ -1,6 +1,7 @@
 import { PricingService } from '@/catalog/pricing/pricing.service';
 import {
-  GetBulkProductPricingDto,
+  BulkProductPricingBodyDto,
+  BulkProductPricingQueryDto,
   GetBulkProductPricingResponseDto,
   GetDetailedBulkProductPricingDto,
   GetDetailedBulkProductPricingResponseDto,
@@ -29,11 +30,11 @@ export class PricingController {
     return { data };
   }
 
-  @Get('bulk-product-pricing')
+  @Post('bulk-product-pricing')
   @ApiOperation({
     summary: 'Get bulk product pricing for all products with pricing entries',
     description:
-      'Returns paginated pricing data for all products that have pricing entries (override rate, pricing calendar, price matrix, or base rate). Each item in the data array represents a product-date combination with pricing information.',
+      'Returns paginated pricing data for all products that have pricing entries (override rate, pricing calendar, price matrix, or base rate). Each item in the data array represents a product-date combination with pricing information. Required parameters (startDate, endDate, numberOfGuests) are sent as query parameters. Filter parameters (codes, min, max, amenityIds, page, limit) are sent in the request body.',
   })
   @ApiResponse({
     status: 200,
@@ -46,9 +47,13 @@ export class PricingController {
     description: 'Bad request - Invalid date range',
   })
   async getBulkProductPricing(
-    @Query() dto: GetBulkProductPricingDto,
+    @Query() queryDto: BulkProductPricingQueryDto,
+    @Body() bodyDto?: BulkProductPricingBodyDto,
   ): Promise<GetBulkProductPricingResponseDto> {
-    return await this.pricingService.getBulkProductPricing(dto);
+    return await this.pricingService.getBulkProductPricing(
+      queryDto,
+      bodyDto || {},
+    );
   }
 
   @Get('detailed-bulk-product-pricing')
