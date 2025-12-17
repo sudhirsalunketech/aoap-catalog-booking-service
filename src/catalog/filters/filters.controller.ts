@@ -3,11 +3,11 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { FiltersService } from './filters.service';
 
-@ApiTags('Filters')
-@Controller('catalog-filters-list')
+@ApiTags('Catalog Filter')
+@Controller('/catalog')
 export class FiltersController {
   constructor(private readonly filtersService: FiltersService) {}
-  @Get()
+  @Get('filters-list')
   @ApiOperation({
     summary: 'Get available filter options',
     description:
