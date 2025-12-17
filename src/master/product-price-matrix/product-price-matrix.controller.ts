@@ -1,4 +1,13 @@
 import {
+  CreateProductPriceMatrixDto,
+  DayTypeEnum,
+  ExportRequestDto,
+  FindProductPriceMatrixDto,
+  StatusEnum,
+  UpdateProductPriceMatrixDto,
+} from '@aoap/aoap-data-layer';
+import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,15 +17,20 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ProductPriceMatrixService } from './product-price-matrix.service';
+import { AuthGuard } from '@nestjs/passport';
 import {
-  CreateProductPriceMatrixDto,
-  DayTypeEnum,
-  StatusEnum,
-  UpdateProductPriceMatrixDto,
-} from '@aoap/aoap-data-layer';
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ProductPriceMatrixService } from './product-price-matrix.service';
 
 @ApiTags('Catalog product price matrix')
 @Controller('master/catalog/product-price-matrices')
@@ -85,5 +99,26 @@ export class ProductPriceMatrixController {
   @ApiOperation({ summary: 'Reactivate a soft-deleted price matrix' })
   async activateProductPriceMatrix(@Param('id') id: string) {
     return await this.priceMatrixService.activateProductPriceMatrix(id);
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export product price matrices using same filters as list API',
+  })
+  async export(
+    @Query() query: FindProductPriceMatrixDto,
+    @Body() body: ExportRequestDto,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const payload = await this.priceMatrixService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

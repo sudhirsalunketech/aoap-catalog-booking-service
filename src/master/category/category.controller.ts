@@ -1,9 +1,12 @@
 import {
   CreateCatalogCategoryDto,
+  ExportRequestDto,
+  FindAllCategoriesDto,
   StatusEnum,
   UpdateCatalogCategoryDto,
 } from '@aoap/aoap-data-layer';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -14,8 +17,19 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { AuthGuard } from '@nestjs/passport';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CategoryService } from './category.service';
 
 @ApiTags('Catalog master category')
@@ -91,5 +105,23 @@ export class CategoryController {
   @Delete(':id')
   async deleteCategoryById(@Param('id', ParseIntPipe) id: number) {
     return await this.categoryService.deleteCategory(id);
+  }
+
+  @Post('export')
+  async export(
+    @Query() query: FindAllCategoriesDto,
+    @Body() body: ExportRequestDto,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const payload = await this.categoryService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

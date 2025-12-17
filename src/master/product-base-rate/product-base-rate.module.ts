@@ -1,10 +1,10 @@
+import { ExportModule, ProductCatalogModule } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ProductBaseRateController } from './product-base-rate.controller';
 import { ProductBaseRateService } from './product-base-rate.service';
-import { ProductCatalogModule } from '@aoap/aoap-data-layer';
 
 @Module({
-  imports: [ProductCatalogModule],
+  imports: [ProductCatalogModule, ExportModule],
   controllers: [ProductBaseRateController],
   providers: [ProductBaseRateService],
 })

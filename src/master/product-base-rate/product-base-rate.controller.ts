@@ -1,4 +1,12 @@
 import {
+  CreateProductBaseRateDto,
+  ExportRequestDto,
+  FindAllProductBaseRatesDto,
+  StatusEnum,
+  UpdateProductBaseRateDto,
+} from '@aoap/aoap-data-layer';
+import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,14 +16,20 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { ProductBaseRateService } from './product-base-rate.service';
+import { AuthGuard } from '@nestjs/passport';
 import {
-  CreateProductBaseRateDto,
-  StatusEnum,
-  UpdateProductBaseRateDto,
-} from '@aoap/aoap-data-layer';
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { Response } from 'express';
+import { ProductBaseRateService } from './product-base-rate.service';
 
 @ApiTags('Catalog product base rate')
 @Controller('master/catalog/product-base-rates')
@@ -82,5 +96,26 @@ export class ProductBaseRateController {
   @ApiOperation({ summary: 'Reactivate a soft-deleted base rate' })
   async activateProductBaseRate(@Param('id') id: string) {
     return await this.baseRateService.activateProductBaseRate(id);
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export product base rates using same filters as list API',
+  })
+  async export(
+    @Query() query: FindAllProductBaseRatesDto,
+    @Body() body: ExportRequestDto,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const payload = await this.baseRateService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

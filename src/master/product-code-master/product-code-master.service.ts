@@ -1,7 +1,10 @@
 import {
   CatalogProductCodeMasterRepo,
   CreateProductCodeMasterDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllProductCodesDto,
+  PrepareExportOptions,
   UpdateProductCodeMasterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -14,6 +17,7 @@ export class ProductCodeMasterService {
   constructor(
     private productCodeMasterRepo: CatalogProductCodeMasterRepo,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async createProductCodeMaster(dto: CreateProductCodeMasterDto) {
@@ -168,5 +172,34 @@ export class ProductCodeMasterService {
           : 'Product code master unpublished successfully (by code)',
       data: result,
     };
+  }
+
+  public getProductCodeExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'product_code_export',
+      title: 'Product Code Export Report',
+    };
+  }
+
+  async export(query: FindAllProductCodesDto, body: ExportRequestDto) {
+    const opts = this.getProductCodeExportProfile();
+
+    return this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.productCodeMasterRepo.findAllProductCodes(query),
+    });
   }
 }

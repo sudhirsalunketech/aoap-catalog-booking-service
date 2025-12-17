@@ -2,6 +2,8 @@ import {
   CatalogProductPriceMatrixRepo,
   CreateProductPriceMatrixDto,
   DayTypeEnum,
+  ExportRepo,
+  PrepareExportOptions,
   StatusEnum,
   UpdateProductPriceMatrixDto,
   WinstonLogger,
@@ -15,6 +17,7 @@ export class ProductPriceMatrixService {
   constructor(
     private readonly priceMatrixRepo: CatalogProductPriceMatrixRepo,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo, // injected export repo
   ) {}
 
   async createProductPriceMatrix(dto: CreateProductPriceMatrixDto) {
@@ -156,5 +159,37 @@ export class ProductPriceMatrixService {
       message: 'Product price matrix activated successfully',
       data: result,
     };
+  }
+
+  public getProductPriceMatrixExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'product_price_matrix_export',
+      title: 'Product Price Matrix Export Report',
+    };
+  }
+
+  async export(query: any, body: any) {
+    const opts = this.getProductPriceMatrixExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      rows: body?.rows,
+      fetchFn: () => this.priceMatrixRepo.findAllProductPriceMatrices(query),
+    });
+
+    return payload;
   }
 }

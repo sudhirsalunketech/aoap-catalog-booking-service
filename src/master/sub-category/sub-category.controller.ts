@@ -1,4 +1,11 @@
 import {
+  CreateCatalogSubCategoryDto,
+  ExportRequestDto,
+  FindAllSubCategoriesDto,
+  StatusEnum,
+  UpdateCatalogSubCategoryDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,14 +16,12 @@ import {
   Post,
   Put,
   Query,
+  Req,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { SubCategoryService } from './sub-category.service';
-import {
-  CreateCatalogSubCategoryDto,
-  StatusEnum,
-  UpdateCatalogSubCategoryDto,
-} from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog master sub category')
 @Controller('master/catalog/sub-categories')
@@ -98,5 +103,26 @@ export class SubCategoryController {
   @Delete(':id')
   async deleteSubCategoryById(@Param('id', ParseIntPipe) id: number) {
     return await this.subCategoryService.deleteSubCategory(id);
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export catalog sub categories using same filters as list API',
+  })
+  async export(
+    @Query() query: FindAllSubCategoriesDto,
+    @Body() body: ExportRequestDto,
+    @Req() req: any,
+    @Res() res: Response,
+  ) {
+    const payload = await this.subCategoryService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

@@ -1,7 +1,10 @@
 import {
   CatalogPropertyAmenitiesRepo,
   CreatePropertyAmenityDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllPropertyAmenitiesDto,
+  PrepareExportOptions,
   S3Service,
   UpdatePropertyAmenityDto,
   WinstonLogger,
@@ -17,6 +20,7 @@ export class PropertyAmenitiesService {
     private catalogPropertyAmenities: CatalogPropertyAmenitiesRepo,
     private s3Service: S3Service,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo, // injected export repo
   ) {}
 
   async createPropertyAmenity(dto: CreatePropertyAmenityDto) {
@@ -183,5 +187,37 @@ export class PropertyAmenitiesService {
       success: true,
       uploadedUrls,
     };
+  }
+
+  public getPropertyAmenityExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'property_amenities_export',
+      title: 'Property Amenities Export Report',
+    };
+  }
+
+  async export(query: FindAllPropertyAmenitiesDto, body: ExportRequestDto) {
+    const opts = this.getPropertyAmenityExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () =>
+        this.catalogPropertyAmenities.findAllPropertyAmenities(query),
+    });
+
+    return payload;
   }
 }
