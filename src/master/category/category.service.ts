@@ -1,7 +1,10 @@
 import {
   CatalogCategoryRepo,
   CreateCatalogCategoryDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllCategoriesDto,
+  PrepareExportOptions,
   StatusEnum,
   UpdateCatalogCategoryDto,
   WinstonLogger,
@@ -15,6 +18,7 @@ export class CategoryService {
   constructor(
     private catalogCategory: CatalogCategoryRepo,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async createCategory(dto: CreateCatalogCategoryDto) {
@@ -101,5 +105,36 @@ export class CategoryService {
       success: true,
       message: 'Catalog category deleted successfully',
     };
+  }
+
+  public getCategoryExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'category_export',
+      title: 'Catalog Category Export Report',
+    };
+  }
+
+  async export(query: FindAllCategoriesDto, body: ExportRequestDto) {
+    const opts = this.getCategoryExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.catalogCategory.findAllCategories(query),
+    });
+
+    return payload;
   }
 }

@@ -1,4 +1,11 @@
 import {
+  CreateProductCodeMasterDto,
+  ExportRequestDto,
+  FindAllProductCodesDto,
+  StatusEnum,
+  UpdateProductCodeMasterDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,14 +16,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { ProductCodeMasterService } from './product-code-master.service';
-import {
-  CreateProductCodeMasterDto,
-  StatusEnum,
-  UpdateProductCodeMasterDto,
-} from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog product code master')
 @Controller('master/catalog/product-codes')
@@ -129,5 +133,25 @@ export class ProductCodeMasterController {
       code,
       isPublished,
     );
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export product codes using same filters as list API',
+  })
+  async export(
+    @Query() query: FindAllProductCodesDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.productCodeMasterService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

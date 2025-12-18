@@ -1,7 +1,10 @@
 import {
   CatalogProductBaseRateRepo,
   CreateProductBaseRateDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllProductBaseRatesDto,
+  PrepareExportOptions,
   UpdateProductBaseRateDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -14,6 +17,7 @@ export class ProductBaseRateService {
   constructor(
     private readonly baseRateRepo: CatalogProductBaseRateRepo,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async createProductBaseRate(dto: CreateProductBaseRateDto) {
@@ -120,5 +124,34 @@ export class ProductBaseRateService {
       message: 'Product base rate activated successfully',
       data: result,
     };
+  }
+
+  public getProductBaseRateExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'product_base_rate_export',
+      title: 'Product Base Rate Export Report',
+    };
+  }
+
+  async export(query: FindAllProductBaseRatesDto, body: ExportRequestDto) {
+    const opts = this.getProductBaseRateExportProfile();
+
+    return this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.baseRateRepo.findAllProductBaseRates(query),
+    });
   }
 }

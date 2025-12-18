@@ -1,7 +1,10 @@
 import {
   CatalogSubCategoryRepo,
   CreateCatalogSubCategoryDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllSubCategoriesDto,
+  PrepareExportOptions,
   UpdateCatalogSubCategoryDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -14,6 +17,7 @@ export class SubCategoryService {
   constructor(
     private catalogSubCategory: CatalogSubCategoryRepo,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async createSubCategory(dto: CreateCatalogSubCategoryDto) {
@@ -112,5 +116,36 @@ export class SubCategoryService {
       success: true,
       message: 'Catalog sub category deleted successfully',
     };
+  }
+
+  public getSubCategoryExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'sub_category_export',
+      title: 'Catalog Sub-Category Export Report',
+    };
+  }
+
+  async export(query: FindAllSubCategoriesDto, body: ExportRequestDto) {
+    const opts = this.getSubCategoryExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.catalogSubCategory.findAllSubCategories(query),
+    });
+
+    return payload;
   }
 }

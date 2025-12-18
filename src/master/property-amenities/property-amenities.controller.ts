@@ -1,4 +1,11 @@
 import {
+  CreatePropertyAmenityDto,
+  ExportRequestDto,
+  FindAllPropertyAmenitiesDto,
+  StatusEnum,
+  UpdatePropertyAmenityDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,9 +16,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiConsumes,
   ApiOperation,
@@ -19,13 +28,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { PropertyAmenitiesService } from './property-amenities.service';
-import {
-  CreatePropertyAmenityDto,
-  StatusEnum,
-  UpdatePropertyAmenityDto,
-} from '@aoap/aoap-data-layer';
-import { FilesInterceptor } from '@nestjs/platform-express';
 
 @ApiTags('Catalog master property amenities')
 @Controller('master/catalog/property-amenities')
@@ -107,5 +111,25 @@ export class PropertyAmenitiesController {
   @UseInterceptors(FilesInterceptor('images'))
   async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
     return await this.propertyAmenitiesService.uploadImages(files);
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export property amenities using same filters as list API',
+  })
+  async export(
+    @Query() query: FindAllPropertyAmenitiesDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.propertyAmenitiesService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }
