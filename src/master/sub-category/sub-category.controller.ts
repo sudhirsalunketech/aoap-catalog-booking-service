@@ -16,7 +16,6 @@ import {
   Post,
   Put,
   Query,
-  Req,
   Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -112,7 +111,6 @@ export class SubCategoryController {
   async export(
     @Query() query: FindAllSubCategoriesDto,
     @Body() body: ExportRequestDto,
-    @Req() req: any,
     @Res() res: Response,
   ) {
     const payload = await this.subCategoryService.export(query, body);

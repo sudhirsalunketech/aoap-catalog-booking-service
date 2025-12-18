@@ -6,7 +6,6 @@ import {
   UpdateCatalogCategoryDto,
 } from '@aoap/aoap-data-layer';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -17,18 +16,9 @@ import {
   Post,
   Put,
   Query,
-  Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CategoryService } from './category.service';
 
@@ -111,7 +101,6 @@ export class CategoryController {
   async export(
     @Query() query: FindAllCategoriesDto,
     @Body() body: ExportRequestDto,
-    @Req() req: any,
     @Res() res: Response,
   ) {
     const payload = await this.categoryService.export(query, body);

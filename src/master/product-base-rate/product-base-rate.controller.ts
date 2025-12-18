@@ -6,7 +6,6 @@ import {
   UpdateProductBaseRateDto,
 } from '@aoap/aoap-data-layer';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -16,18 +15,9 @@ import {
   Post,
   Put,
   Query,
-  Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ProductBaseRateService } from './product-base-rate.service';
 
@@ -105,7 +95,6 @@ export class ProductBaseRateController {
   async export(
     @Query() query: FindAllProductBaseRatesDto,
     @Body() body: ExportRequestDto,
-    @Req() req: any,
     @Res() res: Response,
   ) {
     const payload = await this.baseRateService.export(query, body);

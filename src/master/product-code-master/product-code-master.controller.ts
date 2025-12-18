@@ -6,7 +6,6 @@ import {
   UpdateProductCodeMasterDto,
 } from '@aoap/aoap-data-layer';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -17,18 +16,9 @@ import {
   Post,
   Put,
   Query,
-  Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiQuery,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ProductCodeMasterService } from './product-code-master.service';
 
@@ -152,7 +142,6 @@ export class ProductCodeMasterController {
   async export(
     @Query() query: FindAllProductCodesDto,
     @Body() body: ExportRequestDto,
-    @Req() req: any,
     @Res() res: Response,
   ) {
     const payload = await this.productCodeMasterService.export(query, body);

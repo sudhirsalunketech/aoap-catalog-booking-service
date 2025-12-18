@@ -16,7 +16,6 @@ import {
   Post,
   Put,
   Query,
-  Req,
   Res,
   UploadedFiles,
   UseInterceptors,
@@ -121,7 +120,6 @@ export class PropertyMasterController {
   async export(
     @Query() query: FindAllPropertyMastersDto,
     @Body() body: ExportRequestDto,
-    @Req() req: any,
     @Res() res: Response,
   ) {
     const payload = await this.propertyMasterService.export(query, body);

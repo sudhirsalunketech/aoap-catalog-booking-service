@@ -7,7 +7,6 @@ import {
   UpdateProductPriceMatrixDto,
 } from '@aoap/aoap-data-layer';
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -17,11 +16,8 @@ import {
   Post,
   Put,
   Query,
-  Req,
   Res,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -108,7 +104,6 @@ export class ProductPriceMatrixController {
   async export(
     @Query() query: FindProductPriceMatrixDto,
     @Body() body: ExportRequestDto,
-    @Req() req: any,
     @Res() res: Response,
   ) {
     const payload = await this.priceMatrixService.export(query, body);

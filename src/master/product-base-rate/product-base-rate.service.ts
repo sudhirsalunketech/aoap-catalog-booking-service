@@ -132,7 +132,7 @@ export class ProductBaseRateService {
   } {
     return {
       flattenObjects: false,
-      excludeContains: [],
+      excludeContains: ['_internal', 'sensitive'],
       excludePrefixes: ['_'],
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
