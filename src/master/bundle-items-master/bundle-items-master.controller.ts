@@ -1,4 +1,11 @@
 import {
+  CreateBundleItemsMasterDto,
+  ExportRequestDto,
+  FindAllBundleItemsMasterDto,
+  StatusEnum,
+  UpdateBundleItemsMasterDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -8,17 +15,14 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import { BundleItemsMasterService } from './bundle-items-master.service';
-import { ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
-import {
-  CreateBundleItemsMasterDto,
-  StatusEnum,
-  UpdateBundleItemsMasterDto,
-} from '@aoap/aoap-data-layer';
 import { FilesInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { BundleItemsMasterService } from './bundle-items-master.service';
 
 @ApiTags('Catalog bundle items master')
 @Controller('master/catalog/bundle-items-masters')
@@ -84,5 +88,22 @@ export class BundleItemsMasterController {
   @UseInterceptors(FilesInterceptor('images'))
   async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
     return await this.bundleItemsMasterService.uploadImages(files);
+  }
+
+  @Post('export')
+  async export(
+    @Query() query: FindAllBundleItemsMasterDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.bundleItemsMasterService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

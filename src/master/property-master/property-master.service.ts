@@ -1,7 +1,10 @@
 import {
   CatalogPropertyMasterRepo,
   CreatePropertyMasterDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllPropertyMastersDto,
+  PrepareExportOptions,
   S3Service,
   UpdatePropertyMasterDto,
   WinstonLogger,
@@ -17,6 +20,7 @@ export class PropertyMasterService {
     private catalogPropertyMaster: CatalogPropertyMasterRepo,
     private s3Service: S3Service,
     private readonly logger: WinstonLogger,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async createPropertyMaster(dto: CreatePropertyMasterDto) {
@@ -133,7 +137,9 @@ export class PropertyMasterService {
     this.logger.log(
       'Deleted property master by id successfully',
       this.context,
-      { id },
+      {
+        id,
+      },
     );
     return {
       success: true,
@@ -176,5 +182,36 @@ export class PropertyMasterService {
       success: true,
       uploadedUrls,
     };
+  }
+
+  public getPropertyMasterExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'property_master_export',
+      title: 'Property Master Export Report',
+    };
+  }
+
+  async export(query: FindAllPropertyMastersDto, body: ExportRequestDto) {
+    const opts = this.getPropertyMasterExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.catalogPropertyMaster.findAllPropertyMaster(query),
+    });
+
+    return payload;
   }
 }

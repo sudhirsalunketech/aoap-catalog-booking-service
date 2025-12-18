@@ -1,10 +1,13 @@
 import {
-  WinstonLogger,
   CatalogBundleItemsMasterRepo,
   CreateBundleItemsMasterDto,
-  UpdateBundleItemsMasterDto,
+  ExportRepo,
+  ExportRequestDto,
   FindAllBundleItemsMasterDto,
+  PrepareExportOptions,
   S3Service,
+  UpdateBundleItemsMasterDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
@@ -17,6 +20,7 @@ export class BundleItemsMasterService {
     private readonly logger: WinstonLogger,
     private readonly bundleItemsMasterRepo: CatalogBundleItemsMasterRepo,
     private readonly s3Service: S3Service,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async createBundleItemsMaster(dto: CreateBundleItemsMasterDto) {
@@ -195,5 +199,36 @@ export class BundleItemsMasterService {
       success: true,
       uploadedUrls,
     };
+  }
+
+  public getBundleItemsExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'bundle_items_export',
+      title: 'Bundle Items Export Report',
+    };
+  }
+
+  async export(query: FindAllBundleItemsMasterDto, body: ExportRequestDto) {
+    const opts = this.getBundleItemsExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.bundleItemsMasterRepo.findAllBundleItemsMaster(query),
+    });
+
+    return payload;
   }
 }
