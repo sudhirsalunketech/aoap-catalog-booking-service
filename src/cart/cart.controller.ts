@@ -95,7 +95,6 @@ export class CartController {
           startDate: '2025-12-07',
           endDate: '2025-12-17',
           guestsCount: 2,
-          specialRequests: 'Late checkout requested',
         },
       },
       'Example 1b: Single Item - Add to Existing Cart (cartId provided)': {
@@ -128,7 +127,6 @@ export class CartController {
           startDate: '2025-12-07', // Same dates as existing item
           endDate: '2025-12-17', // Same dates as existing item
           guestsCount: 2,
-          specialRequests: 'Updated special request',
         },
       },
       'Example 3: Single Item - Add Same Product Different Dates': {
@@ -261,7 +259,6 @@ export class CartController {
                   startDate: '2025-12-07',
                   endDate: '2025-12-17',
                   guestsCount: 2,
-                  specialRequests: 'Updated request',
                 },
               ],
             },

@@ -1,17 +1,32 @@
 import { BookingService } from '@/booking/booking.service';
 import {
+  Booking,
+  BookingDetailDto,
   BookingListFilterDto,
+  CreateBookingDto,
+  PaymentResponseDto,
+  ProcessPaymentDto,
   UserBookingListDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
+  Body,
   Controller,
   Get,
+  Param,
+  Post,
   Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request } from 'express';
 
 @ApiTags('Booking')
@@ -33,12 +48,14 @@ export class BookingController {
     required: false,
     type: Number,
     description: 'Page number (default: 1)',
+    example: 1,
   })
   @ApiQuery({
     name: 'limit',
     required: false,
     type: Number,
     description: 'Records per page (default: 20, max: 100)',
+    example: 20,
   })
   @ApiQuery({
     name: 'status',
@@ -46,36 +63,58 @@ export class BookingController {
     type: String,
     description:
       'Filter by booking status (e.g., PENDING, CONFIRMED, CHECKED_IN)',
+    example: 'PENDING',
+    enum: [
+      'PENDING',
+      'CONFIRMED',
+      'PARTIALLY_PAID',
+      'CHECKED_IN',
+      'CHECKED_OUT',
+      'CANCELLED',
+    ],
   })
   @ApiQuery({
     name: 'startDate',
     required: false,
     type: String,
     description: 'Filter by check-in date from (ISO date format)',
+    example: '2025-11-01',
   })
   @ApiQuery({
     name: 'endDate',
     required: false,
     type: String,
     description: 'Filter by check-in date to (ISO date format)',
+    example: '2025-11-30',
   })
   @ApiQuery({
     name: 'today',
     required: false,
     type: Boolean,
     description: 'Filter bookings arriving today',
+    example: false,
   })
   @ApiQuery({
     name: 'sortBy',
     required: false,
     type: String,
     description: 'Sort by field (default: bookingId)',
+    example: 'bookingId',
+    enum: [
+      'bookingId',
+      'checkInDate',
+      'checkOutDate',
+      'totalAmount',
+      'status',
+      'createdAt',
+    ],
   })
   @ApiQuery({
     name: 'order',
     required: false,
     enum: ['ASC', 'DESC'],
     description: 'Sort order (default: DESC)',
+    example: 'DESC',
   })
   @ApiResponse({
     status: 200,
@@ -139,7 +178,114 @@ export class BookingController {
   @ApiResponse({
     status: 200,
     description: 'Bookings list categorized by active and past',
-    type: UserBookingListDto,
+    schema: {
+      example: {
+        active: [
+          {
+            bookingId: 123456789,
+            status: 'CONFIRMED',
+            checkInDate: '2025-11-07T00:00:00Z',
+            checkOutDate: '2025-11-10T00:00:00Z',
+            totalGuests: 16,
+            nights: 3,
+            days: 4,
+            isBalancePaid: true,
+            financials: {
+              subtotal: 15364.0,
+              taxAmount: 0.0,
+              serviceFee: 0.0,
+              discountAmount: 32.0,
+              loyaltyPoints: 32.0,
+              totalAmount: 15332.0,
+              paidAmount: 15332.0,
+              balanceDue: 0.0,
+              currency: 'USD',
+            },
+            rewardPointsEarned: 1536,
+            items: [
+              {
+                title: 'Trackside Bunk House',
+                imageUrl: 'https://example.com/images/bunkhouse.jpg',
+                guestsCount: 12,
+                nights: 3,
+                days: 4,
+                checkIn: 'Fri Nov 07 2025',
+                checkOut: 'Tue Nov 10 2025',
+                adultsCount: 12,
+                childrenCount: 0,
+                price: '6669.00',
+                quantity: 1,
+              },
+              {
+                title: 'Blue Duplex D Cabins',
+                imageUrl: 'https://example.com/images/duplex.jpg',
+                guestsCount: 4,
+                nights: 3,
+                days: 4,
+                checkIn: 'Fri Nov 07 2025',
+                checkOut: 'Tue Nov 10 2025',
+                adultsCount: 4,
+                childrenCount: 0,
+                price: '6669.00',
+                quantity: 1,
+              },
+              {
+                title: 'Polaris RZR 4-Seater',
+                imageUrl: 'https://example.com/images/rzr.jpg',
+                guestsCount: 4,
+                nights: 3,
+                days: 4,
+                checkIn: 'Fri Nov 07 2025',
+                checkOut: 'Tue Nov 10 2025',
+                adultsCount: 4,
+                childrenCount: 0,
+                price: '1199.75',
+                quantity: 4,
+              },
+            ],
+          },
+        ],
+        past: [
+          {
+            bookingId: 987654321,
+            status: 'COMPLETED',
+            checkInDate: '2025-10-01T00:00:00Z',
+            checkOutDate: '2025-10-05T00:00:00Z',
+            totalGuests: 4,
+            nights: 4,
+            days: 5,
+            isBalancePaid: true,
+            financials: {
+              subtotal: 3200.0,
+              taxAmount: 0.0,
+              serviceFee: 0.0,
+              discountAmount: 0.0,
+              loyaltyPoints: 0.0,
+              totalAmount: 3200.0,
+              paidAmount: 3200.0,
+              balanceDue: 0.0,
+              currency: 'USD',
+            },
+            rewardPointsEarned: 320,
+            items: [
+              {
+                title: 'Wet Cabin',
+                imageUrl: 'https://example.com/images/wetcabin.jpg',
+                guestsCount: 4,
+                nights: 4,
+                days: 5,
+                checkIn: 'Wed Oct 01 2025',
+                checkOut: 'Sun Oct 05 2025',
+                adultsCount: 4,
+                childrenCount: 0,
+                price: '800.00',
+                quantity: 1,
+              },
+            ],
+          },
+        ],
+      },
+    },
   })
   @ApiResponse({
     status: 401,
@@ -159,5 +305,706 @@ export class BookingController {
     }
 
     return this.bookingService.getUserBookings(guestId as string);
+  }
+
+  @Post('add-booking')
+  @ApiOperation({
+    summary: 'Create a new booking',
+    description:
+      'Creates a new booking with validation to prevent double-booking. Validates product ID, unit ID, dates, and guest count against existing bookings.',
+  })
+  @ApiBody({
+    type: CreateBookingDto,
+    description:
+      'Booking details including units, dates, and guest information',
+    examples: {
+      'Single Unit Booking': {
+        summary: 'Single unit booking example',
+        description: 'Example of booking a single cabin unit',
+        value: {
+          guestId: '789',
+          cartId: '123',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+          ],
+          subtotal: 1000.0,
+          taxAmount: 100.0,
+          serviceFee: 50.0,
+          discountAmount: 0.0,
+          totalAmount: 1150.0,
+          currency: 'USD',
+          status: 'PENDING',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 1000.0,
+                quantity: 1,
+                itemTotal: 1000.0,
+              },
+            ],
+            subtotal: 1000.0,
+            tax: 100.0,
+            serviceFee: 50.0,
+            discount: 0.0,
+            total: 1150.0,
+          },
+        },
+      },
+      'Booking with BOOKED Status': {
+        summary: 'Booking with BOOKED status',
+        description: 'Example of creating a booking with BOOKED status',
+        value: {
+          guestId: '789',
+          cartId: '123',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+          ],
+          subtotal: 1000.0,
+          taxAmount: 100.0,
+          serviceFee: 50.0,
+          discountAmount: 0.0,
+          totalAmount: 1150.0,
+          currency: 'USD',
+          status: 'BOOKED',
+        },
+      },
+      'Multiple Units Booking': {
+        summary: 'Multiple units booking example',
+        description: 'Example of booking multiple units (cabins + vehicles)',
+        value: {
+          guestId: '789',
+          cartId: '123',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 12,
+              quantity: 1,
+            },
+            {
+              productId: '102',
+              unitId: '457',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+            {
+              productId: '201',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 4,
+            },
+          ],
+          subtotal: 5000.0,
+          taxAmount: 500.0,
+          serviceFee: 250.0,
+          discountAmount: 200.0,
+          totalAmount: 5550.0,
+          currency: 'USD',
+          status: 'PENDING',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 2000.0,
+                quantity: 1,
+                itemTotal: 2000.0,
+              },
+              {
+                productId: '102',
+                unitId: '457',
+                unitPrice: 1500.0,
+                quantity: 1,
+                itemTotal: 1500.0,
+              },
+              {
+                productId: '201',
+                unitPrice: 375.0,
+                quantity: 4,
+                itemTotal: 1500.0,
+              },
+            ],
+            subtotal: 5000.0,
+            tax: 500.0,
+            serviceFee: 250.0,
+            discount: 200.0,
+            total: 5550.0,
+          },
+        },
+      },
+      'Product Only Booking': {
+        summary: 'Product booking without unit',
+        description:
+          'Example of booking a product without specific unit (e.g., vehicles)',
+        value: {
+          guestId: '789',
+          cartId: '123',
+          units: [
+            {
+              productId: '201',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 2,
+            },
+          ],
+          subtotal: 750.0,
+          taxAmount: 75.0,
+          serviceFee: 37.5,
+          discountAmount: 0.0,
+          totalAmount: 862.5,
+          currency: 'USD',
+          status: 'BOOKED',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '201',
+                unitPrice: 375.0,
+                quantity: 2,
+                itemTotal: 750.0,
+              },
+            ],
+            subtotal: 750.0,
+            tax: 75.0,
+            serviceFee: 37.5,
+            discount: 0.0,
+            total: 862.5,
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Booking created successfully with booking_pricing record',
+    schema: {
+      example: {
+        bookingId: '123456789',
+        bookingCode: 'A1B2C3',
+        guestId: '789',
+        cartId: '123',
+        status: 'PENDING',
+        checkInDate: '2025-12-07',
+        checkOutDate: '2025-12-10',
+        totalAmount: 1150.0,
+        totalGuests: 4,
+        isActive: true,
+        createdAt: '2025-11-01T10:30:00Z',
+        updatedAt: '2025-11-01T10:30:00Z',
+        units: [
+          {
+            bookingUnitId: '987654321',
+            bookingId: '123456789',
+            productId: '101',
+            unitId: '456',
+            startDate: '2025-12-07',
+            endDate: '2025-12-10',
+            guestsCount: 4,
+            quantity: 1,
+            isActive: true,
+          },
+        ],
+        pricing: {
+          bookingPricingId: '301',
+          bookingId: '123456789',
+          subtotal: 1000.0,
+          taxAmount: 100.0,
+          serviceFee: 50.0,
+          discountAmount: 0.0,
+          totalAmount: 1150.0,
+          currency: 'USD',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 1000.0,
+                quantity: 1,
+                itemTotal: 1000.0,
+              },
+            ],
+            subtotal: 1000.0,
+            tax: 100.0,
+            serviceFee: 50.0,
+            discount: 0.0,
+            total: 1150.0,
+          },
+          createdAt: '2025-11-01T10:30:00Z',
+          updatedAt: '2025-11-01T10:30:00Z',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Bad request - Validation failed. Possible errors: cart ID missing (MANDATORY), dates already booked, invalid dates (start date in past, end date before start date), guest ID mismatch with cart (MANDATORY), cart not found or inactive, cart does not have guestId (MANDATORY).',
+    schema: {
+      examples: {
+        'Cart ID Missing': {
+          value: {
+            statusCode: 400,
+            message:
+              'Cart ID is required. Booking must be created from a cart.',
+            error: 'Bad Request',
+          },
+        },
+        'Guest ID Not Found in Cart': {
+          value: {
+            statusCode: 400,
+            message:
+              'Guest ID 789 not found in cart guest information for cart 123. The booking guest ID must match a cart_guest_info_id in the cart_guest_info table for this cart.',
+            error: 'Bad Request',
+          },
+        },
+        'Cart Not Found': {
+          value: {
+            statusCode: 400,
+            message: 'Cart with ID 123 not found or is not active',
+            error: 'Bad Request',
+          },
+        },
+        'Date Already Booked': {
+          value: {
+            statusCode: 400,
+            message:
+              'Unit 1 (Product ID: 101, Unit ID: 456): The selected dates (2025-12-07 to 2025-12-10) are already booked. Please choose different dates or a different unit.',
+            error: 'Bad Request',
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async createBooking(
+    @Body() dto: CreateBookingDto,
+    @Req() req: Request,
+  ): Promise<Booking> {
+    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+
+    // if (!guestId) {
+    //   this.logger.error(
+    //     'User ID not found in request headers',
+    //     new Error('User ID missing').stack,
+    //     'BookingController',
+    //     { headers: req.headers },
+    //   );
+    //   throw new UnauthorizedException('User not identified in headers');
+    // }
+
+    // Override guestId from JWT if not provided in DTO
+    // if (!dto.guestId) {
+    //   dto.guestId = guestId;
+    // }
+
+    return this.bookingService.createBooking(dto, dto.guestId);
+  }
+
+  @Post('payment/process')
+  @ApiOperation({
+    summary: 'Process payment for a booking',
+    description:
+      'Process payment for a booking. Amount is required in payload (currency defaults to USD). ' +
+      'paymentMethod, status, and transactionId come from payment gateway webhook callback. ' +
+      'Each payment attempt creates a new payment entry (retries create new entries). ' +
+      'If payment fails, status will be set to FAILED. Supports loyalty points and promo codes.',
+  })
+  @ApiBody({
+    type: ProcessPaymentDto,
+    description:
+      'Payment details including booking code, amount, payment option, and discounts. ' +
+      'paymentMethod, status, and transactionId are optional and will be set by payment gateway webhook.',
+    examples: {
+      'Payment with Amount': {
+        summary: 'Process payment with amount',
+        description:
+          'Process payment with amount. paymentMethod, status, and transactionId will be set by payment gateway webhook.',
+        value: {
+          bookingCode: 'A1B2C3',
+          amount: 15000.0,
+          currency: 'USD',
+          paymentOption: 'FULL_AMOUNT',
+          useLoyaltyPoints: false,
+          agreeToBookingConditions: true,
+          receiveSpecialOffers: false,
+        },
+      },
+      'Payment with Discounts': {
+        summary: 'Payment with loyalty points and promo code',
+        description:
+          'Process payment with discounts. Webhook will update paymentMethod, status, and transactionId.',
+        value: {
+          bookingCode: 'A1B2C3',
+          amount: 15000.0,
+          currency: 'USD',
+          paymentOption: 'FULL_AMOUNT',
+          useLoyaltyPoints: true,
+          loyaltyPointsAmount: 3200,
+          promoCode: 'SUMMER2025',
+          agreeToBookingConditions: true,
+          receiveSpecialOffers: true,
+        },
+      },
+      'Webhook Update Example': {
+        summary: 'Payment update from webhook (internal)',
+        description:
+          'Example of payment update from webhook callback with paymentMethod, status, and transactionId. Note: This is typically called by payment gateway webhook, not directly by client.',
+        value: {
+          bookingCode: 'A1B2C3',
+          amount: 15000.0,
+          currency: 'USD',
+          paymentOption: 'FULL_AMOUNT',
+          useLoyaltyPoints: false,
+          agreeToBookingConditions: true,
+          receiveSpecialOffers: false,
+          paymentMethod: 'credit_card',
+          status: 'COMPLETED',
+          transactionId: 'txn_1234567890',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Payment processed successfully',
+    schema: {
+      example: {
+        paymentId: '987654321',
+        bookingCode: 'A1B2C3',
+        amount: 15000.0,
+        currency: 'USD',
+        status: 'COMPLETED',
+        paymentMethod: 'credit_card',
+        transactionId: 'txn_1234567890',
+        paidAt: '2025-11-01T10:35:00Z',
+        totalBookingAmount: 15332.0,
+        remainingBalance: 332.0,
+        loyaltyPointsDiscount: 32.0,
+        promoCodeDiscount: 0.0,
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Invalid payment data or booking not found',
+    schema: {
+      example: {
+        statusCode: 400,
+        message: 'Booking with code ABC123 not found',
+        error: 'Bad Request',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async processPayment(
+    @Body() dto: ProcessPaymentDto,
+    @Req() req: Request,
+  ): Promise<PaymentResponseDto> {
+    const guestId = req.headers['x-aoap-sub'] as string | '1';
+
+    // if (!guestId) {
+    //   this.logger.error(
+    //     'User ID not found in request headers',
+    //     new Error('User ID missing').stack,
+    //     'BookingController',
+    //     { headers: req.headers },
+    //   );
+    //   throw new UnauthorizedException('User not identified in headers');
+    // }
+
+    return this.bookingService.processPayment(dto, guestId);
+  }
+
+  @Get('payment/:bookingId')
+  @ApiOperation({
+    summary: 'Get payment history for a booking',
+    description: 'Retrieves all payment records for a specific booking',
+  })
+  @ApiParam({
+    name: 'bookingId',
+    description: 'Booking ID to get payments for',
+    example: '123456789',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Payment history retrieved successfully',
+    schema: {
+      type: 'array',
+      example: [
+        {
+          paymentId: '987654321',
+          bookingId: '123456789',
+          amount: 7666.0,
+          currency: 'USD',
+          status: 'COMPLETED',
+          paymentMethod: 'credit_card',
+          transactionId: 'txn_1234567890',
+          paidAt: '2025-11-01T10:35:00Z',
+          isActive: true,
+          createdAt: '2025-11-01T10:35:00Z',
+          updatedAt: '2025-11-01T10:35:00Z',
+        },
+        {
+          paymentId: '987654322',
+          bookingId: '123456789',
+          amount: 7666.0,
+          currency: 'USD',
+          status: 'COMPLETED',
+          paymentMethod: 'credit_card',
+          transactionId: 'txn_1234567891',
+          paidAt: '2025-11-05T14:20:00Z',
+          isActive: true,
+          createdAt: '2025-11-05T14:20:00Z',
+          updatedAt: '2025-11-05T14:20:00Z',
+        },
+      ],
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found',
+    schema: {
+      example: {
+        statusCode: 404,
+        message: 'Booking with ID 123456789 not found',
+        error: 'Not Found',
+      },
+    },
+  })
+  async getBookingPayments(@Param('bookingId') bookingId: string) {
+    return this.bookingService.getBookingPayments(bookingId);
+  }
+
+  @Get()
+  @ApiOperation({
+    summary: 'Get all bookings or booking by code',
+    description:
+      'Returns all bookings with pagination if no booking_code provided. If booking_code query parameter is provided, returns that specific booking.',
+  })
+  @ApiQuery({
+    name: 'booking_code',
+    required: false,
+    type: String,
+    description:
+      'Optional: Booking code (6-character alphanumeric). If provided, returns that booking. If not provided, returns all bookings.',
+    example: 'A1B2C3',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number for pagination (when returning all bookings)',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Items per page (when returning all bookings)',
+    example: 20,
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    type: String,
+    description: 'Filter by booking status (when returning all bookings)',
+    example: 'CONFIRMED',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'All bookings retrieved successfully (when no booking_code) or single booking (when booking_code provided)',
+  })
+  async getBookings(
+    @Query('booking_code') bookingCode?: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('status') status?: string,
+  ) {
+    // If booking_code is provided, return that specific booking
+    if (bookingCode) {
+      return this.bookingService.getBookingDetailByCode(bookingCode);
+    }
+
+    // No booking_code provided, return all bookings with filters
+    const filters: BookingListFilterDto = {
+      page: page || 1,
+      limit: limit || 20,
+      status: status,
+    };
+    return this.bookingService.getAdminBookings(filters);
+  }
+
+  @Get(':identifier')
+  @ApiOperation({
+    summary: 'Get booking details by booking code or ID',
+    description:
+      'Returns booking details by booking code (6-character alphanumeric) or booking ID. Automatically detects: if 6-character alphanumeric, treats as booking code; otherwise treats as booking ID.',
+  })
+  @ApiParam({
+    name: 'identifier',
+    type: String,
+    description:
+      'Booking code (6-character alphanumeric like A1B2C3) or Booking ID (numeric). Automatically detected.',
+    example: 'A1B2C3',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking details retrieved successfully',
+    type: BookingDetailDto,
+    schema: {
+      example: {
+        bookingId: '123456789',
+        bookingCode: 'A1B2C3',
+        guestId: '789',
+        cartId: '123',
+        status: 'CONFIRMED',
+        checkInDate: '2025-12-07',
+        checkOutDate: '2025-12-10',
+        totalAmount: 1150.0,
+        totalGuests: 4,
+        isActive: true,
+        createdAt: '2025-12-18T10:00:00Z',
+        updatedAt: '2025-12-18T10:00:00Z',
+        units: [
+          {
+            bookingUnitId: '101',
+            productId: '3',
+            unitId: '3',
+            startDate: '2025-12-07',
+            endDate: '2025-12-10',
+            guestsCount: 4,
+            quantity: 1,
+            durationUnit: 'day',
+            rateSnapshot: {
+              productCodeId: 123,
+              productCode: 'CABIN-001',
+              totalMinPrice: 1000.0,
+              currencyCode: 'USD',
+              stayNight: 3,
+              numberOfGuests: 4,
+            },
+            policySnapshot: {
+              policyId: '123',
+              checkInTime: '15:00',
+              checkOutTime: '11:00',
+              petsAllowed: false,
+              wheelchairAccessible: true,
+            },
+            isActive: true,
+            guests: [
+              {
+                bookingGuestId: '201',
+                firstName: 'John',
+                lastName: 'Doe',
+                email: 'john.doe@example.com',
+                phone: '+1234567890',
+                type: 'ADULT',
+                isActive: true,
+                createdAt: '2025-12-18T10:00:00Z',
+                updatedAt: '2025-12-18T10:00:00Z',
+              },
+            ],
+            product: {
+              productId: 3,
+              name: 'Trackside Bunk House',
+              productCode: 'CABIN-001',
+            },
+            unit: {
+              unitId: 3,
+              name: 'Unit A3',
+              unitCode: 'A3',
+            },
+          },
+        ],
+        pricing: {
+          bookingPricingId: '301',
+          subtotal: 1000.0,
+          taxAmount: 100.0,
+          serviceFee: 50.0,
+          discountAmount: 0.0,
+          totalAmount: 1150.0,
+          currency: 'USD',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '3',
+                unitPrice: 333.33,
+                quantity: 1,
+                itemTotal: 1000.0,
+              },
+            ],
+            subtotal: 1000.0,
+            tax: 100.0,
+            serviceFee: 50.0,
+            total: 1150.0,
+          },
+          createdAt: '2025-12-18T10:00:00Z',
+          updatedAt: '2025-12-18T10:00:00Z',
+        },
+        payments: [
+          {
+            paymentId: '401',
+            amount: 500.0,
+            currency: 'USD',
+            status: 'COMPLETED',
+            paymentMethod: 'CREDIT_CARD',
+            transactionId: 'TXN123456',
+            paidAt: '2025-12-18T10:30:00Z',
+            createdAt: '2025-12-18T10:30:00Z',
+          },
+        ],
+        guest: {
+          guestId: 789,
+          firstName: 'John',
+          lastName: 'Doe',
+          email: 'john.doe@example.com',
+          phone: '+1234567890',
+        },
+      },
+    },
+  })
+  async getBookingDetailByIdentifier(@Param('identifier') identifier: string) {
+    // Check if it's a booking code (6-character alphanumeric)
+    const isBookingCode = /^[A-Z0-9]{6}$/i.test(identifier);
+
+    if (isBookingCode) {
+      // It's a booking code
+      return this.bookingService.getBookingDetailByCode(identifier);
+    } else {
+      // Assume it's a booking ID
+      return this.bookingService.getBookingDetail(identifier);
+    }
   }
 }
