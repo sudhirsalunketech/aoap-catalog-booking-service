@@ -606,22 +606,22 @@ export class BookingController {
   ): Promise<Booking> {
     const guestId = req.headers['x-aoap-sub'] as string | undefined;
 
-    // if (!guestId) {
-    //   this.logger.error(
-    //     'User ID not found in request headers',
-    //     new Error('User ID missing').stack,
-    //     'BookingController',
-    //     { headers: req.headers },
-    //   );
-    //   throw new UnauthorizedException('User not identified in headers');
-    // }
+    if (!guestId) {
+      this.logger.error(
+        'User ID not found in request headers',
+        new Error('User ID missing').stack,
+        'BookingController',
+        { headers: req.headers },
+      );
+      throw new UnauthorizedException('User not identified in headers');
+    }
 
     // Override guestId from JWT if not provided in DTO
-    // if (!dto.guestId) {
-    //   dto.guestId = guestId;
-    // }
+    if (!dto.guestId) {
+      dto.guestId = guestId;
+    }
 
-    return this.bookingService.createBooking(dto, dto.guestId);
+    return this.bookingService.createBooking(dto, guestId);
   }
 
   @Post('payment/process')
@@ -727,17 +727,17 @@ export class BookingController {
     @Body() dto: ProcessPaymentDto,
     @Req() req: Request,
   ): Promise<PaymentResponseDto> {
-    const guestId = req.headers['x-aoap-sub'] as string | '1';
+    const guestId = req.headers['x-aoap-sub'] as string | undefined;
 
-    // if (!guestId) {
-    //   this.logger.error(
-    //     'User ID not found in request headers',
-    //     new Error('User ID missing').stack,
-    //     'BookingController',
-    //     { headers: req.headers },
-    //   );
-    //   throw new UnauthorizedException('User not identified in headers');
-    // }
+    if (!guestId) {
+      this.logger.error(
+        'User ID not found in request headers',
+        new Error('User ID missing').stack,
+        'BookingController',
+        { headers: req.headers },
+      );
+      throw new UnauthorizedException('User not identified in headers');
+    }
 
     return this.bookingService.processPayment(dto, guestId);
   }
