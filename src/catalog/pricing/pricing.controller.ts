@@ -1,6 +1,5 @@
 import { PricingService } from '@/catalog/pricing/pricing.service';
 import {
-  BulkProductPricingBodyDto,
   BulkProductPricingQueryDto,
   GetBulkProductPricingResponseDto,
   GetDetailedBulkProductPricingDto,
@@ -30,11 +29,11 @@ export class PricingController {
     return { data };
   }
 
-  @Post('bulk-product-pricing')
+  @Get('bulk-product-pricing')
   @ApiOperation({
     summary: 'Get bulk product pricing for all products with pricing entries',
     description:
-      'Returns paginated pricing data for all products that have pricing entries (override rate, pricing calendar, price matrix, or base rate). Each item in the data array represents a product-date combination with pricing information. Required parameters (startDate, endDate, numberOfGuests) are sent as query parameters. Filter parameters (codes, min, max, amenityIds, page, limit) are sent in the request body.',
+      'Returns paginated pricing data for all products that have pricing entries (override rate, pricing calendar, price matrix, or base rate). Each item in the data array represents a product-date combination with pricing information. Query parameters: startDate, endDate, numberOfGuests (required), page, limit (optional, defaults: page=1, limit=10). Optional filter parameters: productCodes (comma-separated or array), min, max, amenityIds (comma-separated or array).',
   })
   @ApiResponse({
     status: 200,
@@ -48,12 +47,8 @@ export class PricingController {
   })
   async getBulkProductPricing(
     @Query() queryDto: BulkProductPricingQueryDto,
-    @Body() bodyDto?: BulkProductPricingBodyDto,
   ): Promise<GetBulkProductPricingResponseDto> {
-    return await this.pricingService.getBulkProductPricing(
-      queryDto,
-      bodyDto || {},
-    );
+    return await this.pricingService.getBulkProductPricing(queryDto);
   }
 
   @Get('detailed-bulk-product-pricing')
