@@ -618,4 +618,76 @@ export class ProductCatalogController {
   async getAllProductAmenities() {
     return await this.catalogService.getAllProductCatalogAmenities();
   }
+
+  @Get('product-amenities/:productCode')
+  @ApiOperation({
+    summary: 'Get product amenities with subcategory details by product code',
+    description:
+      'Returns product amenities with their subcategory details. Flow: productCode -> productId -> amenities -> amenityId (subCategoryId) -> subCategory details',
+  })
+  @ApiParam({
+    name: 'productCode',
+    description: 'Product code to get amenities for',
+    example: 'STAY_CABINS_BLUE_DUPLEX_D',
+    type: String,
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Product amenities with subcategory details retrieved successfully',
+    schema: {
+      type: 'object',
+      properties: {
+        statusCode: { type: 'number', example: 200 },
+        success: { type: 'boolean', example: true },
+        message: { type: 'string', example: 'Product amenities retrieved successfully' },
+        data: {
+          type: 'object',
+          properties: {
+            productId: { type: 'number', example: 123 },
+            productCode: { type: 'string', example: 'STAY_CABINS_BLUE_DUPLEX_D' },
+            productName: { type: 'string', example: 'Blue Duplex Cabin' },
+            amenities: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  amenityId: { type: 'number', example: 1 },
+                  productId: { type: 'number', example: 123 },
+                  subCategory: {
+                    type: 'object',
+                    properties: {
+                      subCategoryId: { type: 'number', example: 1 },
+                      categoryId: { type: 'number', example: 1 },
+                      code: { type: 'string', example: 'WIFI' },
+                      name: { type: 'string', example: 'WiFi' },
+                      description: { type: 'string', example: 'Free WiFi available', nullable: true },
+                      isActive: { type: 'boolean', example: true },
+                      isSystemDefined: { type: 'boolean', example: false },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Product not found',
+    schema: {
+      type: 'object',
+      properties: {
+        statusCode: { type: 'number', example: 404 },
+        message: { type: 'string', example: 'Product not found with code: STAY_CABINS_BLUE_DUPLEX_D' },
+        error: { type: 'string', example: 'Not Found' },
+      },
+    },
+  })
+  async getProductAmenitiesByCode(
+    @Param('productCode') productCode: string,
+  ) {
+    return await this.catalogService.getProductAmenitiesByProductCode(productCode);
+  }
 }
