@@ -808,17 +808,64 @@ export class BookingController {
 
   @Get()
   @ApiOperation({
-    summary: 'Get all bookings or booking by code',
+    summary: 'Get all bookings with advanced search and filters',
     description:
-      'Returns all bookings with pagination if no booking_code provided. If booking_code query parameter is provided, returns that specific booking.',
+      'Returns all bookings with pagination and advanced filtering. Supports search by booking code/ID, guest name, date range, status, and sorting. If booking_code is provided, returns single booking detail.',
   })
   @ApiQuery({
     name: 'booking_code',
     required: false,
     type: String,
     description:
-      'Optional: Booking code (6-character alphanumeric). If provided, returns that booking. If not provided, returns all bookings.',
+      'Optional: Booking code (6-character alphanumeric). If provided, returns detailed booking view.',
     example: 'A1B2C3',
+  })
+  @ApiQuery({
+    name: 'booking_id',
+    required: false,
+    type: String,
+    description: 'Optional: Search by specific booking ID',
+    example: '123',
+  })
+  @ApiQuery({
+    name: 'guest_name',
+    required: false,
+    type: String,
+    description:
+      'Optional: Search by guest first or last name (partial match supported)',
+    example: 'John',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    type: String,
+    description: 'Optional: Filter by booking status',
+    example: 'CONFIRMED',
+    enum: ['PENDING', 'CONFIRMED', 'BOOKED', 'CANCELLED', 'COMPLETED'],
+  })
+  @ApiQuery({
+    name: 'start_date',
+    required: false,
+    type: String,
+    description:
+      'Optional: Filter by check-in date (from this date). Format: YYYY-MM-DD',
+    example: '2025-01-01',
+  })
+  @ApiQuery({
+    name: 'end_date',
+    required: false,
+    type: String,
+    description:
+      'Optional: Filter by check-in date (to this date). Format: YYYY-MM-DD',
+    example: '2025-01-31',
+  })
+  @ApiQuery({
+    name: 'today',
+    required: false,
+    type: Boolean,
+    description:
+      "Optional: Get only today's bookings (overrides start_date/end_date)",
+    example: true,
   })
   @ApiQuery({
     name: 'page',
@@ -831,15 +878,24 @@ export class BookingController {
     name: 'limit',
     required: false,
     type: Number,
-    description: 'Items per page (when returning all bookings)',
+    description: 'Items per page (when returning all bookings, max 100)',
     example: 20,
   })
   @ApiQuery({
-    name: 'status',
+    name: 'sort_by',
     required: false,
     type: String,
-    description: 'Filter by booking status (when returning all bookings)',
-    example: 'CONFIRMED',
+    description: 'Optional: Field to sort by',
+    example: 'createdAt',
+    enum: ['bookingId', 'createdAt', 'updatedAt', 'checkInDate', 'status'],
+  })
+  @ApiQuery({
+    name: 'order',
+    required: false,
+    type: String,
+    description: 'Optional: Sort order',
+    example: 'DESC',
+    enum: ['ASC', 'DESC'],
   })
   @ApiResponse({
     status: 200,
@@ -848,21 +904,37 @@ export class BookingController {
   })
   async getBookings(
     @Query('booking_code') bookingCode?: string,
+    @Query('booking_id') bookingId?: string,
+    @Query('guest_name') guestName?: string,
+    @Query('status') status?: string,
+    @Query('start_date') startDate?: string,
+    @Query('end_date') endDate?: string,
+    @Query('today') today?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('status') status?: string,
+    @Query('sort_by') sortBy?: string,
+    @Query('order') order?: 'ASC' | 'DESC',
   ) {
     // If booking_code is provided, return that specific booking
     if (bookingCode) {
       return this.bookingService.getBookingDetailByCode(bookingCode);
     }
 
-    // No booking_code provided, return all bookings with filters
+    // Build filters for list view
     const filters: BookingListFilterDto = {
+      bookingId,
+      bookingCode,
+      guestName,
+      status,
+      startDate,
+      endDate,
+      today: today === 'true',
       page: page || 1,
       limit: limit || 20,
-      status: status,
+      sortBy,
+      order,
     };
+
     return this.bookingService.getAdminBookings(filters);
   }
 
