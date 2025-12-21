@@ -13,6 +13,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
+import { CommonModule } from './common/common.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { MasterModule } from './master/master.module';
     CartModule, // ✅ Cart service with all APIs
     AwsModule.forRoot(),
     WinstonLoggingModule.register({ serviceName: 'booking' }),
+    CommonModule,
   ],
   controllers: [AppController],
   providers: [AppService],
