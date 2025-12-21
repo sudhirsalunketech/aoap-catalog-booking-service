@@ -2,6 +2,7 @@ import {
   CatalogPropertyMasterRepo,
   CatalogSubCategoryRepo,
   CreateProductDto,
+  GetProductAmenitiesResponseDto,
   ProductCatalogMaster,
   ProductCatalogRepo,
   S3Service,
@@ -766,5 +767,51 @@ export class ProductCatalogService {
       result,
     );
     return result;
+  }
+
+  /**
+   * Get product amenities with subcategory details by product code
+   * Business logic: Validates product code and returns amenities with subcategory information
+   */
+  async getProductAmenitiesByProductCode(
+    productCode: string,
+  ): Promise<{
+    statusCode: number;
+    success: boolean;
+    message: string;
+    data: GetProductAmenitiesResponseDto | null;
+  }> {
+    this.logger.log(
+      `Fetching product amenities for product code: ${productCode}`,
+      this.context,
+    );
+
+    // Validate product code
+    if (!productCode || productCode.trim() === '') {
+      throw new BadRequestException('Product code is required');
+    }
+
+    // Get product amenities from data layer
+    const result = await this.productCatalogRepo.getProductAmenitiesByProductCode(
+      productCode.trim(),
+    );
+
+    if (!result) {
+      throw new NotFoundException(
+        `Product not found with code: ${productCode}`,
+      );
+    }
+
+    this.logger.log(
+      `Successfully fetched ${result.amenities.length} amenities for product: ${productCode}`,
+      this.context,
+    );
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Product amenities retrieved successfully',
+      data: result,
+    };
   }
 }
