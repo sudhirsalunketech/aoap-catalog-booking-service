@@ -92,8 +92,8 @@ export class CartController {
           unitId: '1',
           quantity: 1,
           durationUnit: 'day',
-          startDate: '2025-12-07',
-          endDate: '2025-12-17',
+          startDate: '2025-12-24',
+          endDate: '2025-12-27',
           guestsCount: 2,
         },
       },
@@ -108,8 +108,8 @@ export class CartController {
           unitId: '1',
           quantity: 1,
           durationUnit: 'day',
-          startDate: '2025-12-07',
-          endDate: '2025-12-17',
+          startDate: '2025-12-24',
+          endDate: '2025-12-27',
           guestsCount: 2,
         },
       },
@@ -124,8 +124,8 @@ export class CartController {
           unitId: '1',
           quantity: 1, // This will be ADDED to existing quantity (e.g., if cart has 2, becomes 3)
           durationUnit: 'day',
-          startDate: '2025-12-07', // Same dates as existing item
-          endDate: '2025-12-17', // Same dates as existing item
+          startDate: '2025-12-24', // Same dates as existing item
+          endDate: '2025-12-27', // Same dates as existing item
           guestsCount: 2,
         },
       },
@@ -139,8 +139,8 @@ export class CartController {
           unitId: '1',
           quantity: 1,
           durationUnit: 'day',
-          startDate: '2025-12-20', // Different dates = new item
-          endDate: '2025-12-25', // Different dates = new item
+          startDate: '2025-12-24', // Different dates = new item
+          endDate: '2025-12-27', // Different dates = new item
           guestsCount: 2,
         },
       },
@@ -148,7 +148,8 @@ export class CartController {
         summary: 'Adding multiple different products at once',
         description:
           'Add multiple products in one API call. Each product is checked individually - ' +
-          'if it exists (same productId + unitId + dates), it updates; otherwise, it adds new.',
+          'if it exists (same productId + unitId + dates), it updates; otherwise, it adds new. ' +
+          'Note: guestsCount is validated against product attributes.people value.',
         value: {
           items: [
             {
@@ -156,19 +157,57 @@ export class CartController {
               unitId: '1',
               quantity: 1,
               durationUnit: 'day',
-              startDate: '2025-12-07',
-              endDate: '2025-12-17',
-              guestsCount: 2,
-              specialRequests: 'Late checkout',
+              startDate: '2025-12-24',
+              endDate: '2025-12-27',
+              guestsCount: 2, // Must be <= product.attributes.people (e.g., 4)
             },
             {
               productId: '2',
               unitId: '5',
               quantity: 2,
               durationUnit: 'day',
-              startDate: '2025-12-10',
-              endDate: '2025-12-15',
-              guestsCount: 1,
+              startDate: '2025-12-24',
+              endDate: '2025-12-27',
+              guestsCount: 1, // Must be <= product.attributes.people
+            },
+          ],
+        },
+      },
+      'Example 4b: Multiple Units - Same Product Different Units': {
+        summary: 'Adding multiple units of the same product',
+        description:
+          'Example showing how to add multiple units from the same product. ' +
+          'Each unit is validated separately. Product attributes.people defines max capacity per unit. ' +
+          'Example: Product with attributes { "people": 4, "bundles": 6, "all_inc_package": ["PACKAGE_GOLD"] } ' +
+          'means each unit can accommodate maximum 4 guests.',
+        value: {
+          items: [
+            {
+              productId: '3', // Product with attributes.people = 4
+              unitId: '1', // Unit D1
+              quantity: 1,
+              durationUnit: 'day',
+              startDate: '2025-12-24',
+              endDate: '2025-12-27',
+              guestsCount: 4, // Valid: 4 <= 4 (product.attributes.people)
+            },
+            {
+              productId: '3', // Same product
+              unitId: '2', // Unit D2
+              quantity: 1,
+              durationUnit: 'day',
+              startDate: '2025-12-24',
+              endDate: '2025-12-27',
+              guestsCount: 3, // Valid: 3 <= 4
+            },
+            {
+              productId: '3', // Same product
+              unitId: '3', // Unit D3
+              quantity: 1,
+              durationUnit: 'day',
+              startDate: '2025-12-24',
+              endDate: '2025-12-27',
+              guestsCount: 2, // Valid: 2 <= 4
             },
           ],
         },
@@ -185,8 +224,8 @@ export class CartController {
               unitId: '1',
               quantity: 1, // Will be ADDED to existing quantity (if item exists)
               durationUnit: 'day',
-              startDate: '2025-12-07', // Same as existing item = UPDATE
-              endDate: '2025-12-17', // Same as existing item = UPDATE
+              startDate: '2025-12-24', // Same as existing item = UPDATE
+              endDate: '2025-12-27', // Same as existing item = UPDATE
               guestsCount: 2,
             },
             {
@@ -194,8 +233,8 @@ export class CartController {
               unitId: '2',
               quantity: 1,
               durationUnit: 'day',
-              startDate: '2025-12-20',
-              endDate: '2025-12-25',
+              startDate: '2025-12-24',
+              endDate: '2025-12-27',
               guestsCount: 1,
             },
           ],
@@ -227,8 +266,8 @@ export class CartController {
                   productName: 'Blue Duplex D Cabins',
                   unitId: '1',
                   quantity: 1, // New item added
-                  startDate: '2025-12-07',
-                  endDate: '2025-12-17',
+                  startDate: '2025-12-24',
+                  endDate: '2025-12-27',
                   guestsCount: 2,
                 },
               ],
@@ -256,8 +295,8 @@ export class CartController {
                   productName: 'Blue Duplex D Cabins',
                   unitId: '1',
                   quantity: 2, // Updated: was 1, added 1 more = 2
-                  startDate: '2025-12-07',
-                  endDate: '2025-12-17',
+                  startDate: '2025-12-24',
+                  endDate: '2025-12-27',
                   guestsCount: 2,
                 },
               ],
@@ -286,8 +325,8 @@ export class CartController {
                   productName: 'Blue Duplex D Cabins',
                   unitId: '1',
                   quantity: 2, // Updated: was 1, added 1 more
-                  startDate: '2025-12-07',
-                  endDate: '2025-12-17',
+                  startDate: '2025-12-24',
+                  endDate: '2025-12-27',
                   guestsCount: 2,
                 },
                 {
@@ -295,8 +334,8 @@ export class CartController {
                   productId: '4',
                   productName: 'Cabin A7',
                   quantity: 1, // New item added
-                  startDate: '2025-12-20',
-                  endDate: '2025-12-25',
+                  startDate: '2025-12-24',
+                  endDate: '2025-12-27',
                   guestsCount: 1,
                 },
               ],
