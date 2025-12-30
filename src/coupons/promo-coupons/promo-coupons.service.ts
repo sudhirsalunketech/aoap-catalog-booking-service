@@ -15,9 +15,6 @@ import {
 export class PromoCouponsService {
   constructor(private readonly dataSvc: PromoCouponDataService) {}
 
-  /**
-   * Create coupon (catalog-level validations)
-   */
   async create(dto: CreateCouponDto) {
     if (dto.value != null && dto.value < 0) {
       throw new BadRequestException('value must be non-negative');
@@ -26,37 +23,21 @@ export class PromoCouponsService {
     return created as PromoCoupon;
   }
 
-  /**
-   * List coupons
-   */
-  async list(query: ListCouponsDto) {
-    return this.dataSvc.list(query);
+  async findAll() {
+    return this.dataSvc.findAll();
   }
 
-  /**
-   * Get single coupon
-   */
-  async getById(id: number) {
+  async getById(id: string) {
     const coupon = await this.dataSvc.getById(id);
     if (!coupon) throw new NotFoundException('Coupon not found');
-    return coupon as PromoCoupon;
+    return coupon;
   }
 
-  /**
-   * Update (partial)
-   */
-  async update(id: number, dto: UpdateCouponDto) {
-    return (await this.dataSvc.update(
-      id,
-      dto,
-      'catalog-service',
-    )) as PromoCoupon;
+  async update(id: string, dto: UpdateCouponDto) {
+    return this.dataSvc.update(id, dto, 'catalog-service');
   }
 
-  /**
-   * Soft delete
-   */
-  async remove(id: number) {
-    return this.dataSvc.softDelete(id, 'catalog-service');
+  async remove(id: string) {
+    return this.dataSvc.hardDelete(id);
   }
 }

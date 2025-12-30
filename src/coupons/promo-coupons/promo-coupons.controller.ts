@@ -9,14 +9,19 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
-  ParseIntPipe,
   Patch,
   Post,
-  Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { PromoCouponsService } from '../promo-coupons/promo-coupons.service';
+import {
+  ApiBody,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { PromoCouponsService } from './promo-coupons.service';
 
 @ApiTags('Promo Coupons')
 @Controller('promo-coupons')
@@ -25,11 +30,14 @@ export class PromoCouponsController {
 
   @Post()
   @ApiOperation({
-    summary: 'Create a promo coupon (code generated if omitted)',
+    summary: 'Create a promo coupon',
+    description:
+      'Creates a new promo coupon. If `code` is not provided, a unique 8-character alphanumeric code is generated automatically.',
   })
+  @ApiBody({ type: CreateCouponDto })
   @ApiResponse({
     status: 201,
-    description: 'Coupon created',
+    description: 'Coupon created successfully',
     type: PromoCoupon,
   })
   async create(@Body() dto: CreateCouponDto) {
@@ -37,43 +45,64 @@ export class PromoCouponsController {
     return { data };
   }
 
-  @Get()
-  @ApiOperation({ summary: 'List promo coupons (pagination + filters)' })
-  @ApiResponse({ status: 200, description: 'List of coupons' })
-  async list(@Query() query: ListCouponsDto) {
-    // return shape consistent with other controllers (pricing example)
-    const result = await this.promoCouponsService.list(query);
-    return result; // list service returns { data, total, page, limit }
+  @Get('all')
+  @ApiOperation({
+    summary: 'Get all promo coupons',
+    description:
+      'Returns all promo coupons irrespective of active/inactive status.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'All promo coupons',
+    type: [PromoCoupon],
+  })
+  async getAll() {
+    const data = await this.promoCouponsService.findAll();
+    return { data };
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get promo coupon by id' })
-  @ApiResponse({ status: 200, description: 'Coupon', type: PromoCoupon })
-  async getOne(@Param('id', ParseIntPipe) id: number) {
+  @ApiOperation({ summary: 'Get promo coupon by ID' })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiResponse({
+    status: 200,
+    description: 'Coupon found',
+    type: PromoCoupon,
+  })
+  async getOne(@Param('id') id: string) {
     const data = await this.promoCouponsService.getById(id);
     return { data };
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Update promo coupon (partial)' })
+  @ApiOperation({
+    summary: 'Update promo coupon',
+    description: 'Partially updates an existing promo coupon',
+  })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiBody({ type: UpdateCouponDto })
   @ApiResponse({
     status: 200,
-    description: 'Updated coupon',
+    description: 'Coupon updated successfully',
     type: PromoCoupon,
   })
-  async update(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: UpdateCouponDto,
-  ) {
+  async update(@Param('id') id: string, @Body() dto: UpdateCouponDto) {
     const data = await this.promoCouponsService.update(id, dto);
     return { data };
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Soft delete promo coupon (sets is_active=false)' })
-  @ApiResponse({ status: 204, description: 'Deleted' })
-  async remove(@Param('id', ParseIntPipe) id: number) {
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Delete promo coupon',
+    description: 'Permanently deletes the promo coupon',
+  })
+  @ApiParam({ name: 'id', example: '2' })
+  @ApiResponse({
+    status: 204,
+    description: 'Coupon deleted successfully',
+  })
+  async delete(@Param('id') id: string) {
     await this.promoCouponsService.remove(id);
-    return { data: null };
   }
 }

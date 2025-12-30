@@ -1,6 +1,7 @@
 import { AppController } from '@/app.controller';
 import { AppService } from '@/app.service';
 import { BookingModule } from '@/booking/booking.module';
+import { PromoCouponsModule } from '@/coupons/promo-coupons/promo-coupons.module';
 import {
   AwsModule,
   PostgresConnectionModule,
@@ -11,9 +12,9 @@ import { ConfigModule } from '@nestjs/config';
 import { CartModule } from './cart/cart.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
+import { CommonModule } from './common/common.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
-import { CommonModule } from './common/common.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { CommonModule } from './common/common.module';
     AwsModule.forRoot(),
     WinstonLoggingModule.register({ serviceName: 'booking' }),
     CommonModule,
+    PromoCouponsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
