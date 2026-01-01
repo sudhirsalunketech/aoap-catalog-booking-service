@@ -13,11 +13,13 @@ import {
   Param,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -45,30 +47,33 @@ export class PromoCouponsController {
     return { data };
   }
 
+  // Index returning all (no pagination)
   @Get('all')
-  @ApiOperation({
-    summary: 'Get all promo coupons',
-    description:
-      'Returns all promo coupons irrespective of active/inactive status.',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'All promo coupons',
-    type: [PromoCoupon],
-  })
+  @ApiOperation({ summary: 'Return all coupons (no filters)' })
+  @ApiResponse({ status: 200, description: 'All coupons', type: [PromoCoupon] })
   async getAll() {
     const data = await this.promoCouponsService.findAll();
     return { data };
   }
 
-  @Get(':id')
-  @ApiOperation({ summary: 'Get promo coupon by ID' })
-  @ApiParam({ name: 'id', example: '1' })
+  @Get()
+  @ApiOperation({ summary: 'Paginated list of coupons (filters optional)' })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiQuery({ name: 'search', required: false })
   @ApiResponse({
     status: 200,
-    description: 'Coupon found',
-    type: PromoCoupon,
+    description: 'List',
+    schema: { example: { data: [], total: 0, page: 1, limit: 10 } },
   })
+  async list(@Query() query: ListCouponsDto) {
+    return await this.promoCouponsService.list(query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get coupon by id' })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiResponse({ status: 200, description: 'Coupon', type: PromoCoupon })
   async getOne(@Param('id') id: string) {
     const data = await this.promoCouponsService.getById(id);
     return { data };
@@ -104,5 +109,6 @@ export class PromoCouponsController {
   })
   async delete(@Param('id') id: string) {
     await this.promoCouponsService.remove(id);
+    return;
   }
 }

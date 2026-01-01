@@ -23,6 +23,10 @@ export class PromoCouponsService {
     return created as PromoCoupon;
   }
 
+  async list(query: ListCouponsDto) {
+    return this.dataSvc.list(query);
+  }
+
   async findAll() {
     return this.dataSvc.findAll();
   }
@@ -38,6 +42,6 @@ export class PromoCouponsService {
   }
 
   async remove(id: string) {
-    return this.dataSvc.hardDelete(id);
+    return this.dataSvc.softDelete(id);
   }
 }
