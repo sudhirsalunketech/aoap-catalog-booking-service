@@ -13,6 +13,7 @@ import { CartModule } from './cart/cart.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { CommonModule } from './common/common.module';
+import { PromoCouponApplicabilityModule } from './coupons/promo-coupon-applicability/promo-coupon-applicability.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
 
@@ -34,6 +35,7 @@ import { MasterModule } from './master/master.module';
     WinstonLoggingModule.register({ serviceName: 'booking' }),
     CommonModule,
     PromoCouponsModule,
+    PromoCouponApplicabilityModule,
   ],
   controllers: [AppController],
   providers: [AppService],
