@@ -616,7 +616,7 @@ export class BookingController {
       throw new UnauthorizedException('User not identified in headers');
     }
 
-    // Override guestId from JWT if not provided in DTO
+    //Override guestId from JWT if not provided in DTO
     if (!dto.guestId) {
       dto.guestId = guestId;
     }
