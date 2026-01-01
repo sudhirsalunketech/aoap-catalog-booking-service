@@ -14,6 +14,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { CommonModule } from './common/common.module';
 import { PromoCouponApplicabilityModule } from './coupons/promo-coupon-applicability/promo-coupon-applicability.module';
+import { PromoRedemptionsModule } from './coupons/promo-redemptions/promo-redemptions.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
 
@@ -36,6 +37,7 @@ import { MasterModule } from './master/master.module';
     CommonModule,
     PromoCouponsModule,
     PromoCouponApplicabilityModule,
+    PromoRedemptionsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
