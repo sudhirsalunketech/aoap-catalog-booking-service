@@ -1,6 +1,7 @@
 import { AppController } from '@/app.controller';
 import { AppService } from '@/app.service';
 import { BookingModule } from '@/booking/booking.module';
+import { PromoCouponRulesModule } from '@/coupons/promo-coupon-rules/promo-coupon-rules.module';
 import { PromoCouponsModule } from '@/coupons/promo-coupons/promo-coupons.module';
 import {
   AwsModule,
@@ -38,6 +39,7 @@ import { MasterModule } from './master/master.module';
     PromoCouponsModule,
     PromoCouponApplicabilityModule,
     PromoRedemptionsModule,
+    PromoCouponRulesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
