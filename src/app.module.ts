@@ -42,6 +42,7 @@ import { MasterModule } from './master/master.module';
     PromoRedemptionsModule,
     PromoCouponRulesModule,
     PromoCouponValidityModule,
+    PromoCouponApplicabilityModule,
   ],
   controllers: [AppController],
   providers: [AppService],
