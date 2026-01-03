@@ -45,7 +45,7 @@ export class PromoCouponValidityController {
     return { data };
   }
 
-  @Get('all')
+  @Get('')
   @ApiOperation({
     summary: 'Get all promo coupon validities',
     description:
