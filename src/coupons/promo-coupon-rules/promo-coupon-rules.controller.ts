@@ -28,7 +28,7 @@ import {
 import { PromoCouponRulesService } from './promo-coupon-rules.service';
 
 @ApiTags('Promo Coupon Rules')
-@Controller('promo-coupon-rules')
+@Controller('coupons/promo-coupon-rules')
 export class PromoCouponRulesController {
   constructor(private readonly rulesService: PromoCouponRulesService) {}
 

@@ -28,7 +28,7 @@ import {
 import { PromoCouponApplicabilityService } from './promo-coupon-applicability.service';
 
 @ApiTags('Promo Coupon Applicability')
-@Controller('promo-coupon-applicability')
+@Controller('coupons/promo-coupon-applicability')
 export class PromoCouponApplicabilityController {
   constructor(
     private readonly applicabilityService: PromoCouponApplicabilityService,

@@ -23,7 +23,7 @@ import {
 import { PromoCouponValidityService } from './promo-coupon-validity.service';
 
 @ApiTags('Promo Coupon Validity')
-@Controller('promo-coupon-validity')
+@Controller('coupons/promo-coupon-validity')
 export class PromoCouponValidityController {
   constructor(private readonly service: PromoCouponValidityService) {}
 

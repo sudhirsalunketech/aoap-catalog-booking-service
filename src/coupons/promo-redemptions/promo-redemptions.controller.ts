@@ -11,7 +11,7 @@ import {
 import { PromoRedemptionsService } from './promo-redemptions.service';
 
 @ApiTags('Promo Redemptions')
-@Controller('promo-redemptions')
+@Controller('coupons/promo-redemptions')
 export class PromoRedemptionsController {
   constructor(private readonly service: PromoRedemptionsService) {}
 
