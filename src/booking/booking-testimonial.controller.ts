@@ -56,14 +56,10 @@ export class BookingTestimonialController {
       throw new UnauthorizedException('User not identified in headers');
     }
 
-    // Optionally ensure guestId in DTO matches header if user cannot post for others
-    // For now assuming the DTO is trusted or validated elsewhere, OR we override:
     if (!dto.guestId) {
         dto.guestId = guestId;
     } else if (dto.guestId !== guestId) {
-        // Decide if we allow posting for others? Assuming NO for regular users.
-        // If admin, maybe yes. But let's stick to safe default -> override or check.
-        // dto.guestId = guestId; // Enforce logged in user
+
     }
 
     return this.testimonialService.create(dto, guestId);
