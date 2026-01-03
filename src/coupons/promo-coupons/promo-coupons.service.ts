@@ -27,8 +27,12 @@ export class PromoCouponsService {
     return this.dataSvc.list(query);
   }
 
-  async findAll() {
-    return this.dataSvc.findAll();
+  async findAll(
+    status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' = 'ALL',
+    page = 1,
+    limit = 10,
+  ) {
+    return this.dataSvc.findAllWithStatus(status, page, limit);
   }
 
   async getById(id: string) {

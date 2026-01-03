@@ -48,12 +48,31 @@ export class PromoCouponsController {
   }
 
   // Index returning all (no pagination)
-  @Get('all')
-  @ApiOperation({ summary: 'Return all coupons (no filters)' })
-  @ApiResponse({ status: 200, description: 'All coupons', type: [PromoCoupon] })
-  async getAll() {
-    const data = await this.promoCouponsService.findAll();
-    return { data };
+  @Get('')
+  @ApiOperation({
+    summary: 'Get promo coupons (status filter + pagination)',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['ALL', 'ACTIVE', 'SCHEDULED', 'EXPIRED'],
+  })
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  @ApiResponse({
+    status: 200,
+    description: 'Paginated promo coupons',
+  })
+  async getAll(
+    @Query('status') status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' = 'ALL',
+    @Query('page') page = 1,
+    @Query('limit') limit = 10,
+  ) {
+    return this.promoCouponsService.findAll(
+      status,
+      Number(page),
+      Number(limit),
+    );
   }
 
   @Get()
