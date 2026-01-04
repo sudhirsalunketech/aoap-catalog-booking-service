@@ -23,16 +23,20 @@ export class PromoCouponsService {
     return created as PromoCoupon;
   }
 
-  async list(query: ListCouponsDto) {
-    return this.dataSvc.list(query);
-  }
-
   async findAll(
-    status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' = 'ALL',
-    page = 1,
-    limit = 10,
+    filters: {
+      search?: string;
+      status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED';
+    },
+    page: number,
+    limit: number,
   ) {
-    return this.dataSvc.findAllWithStatus(status, page, limit);
+    return this.dataSvc.findAllWithStatus(
+      filters.status,
+      page,
+      limit,
+      filters.search,
+    );
   }
 
   async getById(id: string) {

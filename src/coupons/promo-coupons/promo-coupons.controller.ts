@@ -10,6 +10,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Logger,
   Param,
   Patch,
   Post,
@@ -28,6 +29,7 @@ import { PromoCouponsService } from './promo-coupons.service';
 @ApiTags('Promo Coupons')
 @Controller('coupons/promo-coupons')
 export class PromoCouponsController {
+  private readonly logger = new Logger(PromoCouponsController.name);
   constructor(private readonly promoCouponsService: PromoCouponsService) {}
 
   @Post()
@@ -43,50 +45,56 @@ export class PromoCouponsController {
     type: PromoCoupon,
   })
   async create(@Body() dto: CreateCouponDto) {
-    const data = await this.promoCouponsService.create(dto);
-    return { data };
+    this.logger.log(`Create request received: ${JSON.stringify(dto)}`);
+    try {
+      const data = await this.promoCouponsService.create(dto);
+      this.logger.log(
+        `Coupon created id=${(data as any)?.couponId || (data as any)?.id}`,
+      );
+      return { data };
+    } catch (err) {
+      this.logger.error('Create coupon failed', (err as Error).stack || err);
+      throw err;
+    }
   }
 
-  // Index returning all (no pagination)
-  @Get('')
+  @Get()
   @ApiOperation({
-    summary: 'Get promo coupons (status filter + pagination)',
+    summary: 'List promo coupons (search + status + pagination)',
   })
+  @ApiQuery({ name: 'search', required: false })
   @ApiQuery({
     name: 'status',
     required: false,
     enum: ['ALL', 'ACTIVE', 'SCHEDULED', 'EXPIRED'],
   })
-  @ApiQuery({ name: 'page', required: false, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, example: 10 })
-  @ApiResponse({
-    status: 200,
-    description: 'Paginated promo coupons',
-  })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
   async getAll(
+    @Query('search') search?: string,
     @Query('status') status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' = 'ALL',
     @Query('page') page = 1,
     @Query('limit') limit = 10,
   ) {
-    return this.promoCouponsService.findAll(
-      status,
-      Number(page),
-      Number(limit),
+    this.logger.log(
+      `List request: search=${search ?? ''} status=${status} page=${page} limit=${limit}`,
     );
-  }
-
-  @Get()
-  @ApiOperation({ summary: 'Paginated list of coupons (filters optional)' })
-  @ApiQuery({ name: 'page', required: false })
-  @ApiQuery({ name: 'limit', required: false })
-  @ApiQuery({ name: 'search', required: false })
-  @ApiResponse({
-    status: 200,
-    description: 'List',
-    schema: { example: { data: [], total: 0, page: 1, limit: 10 } },
-  })
-  async list(@Query() query: ListCouponsDto) {
-    return await this.promoCouponsService.list(query);
+    try {
+      const result = await this.promoCouponsService.findAll(
+        { search, status },
+        Number(page),
+        Number(limit),
+      );
+      this.logger.log(
+        `List result: returned=${
+          Array.isArray((result as any)?.data) ? (result as any).data.length : 0
+        } total=${(result as any)?.total}`,
+      );
+      return result;
+    } catch (err) {
+      this.logger.error('List coupons failed', (err as Error).stack || err);
+      throw err;
+    }
   }
 
   @Get(':id')
@@ -94,8 +102,15 @@ export class PromoCouponsController {
   @ApiParam({ name: 'id', example: '1' })
   @ApiResponse({ status: 200, description: 'Coupon', type: PromoCoupon })
   async getOne(@Param('id') id: string) {
-    const data = await this.promoCouponsService.getById(id);
-    return { data };
+    this.logger.log(`GetOne request: id=${id}`);
+    try {
+      const data = await this.promoCouponsService.getById(id);
+      this.logger.log(`GetOne result: id=${id} found=${!!data}`);
+      return { data };
+    } catch (err) {
+      this.logger.error(`GetOne failed id=${id}`, (err as Error).stack || err);
+      throw err;
+    }
   }
 
   @Patch(':id')
@@ -111,8 +126,15 @@ export class PromoCouponsController {
     type: PromoCoupon,
   })
   async update(@Param('id') id: string, @Body() dto: UpdateCouponDto) {
-    const data = await this.promoCouponsService.update(id, dto);
-    return { data };
+    this.logger.log(`Update request id=${id} payload=${JSON.stringify(dto)}`);
+    try {
+      const data = await this.promoCouponsService.update(id, dto);
+      this.logger.log(`Update success id=${id}`);
+      return { data };
+    } catch (err) {
+      this.logger.error(`Update failed id=${id}`, (err as Error).stack || err);
+      throw err;
+    }
   }
 
   @Delete(':id')
@@ -127,7 +149,14 @@ export class PromoCouponsController {
     description: 'Coupon deleted successfully',
   })
   async delete(@Param('id') id: string) {
-    await this.promoCouponsService.remove(id);
-    return;
+    this.logger.log(`Delete request id=${id}`);
+    try {
+      await this.promoCouponsService.remove(id);
+      this.logger.log(`Delete success id=${id}`);
+      return;
+    } catch (err) {
+      this.logger.error(`Delete failed id=${id}`, (err as Error).stack || err);
+      throw err;
+    }
   }
 }
