@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Logger,
   Param,
   Patch,
   Post,
@@ -30,6 +31,8 @@ import { PromoCouponApplicabilityService } from './promo-coupon-applicability.se
 @ApiTags('Promo Coupon Applicability')
 @Controller('coupons/promo-coupon-applicability')
 export class PromoCouponApplicabilityController {
+  private readonly logger = new Logger(PromoCouponApplicabilityController.name);
+
   constructor(
     private readonly applicabilityService: PromoCouponApplicabilityService,
   ) {}
@@ -43,7 +46,16 @@ export class PromoCouponApplicabilityController {
     type: PromoCouponApplicability,
   })
   async create(@Body() dto: CreatePromoApplicabilityDto) {
+    this.logger.log(
+      `Create applicability request received | couponId=${dto.couponId} scope=${dto.scope}`,
+    );
+
     const data = await this.applicabilityService.create(dto);
+
+    this.logger.log(
+      `Applicability created successfully | applicabilityId=${data.id}`,
+    );
+
     return { data };
   }
 
@@ -58,8 +70,16 @@ export class PromoCouponApplicabilityController {
   @ApiQuery({ name: 'productId', required: false })
   @ApiResponse({ status: 200, description: 'List of applicabilities' })
   async list(@Query() query: ListPromoCouponApplicabilityDto) {
-    // Service returns { data, total, page, limit }
+    this.logger.log(
+      `List applicabilities | couponId=${query.couponId} scope=${query.scope} page=${query.page} limit=${query.limit}`,
+    );
+
     const result = await this.applicabilityService.list(query);
+
+    this.logger.log(
+      `Applicabilities fetched | count=${result.data.length} total=${result.total}`,
+    );
+
     return result;
   }
 
@@ -72,7 +92,12 @@ export class PromoCouponApplicabilityController {
     type: PromoCouponApplicability,
   })
   async getOne(@Param('id') id: string) {
+    this.logger.log(`Get applicability by id | id=${id}`);
+
     const data = await this.applicabilityService.getById(id);
+
+    this.logger.log(`Applicability fetched | id=${id}`);
+
     return { data };
   }
 
@@ -89,7 +114,12 @@ export class PromoCouponApplicabilityController {
     @Param('id') id: string,
     @Body() dto: UpdatePromoCouponApplicabilityDto,
   ) {
+    this.logger.log(`Update applicability request | id=${id}`);
+
     const data = await this.applicabilityService.update(id, dto);
+
+    this.logger.log(`Applicability updated successfully | id=${id}`);
+
     return { data };
   }
 
@@ -99,7 +129,11 @@ export class PromoCouponApplicabilityController {
   @ApiParam({ name: 'id', example: '1' })
   @ApiResponse({ status: 204, description: 'Deleted' })
   async remove(@Param('id') id: string) {
+    this.logger.warn(`Soft delete applicability | id=${id}`);
+
     await this.applicabilityService.softDelete(id);
+
+    this.logger.log(`Applicability soft deleted | id=${id}`);
     return;
   }
 }

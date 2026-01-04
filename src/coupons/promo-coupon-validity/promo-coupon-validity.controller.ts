@@ -9,6 +9,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Logger,
   Param,
   Patch,
   Post,
@@ -25,6 +26,7 @@ import { PromoCouponValidityService } from './promo-coupon-validity.service';
 @ApiTags('Promo Coupon Validity')
 @Controller('coupons/promo-coupon-validity')
 export class PromoCouponValidityController {
+  private readonly logger = new Logger(PromoCouponValidityController.name);
   constructor(private readonly service: PromoCouponValidityService) {}
 
   @Post()
@@ -40,8 +42,12 @@ export class PromoCouponValidityController {
     description: 'Coupon validity created successfully',
     type: PromoCouponValidity,
   })
-  create(@Body() dto: CreatePromoCouponValidityDto) {
-    const data = this.service.create(dto);
+  async create(@Body() dto: CreatePromoCouponValidityDto) {
+    this.logger.log(`Create validity request | couponId=${dto.couponId}`);
+    const data = await this.service.create(dto);
+    this.logger.log(
+      `Coupon validity created successfully | validityId=${data.id}`,
+    );
     return { data };
   }
 
@@ -57,7 +63,9 @@ export class PromoCouponValidityController {
     type: [PromoCouponValidity],
   })
   async findAll() {
+    this.logger.log('Fetch all promo coupon validities');
     const data = await this.service.findAll();
+    this.logger.log(`Promo coupon validities fetched | count=${data.length}`);
     return { data };
   }
 
@@ -75,8 +83,10 @@ export class PromoCouponValidityController {
     description: 'Promo coupon validity found',
     type: PromoCouponValidity,
   })
-  findOne(@Param('id') id: string) {
-    const data = this.service.findById(id);
+  async findOne(@Param('id') id: string) {
+    this.logger.log(`Get promo coupon validity by id | id=${id}`);
+    const data = await this.service.findById(id);
+    this.logger.log(`Promo coupon validity fetched | id=${id}`);
     return { data };
   }
 
@@ -96,8 +106,13 @@ export class PromoCouponValidityController {
     description: 'Promo coupon validity updated successfully',
     type: PromoCouponValidity,
   })
-  update(@Param('id') id: string, @Body() dto: UpdatePromoCouponValidityDto) {
-    const data = this.service.update(id, dto);
+  async update(
+    @Param('id') id: string,
+    @Body() dto: UpdatePromoCouponValidityDto,
+  ) {
+    this.logger.log(`Update promo coupon validity request | id=${id}`);
+    const data = await this.service.update(id, dto);
+    this.logger.log(`Promo coupon validity updated successfully | id=${id}`);
     return { data };
   }
 
@@ -117,6 +132,8 @@ export class PromoCouponValidityController {
     description: 'Promo coupon validity deleted successfully',
   })
   async remove(@Param('id') id: string) {
+    this.logger.warn(`Soft delete promo coupon validity | id=${id}`);
     await this.service.remove(id);
+    this.logger.log(`Promo coupon validity soft deleted | id=${id}`);
   }
 }
