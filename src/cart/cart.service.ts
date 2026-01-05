@@ -15,7 +15,7 @@ import {
   VerifyCartShareDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 
@@ -138,7 +138,8 @@ export class CartService {
                     ownerEmail,
                     url: `${notificationServiceUrl}/api/notification/send`,
                     status: error.response?.status,
-                    errorMessage: error.response?.data?.message || error.message,
+                    errorMessage:
+                      error.response?.data?.message || error.message,
                   },
                 );
               });
@@ -203,7 +204,8 @@ export class CartService {
                     addedByEmail,
                     url: `${notificationServiceUrl}/api/notification/send`,
                     status: error.response?.status,
-                    errorMessage: error.response?.data?.message || error.message,
+                    errorMessage:
+                      error.response?.data?.message || error.message,
                   },
                 );
               });
@@ -216,6 +218,59 @@ export class CartService {
   }
 
   async addGuestInfo(dto: CartGuestInfoDto) {
+    // Check if email and phone already exist for this cartId
+    if (dto.cartId && dto.email && dto.phone) {
+      try {
+        const cart = await this.cartRepo.getCartById(dto.cartId);
+
+        if (cart?.guestInfo && cart.guestInfo.length > 0) {
+          const normalizedEmail = dto.email.trim().toLowerCase();
+          const normalizedPhone = dto.phone.trim();
+
+          // Check for existing email
+          const existingEmail = cart.guestInfo.find(
+            (info) =>
+              info.isActive === true &&
+              info.email?.toLowerCase() === normalizedEmail,
+          );
+
+          // Check for existing phone
+          const existingPhone = cart.guestInfo.find(
+            (info) =>
+              info.isActive === true && info.phone?.trim() === normalizedPhone,
+          );
+
+          // Return specific error messages
+          if (existingEmail && existingPhone) {
+            throw new ConflictException({
+              statusCode: 409,
+              message: 'Email and mobile already exist',
+              error: 'Conflict',
+            });
+          } else if (existingEmail) {
+            throw new ConflictException({
+              statusCode: 409,
+              message: 'Email already exists',
+              error: 'Conflict',
+            });
+          } else if (existingPhone) {
+            throw new ConflictException({
+              statusCode: 409,
+              message: 'Mobile already exists',
+              error: 'Conflict',
+            });
+          }
+        }
+      } catch (error) {
+        // If it's a ConflictException, re-throw it
+        if (error instanceof ConflictException) {
+          throw error;
+        }
+        // If cart not found, continue with normal flow (will throw error in addGuestInfo)
+        // This allows the error to be handled by the repository method
+      }
+    }
+
     const result = await this.cartRepo.addGuestInfo(dto);
 
     // Send notification to guest confirming their info has been added
@@ -259,12 +314,16 @@ export class CartService {
 
       // Fire and forget - send notification in background
       axios
-        .post(`${notificationServiceUrl}/api/notification/send`, notificationPayload, {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
+        .post(
+          `${notificationServiceUrl}/api/notification/send`,
+          notificationPayload,
+          {
+            timeout: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+            },
           },
-        })
+        )
         .then((response) => {
           this.logger.log(
             'Guest info notification sent successfully',
@@ -286,7 +345,8 @@ export class CartService {
           } else if (isConnectionError) {
             errorMessage = `Notification service unavailable at ${notificationServiceUrl}. Please ensure the notification service is running.`;
           } else {
-            errorMessage = error.response?.data?.message || error.message || 'Unknown error';
+            errorMessage =
+              error.response?.data?.message || error.message || 'Unknown error';
           }
 
           this.logger.error(
@@ -346,9 +406,7 @@ export class CartService {
       'http://localhost:9595';
 
     // Normalize emails to array
-    const emails: string[] = Array.isArray(dto.email)
-      ? dto.email
-      : [dto.email];
+    const emails: string[] = Array.isArray(dto.email) ? dto.email : [dto.email];
 
     // Get cart owner info for notification
     // We need to get cart with guest relation, but getCartById doesn't include it
@@ -365,7 +423,8 @@ export class CartService {
       // Get share code for this email
       let shareCode = '';
       if (Array.isArray(result.shares)) {
-        shareCode = result.shares.find((s) => s.email === email)?.cartShareCode || '';
+        shareCode =
+          result.shares.find((s) => s.email === email)?.cartShareCode || '';
       } else {
         // For single email, we need to get the share code from the result
         // The result might have cartShareCode directly, or we can query it
@@ -410,12 +469,16 @@ export class CartService {
 
       // Fire and forget - send notification in background
       axios
-        .post(`${notificationServiceUrl}/api/notification/send`, notificationPayload, {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
+        .post(
+          `${notificationServiceUrl}/api/notification/send`,
+          notificationPayload,
+          {
+            timeout: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+            },
           },
-        })
+        )
         .then((response) => {
           this.logger.log(
             'Cart share notification sent successfully',
@@ -478,10 +541,12 @@ export class CartService {
 
         if (share?.cartId) {
           // Get cart with guest relation to get owner name
-          const cartWithGuest = await this.cartRepo['cartSessionRepo']?.findOne({
-            where: { cartId: share.cartId },
-            relations: ['guest', 'guest.profile'],
-          });
+          const cartWithGuest = await this.cartRepo['cartSessionRepo']?.findOne(
+            {
+              where: { cartId: share.cartId },
+              relations: ['guest', 'guest.profile'],
+            },
+          );
 
           if (cartWithGuest?.guest?.profile?.firstName) {
             ownerName = cartWithGuest.guest.profile.firstName;
@@ -539,12 +604,16 @@ export class CartService {
 
       // Fire and forget - send notification in background
       axios
-        .post(`${notificationServiceUrl}/api/notification/send`, notificationPayload, {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
+        .post(
+          `${notificationServiceUrl}/api/notification/send`,
+          notificationPayload,
+          {
+            timeout: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+            },
           },
-        })
+        )
         .then((response) => {
           this.logger.log(
             'Cart share update notification sent successfully',
@@ -566,7 +635,8 @@ export class CartService {
           } else if (isConnectionError) {
             errorMessage = `Notification service unavailable at ${notificationServiceUrl}. Please ensure the notification service is running.`;
           } else {
-            errorMessage = error.response?.data?.message || error.message || 'Unknown error';
+            errorMessage =
+              error.response?.data?.message || error.message || 'Unknown error';
           }
 
           this.logger.error(
@@ -617,7 +687,7 @@ export class CartService {
     // Get share record before deleting to get email and cart info for notification
     let removedEmail = '';
     let ownerName = 'the cart owner';
-    
+
     try {
       const share = await this.cartRepo['cartSharingRepo']?.findOne({
         where: { cartShareId: dto.cartShareId },
@@ -628,10 +698,12 @@ export class CartService {
 
         // Get cart owner info
         if (share.cartId) {
-          const cartWithGuest = await this.cartRepo['cartSessionRepo']?.findOne({
-            where: { cartId: share.cartId },
-            relations: ['guest', 'guest.profile'],
-          });
+          const cartWithGuest = await this.cartRepo['cartSessionRepo']?.findOne(
+            {
+              where: { cartId: share.cartId },
+              relations: ['guest', 'guest.profile'],
+            },
+          );
 
           if (cartWithGuest?.guest?.profile?.firstName) {
             ownerName = cartWithGuest.guest.profile.firstName;
@@ -688,12 +760,16 @@ export class CartService {
 
       // Fire and forget - send notification in background
       axios
-        .post(`${notificationServiceUrl}/api/notification/send`, notificationPayload, {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
+        .post(
+          `${notificationServiceUrl}/api/notification/send`,
+          notificationPayload,
+          {
+            timeout: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+            },
           },
-        })
+        )
         .then((response) => {
           this.logger.log(
             'Cart share deletion notification sent successfully',
@@ -715,7 +791,8 @@ export class CartService {
           } else if (isConnectionError) {
             errorMessage = `Notification service unavailable at ${notificationServiceUrl}. Please ensure the notification service is running.`;
           } else {
-            errorMessage = error.response?.data?.message || error.message || 'Unknown error';
+            errorMessage =
+              error.response?.data?.message || error.message || 'Unknown error';
           }
 
           this.logger.error(
