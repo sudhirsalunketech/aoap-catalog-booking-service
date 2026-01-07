@@ -6,6 +6,8 @@ import {
   UpdateEventMasterDto,
   UpdateEventTypeDto,
   WinstonLogger,
+  FindEventMasterDto,
+  StatusEnum,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
@@ -226,17 +228,25 @@ export class EventsController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    example: StatusEnum.ACTIVE,
+    description: 'Filter by status',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    example: 'event',
+    description: 'Search term for event name, code, or description',
+  })
   @ApiResponse({
     status: 200,
     description: 'Events retrieved successfully',
   })
-  async getEvents(
-    @Query('search') search?: string,
-    @Query('page') page = 1,
-    @Query('limit') limit = 10,
-  ) {
+  async getEvents(@Query() dto: FindEventMasterDto) {
     this.logger.log('Attempting to find all events...', this.context);
-    const result = await this.eventService.findAllEvents(search, +page, +limit);
+    const result = await this.eventService.findAllEvents(dto);
     this.logger.log('Found all events successfully', this.context, result);
 
     return {
