@@ -30,11 +30,11 @@ export class PromoRedemptionsController {
   @ApiResponse({ status: 201, description: 'Redemption successful' })
   async create(@Body() dto: CreateRedemptionDto) {
     this.logger.log(
-      `Redeem coupon request | couponCode=${dto.couponCode} bookingId=${dto.bookingId} productId=${dto.productId} guestId=${dto.guestId ?? 'NA'}`,
+      `Redeem coupon request | couponId=${dto.couponId} bookingId=${dto.bookingId} productId=${dto.productId} guestId=${dto.guestId ?? 'NA'}`,
     );
     const data = await this.service.create(dto);
     this.logger.log(
-      `Coupon redeemed successfully | redemptionId=${data.id} couponCode=${dto.couponCode}`,
+      `Coupon redeemed successfully | redemptionId=${data.id} couponId=${dto.couponId}`,
     );
     return { data };
   }
