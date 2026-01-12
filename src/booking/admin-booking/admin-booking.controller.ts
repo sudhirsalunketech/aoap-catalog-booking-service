@@ -2,12 +2,16 @@ import {
   AdminBookingCheckGuestDto,
   AdminBookingGuestDto,
   AdminBookingGuestResponseDto,
+  AdminCreateBookingDto,
+  Booking,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Post,
   Query,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
@@ -148,5 +152,426 @@ export class AdminBookingController {
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // const staffId = req?.user?.userId || req?.user?.sub;
     return await this.adminBookingService.createOrUpdateGuest(dto);
+  }
+
+  @Post('create-booking')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create booking directly by admin (without cart)',
+    description:
+      'Creates a new booking directly without requiring a cart. This is for admin use only. ' +
+      'Validates product ID, unit ID, dates, and guest count against existing bookings. ' +
+      'Automatically sends email notifications to both guest and admin upon successful booking creation. ' +
+      'This endpoint bypasses the cart flow and allows direct booking creation for administrative purposes.',
+  })
+  @ApiBody({
+    type: AdminCreateBookingDto,
+    description:
+      'Booking details including units, dates, pricing, and optional special requests',
+    examples: {
+      'Single Unit Booking': {
+        summary: 'Single unit booking example',
+        description:
+          'Example of booking a single cabin unit with basic pricing',
+        value: {
+          guestId: '789',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+          ],
+          subtotal: 1000.0,
+          taxAmount: 100.0,
+          serviceFee: 50.0,
+          discountAmount: 0.0,
+          totalAmount: 1150.0,
+          currency: 'USD',
+          status: 'PENDING',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 1000.0,
+                quantity: 1,
+                itemTotal: 1000.0,
+              },
+            ],
+            subtotal: 1000.0,
+            tax: 100.0,
+            serviceFee: 50.0,
+            discount: 0.0,
+            total: 1150.0,
+          },
+        },
+      },
+      'Multiple Units Booking': {
+        summary: 'Multiple units booking example',
+        description: 'Example of booking multiple units (cabins + vehicles)',
+        value: {
+          guestId: '789',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 12,
+              quantity: 1,
+            },
+            {
+              productId: '102',
+              unitId: '457',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+            {
+              productId: '201',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 4,
+            },
+          ],
+          subtotal: 5000.0,
+          taxAmount: 500.0,
+          serviceFee: 250.0,
+          discountAmount: 200.0,
+          totalAmount: 5550.0,
+          currency: 'USD',
+          status: 'BOOKED',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 2000.0,
+                quantity: 1,
+                itemTotal: 2000.0,
+              },
+              {
+                productId: '102',
+                unitId: '457',
+                unitPrice: 1500.0,
+                quantity: 1,
+                itemTotal: 1500.0,
+              },
+              {
+                productId: '201',
+                unitPrice: 375.0,
+                quantity: 4,
+                itemTotal: 1500.0,
+              },
+            ],
+            subtotal: 5000.0,
+            tax: 500.0,
+            serviceFee: 250.0,
+            discount: 200.0,
+            total: 5550.0,
+          },
+          specialRequests: 'Please ensure early check-in if possible',
+        },
+      },
+      'Product Only Booking (No Unit)': {
+        summary: 'Product booking without specific unit',
+        description:
+          'Example of booking a product without specific unit (e.g., vehicles, equipment)',
+        value: {
+          guestId: '789',
+          units: [
+            {
+              productId: '201',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 2,
+            },
+          ],
+          subtotal: 750.0,
+          taxAmount: 75.0,
+          serviceFee: 37.5,
+          discountAmount: 0.0,
+          totalAmount: 862.5,
+          currency: 'USD',
+          status: 'BOOKED',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '201',
+                unitPrice: 375.0,
+                quantity: 2,
+                itemTotal: 750.0,
+              },
+            ],
+            subtotal: 750.0,
+            tax: 75.0,
+            serviceFee: 37.5,
+            discount: 0.0,
+            total: 862.5,
+          },
+        },
+      },
+      'Booking with Special Requests': {
+        summary: 'Booking with special requests',
+        description:
+          'Example of creating a booking with special requests or notes',
+        value: {
+          guestId: '789',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+          ],
+          subtotal: 1000.0,
+          taxAmount: 100.0,
+          serviceFee: 50.0,
+          discountAmount: 0.0,
+          totalAmount: 1150.0,
+          currency: 'USD',
+          status: 'PENDING',
+          specialRequests:
+            'Guest requires wheelchair accessible room. Please arrange for late checkout if possible.',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 1000.0,
+                quantity: 1,
+                itemTotal: 1000.0,
+              },
+            ],
+            subtotal: 1000.0,
+            tax: 100.0,
+            serviceFee: 50.0,
+            discount: 0.0,
+            total: 1150.0,
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Booking created successfully with booking_pricing record. Email notifications sent to guest and admin.',
+    schema: {
+      type: 'object',
+      example: {
+        bookingId: '123456789',
+        bookingCode: 'A1B2C3',
+        guestId: '789',
+        cartId: null,
+        status: 'PENDING',
+        checkInDate: '2025-12-07',
+        checkOutDate: '2025-12-10',
+        totalAmount: 1150.0,
+        totalGuests: 4,
+        specialRequests: null,
+        isActive: true,
+        createdAt: '2025-11-01T10:30:00Z',
+        updatedAt: '2025-11-01T10:30:00Z',
+        createdBy: 'admin',
+        updatedBy: 'admin',
+      },
+      properties: {
+        bookingId: {
+          type: 'string',
+          description: 'Unique booking identifier',
+          example: '123456789',
+        },
+        bookingCode: {
+          type: 'string',
+          description: '6-character alphanumeric booking code',
+          example: 'A1B2C3',
+        },
+        guestId: {
+          type: 'string',
+          description: 'Guest ID who made the booking',
+          example: '789',
+        },
+        cartId: {
+          type: 'string',
+          nullable: true,
+          description: 'Cart ID (null for admin bookings)',
+          example: null,
+        },
+        status: {
+          type: 'string',
+          enum: ['PENDING', 'BOOKED', 'CHECKIN', 'CHECKOUT', 'CANCELLED'],
+          description: 'Booking status',
+          example: 'PENDING',
+        },
+        checkInDate: {
+          type: 'string',
+          format: 'date',
+          nullable: true,
+          description: 'Check-in date',
+          example: '2025-12-07',
+        },
+        checkOutDate: {
+          type: 'string',
+          format: 'date',
+          nullable: true,
+          description: 'Check-out date',
+          example: '2025-12-10',
+        },
+        totalAmount: {
+          type: 'number',
+          description: 'Total booking amount',
+          example: 1150.0,
+        },
+        totalGuests: {
+          type: 'number',
+          description: 'Total number of guests',
+          example: 4,
+        },
+        specialRequests: {
+          type: 'string',
+          nullable: true,
+          description: 'Special requests or notes',
+          example: null,
+        },
+        isActive: {
+          type: 'boolean',
+          description: 'Whether the booking is active',
+          example: true,
+        },
+        createdAt: {
+          type: 'string',
+          format: 'date-time',
+          description: 'Booking creation timestamp',
+          example: '2025-11-01T10:30:00Z',
+        },
+        updatedAt: {
+          type: 'string',
+          format: 'date-time',
+          description: 'Booking last update timestamp',
+          example: '2025-11-01T10:30:00Z',
+        },
+        createdBy: {
+          type: 'string',
+          nullable: true,
+          description: 'User who created the booking',
+          example: 'admin',
+        },
+        updatedBy: {
+          type: 'string',
+          nullable: true,
+          description: 'User who last updated the booking',
+          example: 'admin',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Validation failed',
+    schema: {
+      type: 'object',
+      examples: {
+        'Guest Not Found': {
+          value: {
+            statusCode: 400,
+            message:
+              'Guest with ID 789 not found. Please ensure the guest exists before creating a booking.',
+            error: 'Bad Request',
+          },
+        },
+        'Invalid Product ID': {
+          value: {
+            statusCode: 400,
+            message:
+              'Unit 1: Invalid product ID "abc". Product ID must be a valid number.',
+            error: 'Bad Request',
+          },
+        },
+        'Product Not Found': {
+          value: {
+            statusCode: 400,
+            message:
+              'Unit 1: Product with ID 999 does not exist in the database.',
+            error: 'Bad Request',
+          },
+        },
+        'Date Already Booked': {
+          value: {
+            statusCode: 400,
+            message:
+              'Unit 1 (Product ID: 101, Unit ID: 456): The selected dates (2025-12-07 to 2025-12-10) are already booked. Please choose different dates or a different unit.',
+            error: 'Bad Request',
+          },
+        },
+        'Invalid Date Range': {
+          value: {
+            statusCode: 400,
+            message:
+              'Unit 1: End date must be after start date. Start date: 2025-12-10, End date: 2025-12-07',
+            error: 'Bad Request',
+          },
+        },
+        'Past Date': {
+          value: {
+            statusCode: 400,
+            message:
+              'Unit 1: Start date cannot be in the past. Please select today or a future date.',
+            error: 'Bad Request',
+          },
+        },
+        'Guest Not Active': {
+          value: {
+            statusCode: 400,
+            message:
+              'Guest with ID 789 is not active and cannot have bookings created.',
+            error: 'Bad Request',
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing authentication token',
+    schema: {
+      type: 'object',
+      example: {
+        statusCode: 401,
+        message: 'Unauthorized',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 500,
+    description: 'Internal server error - Booking creation failed',
+    schema: {
+      type: 'object',
+      example: {
+        statusCode: 500,
+        message: 'Internal server error',
+        error: 'Failed to create booking details: Database connection error',
+      },
+    },
+  })
+  async createBooking(
+    @Body() dto: AdminCreateBookingDto,
+    // @Req() req: any, // TODO: Uncomment when createdBy/updatedBy tracking is needed
+  ): Promise<Booking> {
+    // TODO: Uncomment when createdBy/updatedBy tracking is needed
+    // const staffId = req?.user?.userId || req?.user?.sub;
+    const staffId = undefined; // TODO: Get from JWT token when auth is enabled
+
+    return await this.adminBookingService.createBooking(dto, staffId);
   }
 }
