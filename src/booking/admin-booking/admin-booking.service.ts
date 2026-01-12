@@ -2,6 +2,9 @@ import {
   AdminBookingCheckGuestDto,
   AdminBookingGuestDto,
   AdminBookingGuestResponseDto,
+  AdminCreateBookingDto,
+  Booking,
+  BookingsRepo,
   Guest,
   GuestProfile,
   GuestsRepo,
@@ -10,6 +13,8 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
 import { DeepPartial } from 'typeorm';
 
 @Injectable()
@@ -18,9 +23,11 @@ export class AdminBookingService {
 
   constructor(
     private readonly guestsRepo: GuestsRepo,
+    private readonly bookingsRepo: BookingsRepo,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // private readonly staffRepo: UsersServiceRepo,
     private readonly logger: WinstonLogger,
+    private readonly config: ConfigService,
   ) {}
 
   /**
@@ -318,5 +325,461 @@ export class AdminBookingService {
       isExisting,
       wasUpdated,
     };
+  }
+
+  /**
+   * Create booking directly by admin (without cart)
+   * @param dto - AdminCreateBookingDto containing booking data
+   * @param staffId - Optional staff ID who created the booking
+   * @returns Created Booking
+   */
+  async createBooking(
+    dto: AdminCreateBookingDto,
+    staffId?: string,
+  ): Promise<Booking> {
+    this.logger.log('Creating booking via admin', this.context, {
+      guestId: dto.guestId,
+      unitsCount: dto.units.length,
+      totalAmount: dto.totalAmount,
+      staffId,
+    });
+
+    // Validate guest exists by getting profile (which includes guest relation)
+    const guestProfile = await this.guestsRepo.findGuestProfileByGuestId(
+      dto.guestId,
+    );
+
+    let guest: Guest | null = null;
+
+    if (guestProfile && guestProfile.guest) {
+      guest = guestProfile.guest;
+    } else {
+      // If no profile, try to find guest directly
+      // Since GuestsRepo doesn't expose findOne, we'll need to check differently
+      // For now, we'll let the booking creation proceed and validate at the repo level
+      // Actually, let's throw an error if guest doesn't exist
+      throw new BadRequestException(
+        `Guest with ID ${dto.guestId} not found. Please ensure the guest exists before creating a booking.`,
+      );
+    }
+
+    if (!guest) {
+      throw new BadRequestException(
+        `Guest with ID ${dto.guestId} not found. Please ensure the guest exists before creating a booking.`,
+      );
+    }
+
+    if (!guest.isActive) {
+      throw new BadRequestException(
+        `Guest with ID ${dto.guestId} is not active and cannot have bookings created.`,
+      );
+    }
+
+    this.logger.log('Guest validation passed', this.context, {
+      guestId: guest.guestId,
+      email: guest.email,
+    });
+
+    // Convert AdminCreateBookingDto to CreateBookingDto format (without cartId)
+    // We'll need to call the bookingsRepo.createBooking but with cartId as null
+    // Since the existing createBooking requires cartId, we'll create a modified version
+    // that allows null cartId for admin bookings
+
+    // Validate each booking unit
+    for (let index = 0; index < dto.units.length; index++) {
+      const unit = dto.units[index];
+      const unitIndex = index;
+
+      // Validate and convert productId
+      const productIdNum = parseInt(unit.productId, 10);
+      if (isNaN(productIdNum)) {
+        throw new BadRequestException(
+          `Unit ${unitIndex + 1}: Invalid product ID "${unit.productId}". Product ID must be a valid number.`,
+        );
+      }
+
+      // Validate dates
+      const startDate = new Date(unit.startDate);
+      const endDate = new Date(unit.endDate);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      if (startDate < today) {
+        throw new BadRequestException(
+          `Unit ${unitIndex + 1}: Start date cannot be in the past. Please select today or a future date.`,
+        );
+      }
+
+      if (endDate <= startDate) {
+        throw new BadRequestException(
+          `Unit ${unitIndex + 1}: End date must be after start date.`,
+        );
+      }
+    }
+
+    // Calculate total guests
+    const totalGuests = dto.units.reduce(
+      (sum, unit) => sum + unit.guestsCount * (unit.quantity || 1),
+      0,
+    );
+
+    // Convert AdminCreateBookingDto to CreateBookingDto format
+    const createBookingDto = {
+      guestId: dto.guestId,
+      cartId: '', // Will be ignored in createAdminBooking
+      units: dto.units,
+      subtotal: dto.subtotal,
+      taxAmount: dto.taxAmount,
+      serviceFee: dto.serviceFee,
+      discountAmount: dto.discountAmount,
+      totalAmount: dto.totalAmount,
+      currency: dto.currency,
+      pricingBreakdown: dto.pricingBreakdown,
+      status: dto.status,
+    };
+
+    // Use the createAdminBooking method which doesn't require cart validation
+    const savedBooking = await this.bookingsRepo.createAdminBooking(
+      createBookingDto,
+      staffId,
+    );
+
+    this.logger.log('Admin booking created successfully', this.context, {
+      bookingId: savedBooking.bookingId,
+      bookingCode: savedBooking.bookingCode,
+      guestId: savedBooking.guestId,
+    });
+
+    // Get full booking details for notifications
+    const bookingDetail = await this.bookingsRepo.getBookingDetail(
+      savedBooking.bookingId,
+    );
+
+    // Get guest with profile for notifications
+    const guestWithProfile = await this.guestsRepo.findGuestProfileByGuestId(
+      dto.guestId,
+    );
+    const guestForNotification = guestWithProfile?.guest || guest;
+
+    // Send email notifications to guest and admin
+    await this.sendBookingNotifications(bookingDetail, guestForNotification);
+
+    return savedBooking;
+  }
+
+  /**
+   * Send email notifications to guest and admin when booking is created
+   */
+  private async sendBookingNotifications(
+    bookingDetail: any,
+    guest: Guest,
+  ): Promise<void> {
+    const notificationServiceUrl =
+      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      'http://localhost:9595';
+
+    const adminEmail =
+      this.config.get<string>('ADMIN_EMAIL') || 'admin@example.com';
+
+    // Get guest email and name
+    const guestEmail = guest.email || '';
+    const guestName =
+      guest.profile?.firstName || guest.email?.split('@')[0] || 'Guest';
+
+    if (!guestEmail) {
+      this.logger.warn(
+        'Cannot send booking notification - guest email not found',
+        this.context,
+        { guestId: guest.guestId },
+      );
+      return;
+    }
+
+    // Format dates for display
+    const formatDateForDisplay = (date: Date | string) => {
+      if (!date) return 'N/A';
+      const d = new Date(date);
+      return d.toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      });
+    };
+
+    const formatDateShort = (date: Date | string) => {
+      if (!date) return 'N/A';
+      const d = new Date(date);
+      const day = d.getDate();
+      const month = d.getMonth() + 1;
+      const year = d.getFullYear();
+      return `${day}/${month}/${year}`;
+    };
+
+    const checkInDateFormatted = bookingDetail.checkInDate
+      ? formatDateForDisplay(bookingDetail.checkInDate)
+      : '';
+    const checkOutDateFormatted = bookingDetail.checkOutDate
+      ? formatDateForDisplay(bookingDetail.checkOutDate)
+      : '';
+    const checkInDateShort = bookingDetail.checkInDate
+      ? formatDateShort(bookingDetail.checkInDate)
+      : '';
+    const checkOutDateShort = bookingDetail.checkOutDate
+      ? formatDateShort(bookingDetail.checkOutDate)
+      : '';
+
+    // Build units HTML
+    let unitsHtml = '';
+    if (bookingDetail.units && bookingDetail.units.length > 0) {
+      bookingDetail.units.forEach((unit: any) => {
+        const productName = unit.product?.name || 'Product';
+        const unitName = unit.unit?.name || unit.unit?.unitCode || 'Unit';
+        const startDate = unit.startDate
+          ? formatDateForDisplay(unit.startDate)
+          : 'N/A';
+        const endDate = unit.endDate
+          ? formatDateForDisplay(unit.endDate)
+          : 'N/A';
+        const guestsCount = unit.guestsCount || 0;
+        const quantity = unit.quantity || 1;
+
+        unitsHtml += `
+          <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px; background-color: #ffffff;">
+            <h3 style="color: #2c3e50; margin-top: 0; margin-bottom: 15px; font-size: 18px;">${productName}</h3>
+            <p style="margin: 8px 0; color: #555;"><strong>Unit:</strong> ${unitName}</p>
+            <p style="margin: 8px 0; color: #555;"><strong>Check-in Date:</strong> ${startDate}</p>
+            <p style="margin: 8px 0; color: #555;"><strong>Check-out Date:</strong> ${endDate}</p>
+            <p style="margin: 8px 0; color: #555;"><strong>Number of Guests:</strong> ${guestsCount}</p>
+            <p style="margin: 8px 0; color: #555;"><strong>Quantity:</strong> ${quantity}</p>
+          </div>
+        `;
+      });
+    }
+
+    // Guest notification payload
+    const guestNotificationPayload = {
+      to: [guestEmail],
+      type: 'EMAIL',
+      subject: 'Booking Confirmation - Booking #{{bookingCode}}',
+      content: `
+        <html>
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          </head>
+          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333333; margin: 0; padding: 0; background-color: #f5f5f5;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 0; background-color: #ffffff;">
+              <!-- Header -->
+              <div style="background-color: #ffffff; padding: 30px 20px; border-bottom: 1px solid #e0e0e0;">
+                <h1 style="color: #2c3e50; margin: 0; font-size: 28px; font-weight: 600;">Booking Confirmation</h1>
+              </div>
+              
+              <!-- Content -->
+              <div style="padding: 30px 20px;">
+                <p style="margin: 0 0 20px 0; font-size: 16px; color: #555555;">Hello {{guestName}},</p>
+                <p style="margin: 0 0 25px 0; font-size: 16px; color: #555555;">Your booking has been confirmed! Here are the details:</p>
+                
+                <!-- Booking Summary Box -->
+                <div style="background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 25px 0;">
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Booking Code:</strong> <span style="color: #555555;">{{bookingCode}}</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Status:</strong> <span style="color: #555555;">{{bookingStatus}}</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Total Amount:</strong> <span style="color: #555555;">{{currency}} {{totalAmount}}</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Total Guests:</strong> <span style="color: #555555;">{{totalGuests}}</span></p>
+                  ${
+                    checkInDateFormatted
+                      ? `<p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Check-in Date:</strong> <span style="color: #555555;">${checkInDateShort}</span></p>`
+                      : ''
+                  }
+                  ${
+                    checkOutDateFormatted
+                      ? `<p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Check-out Date:</strong> <span style="color: #555555;">${checkOutDateShort}</span></p>`
+                      : ''
+                  }
+                </div>
+
+                <!-- Booking Details Section -->
+                <h2 style="color: #2c3e50; margin: 30px 0 20px 0; font-size: 20px; font-weight: 600;">Booking Details:</h2>
+                ${unitsHtml}
+
+                ${
+                  bookingDetail.specialRequests
+                    ? `<div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin: 25px 0;">
+                         <p style="margin: 0 0 10px 0; font-size: 15px; font-weight: 600; color: #856404;"><strong>Special Requests:</strong></p>
+                         <p style="margin: 0; font-size: 15px; color: #856404;">${bookingDetail.specialRequests}</p>
+                       </div>`
+                    : ''
+                }
+
+                <p style="margin: 30px 0 20px 0; font-size: 16px; color: #555555;">Thank you for your booking! We look forward to serving you.</p>
+                
+                <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e0e0e0;">
+                  <p style="margin: 0; font-size: 14px; color: #888888;">Best regards,<br>The Team</p>
+                </div>
+              </div>
+            </div>
+          </body>
+        </html>
+      `,
+      keywords: {
+        guestName: guestName,
+        bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
+        bookingStatus: bookingDetail.status || 'CONFIRMED',
+        totalAmount: bookingDetail.totalAmount?.toFixed(2) || '0.00',
+        currency: bookingDetail.pricing?.currency || 'USD',
+        totalGuests: bookingDetail.totalGuests || 0,
+      },
+    };
+
+    // Admin notification payload
+    const adminNotificationPayload = {
+      to: [adminEmail],
+      type: 'EMAIL',
+      subject: 'New Booking Created - Booking #{{bookingCode}}',
+      content: `
+        <html>
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          </head>
+          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333333; margin: 0; padding: 0; background-color: #f5f5f5;">
+            <div style="max-width: 600px; margin: 0 auto; padding: 0; background-color: #ffffff;">
+              <!-- Header -->
+              <div style="background-color: #2c3e50; padding: 30px 20px; border-bottom: 1px solid #e0e0e0;">
+                <h1 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: 600;">New Booking Created</h1>
+              </div>
+              
+              <!-- Content -->
+              <div style="padding: 30px 20px;">
+                <p style="margin: 0 0 20px 0; font-size: 16px; color: #555555;">A new booking has been created:</p>
+                
+                <!-- Booking Summary Box -->
+                <div style="background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 25px 0;">
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Booking Code:</strong> <span style="color: #555555;">{{bookingCode}}</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Guest:</strong> <span style="color: #555555;">{{guestName}} ({{guestEmail}})</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Status:</strong> <span style="color: #555555;">{{bookingStatus}}</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Total Amount:</strong> <span style="color: #555555;">{{currency}} {{totalAmount}}</span></p>
+                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Total Guests:</strong> <span style="color: #555555;">{{totalGuests}}</span></p>
+                  ${
+                    checkInDateFormatted
+                      ? `<p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Check-in Date:</strong> <span style="color: #555555;">${checkInDateShort}</span></p>`
+                      : ''
+                  }
+                  ${
+                    checkOutDateFormatted
+                      ? `<p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Check-out Date:</strong> <span style="color: #555555;">${checkOutDateShort}</span></p>`
+                      : ''
+                  }
+                </div>
+
+                <!-- Booking Details Section -->
+                <h2 style="color: #2c3e50; margin: 30px 0 20px 0; font-size: 20px; font-weight: 600;">Booking Details:</h2>
+                ${unitsHtml}
+
+                ${
+                  bookingDetail.specialRequests
+                    ? `<div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin: 25px 0;">
+                         <p style="margin: 0 0 10px 0; font-size: 15px; font-weight: 600; color: #856404;"><strong>Special Requests:</strong></p>
+                         <p style="margin: 0; font-size: 15px; color: #856404;">${bookingDetail.specialRequests}</p>
+                       </div>`
+                    : ''
+                }
+              </div>
+            </div>
+          </body>
+        </html>
+      `,
+      keywords: {
+        bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
+        guestName: guestName,
+        guestEmail: guestEmail,
+        bookingStatus: bookingDetail.status || 'CONFIRMED',
+        totalAmount: bookingDetail.totalAmount?.toFixed(2) || '0.00',
+        currency: bookingDetail.pricing?.currency || 'USD',
+        totalGuests: bookingDetail.totalGuests || 0,
+      },
+    };
+
+    // Send guest notification
+    this.logger.log(
+      'Sending booking confirmation notification to guest',
+      this.context,
+      { email: guestEmail, bookingCode: bookingDetail.bookingCode },
+    );
+
+    axios
+      .post(
+        `${notificationServiceUrl}/api/notification/send`,
+        guestNotificationPayload,
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      )
+      .then((response) => {
+        this.logger.log(
+          'Guest booking confirmation notification sent successfully',
+          this.context,
+          {
+            email: guestEmail,
+            bookingCode: bookingDetail.bookingCode,
+            response: response.data,
+          },
+        );
+      })
+      .catch((error: any) => {
+        this.logger.error(
+          'Failed to send guest booking confirmation notification',
+          error.stack || error.message,
+          this.context,
+          {
+            email: guestEmail,
+            bookingCode: bookingDetail.bookingCode,
+            error: error.message,
+          },
+        );
+      });
+
+    // Send admin notification
+    this.logger.log('Sending booking notification to admin', this.context, {
+      email: adminEmail,
+      bookingCode: bookingDetail.bookingCode,
+    });
+
+    axios
+      .post(
+        `${notificationServiceUrl}/api/notification/send`,
+        adminNotificationPayload,
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      )
+      .then((response) => {
+        this.logger.log(
+          'Admin booking notification sent successfully',
+          this.context,
+          {
+            email: adminEmail,
+            bookingCode: bookingDetail.bookingCode,
+            response: response.data,
+          },
+        );
+      })
+      .catch((error: any) => {
+        this.logger.error(
+          'Failed to send admin booking notification',
+          error.stack || error.message,
+          this.context,
+          {
+            email: adminEmail,
+            bookingCode: bookingDetail.bookingCode,
+            error: error.message,
+          },
+        );
+      });
   }
 }
