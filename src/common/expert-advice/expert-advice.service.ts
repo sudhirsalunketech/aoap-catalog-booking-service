@@ -1,0 +1,330 @@
+import {
+  SubmitExpertAdviceDto,
+  SubmitExpertAdviceResponseDto,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import axios from 'axios';
+import { expertAdviceConfig } from '@/config/config';
+
+@Injectable()
+export class ExpertAdviceService {
+  private readonly context = ExpertAdviceService.name;
+  private readonly adminEmail: string;
+  private readonly notificationServiceUrl: string;
+
+  constructor(
+    private readonly logger: WinstonLogger,
+    private readonly configService: ConfigService,
+  ) {
+    // Get admin email from config file
+    this.adminEmail = expertAdviceConfig.adminEmail;
+    this.notificationServiceUrl = expertAdviceConfig.notificationServiceUrl;
+  }
+
+  async submitExpertAdvice(
+    dto: SubmitExpertAdviceDto,
+  ): Promise<SubmitExpertAdviceResponseDto> {
+    this.logger.log('Processing expert advice request...', this.context, {
+      name: dto.name,
+      contact: dto.contact,
+      groupSize: dto.groupSize,
+      tripType: dto.tripType,
+      sxsExperience: dto.sxsExperience,
+      priority: dto.priority,
+    });
+
+    // Log all the data with key points
+    const logData = {
+      timestamp: new Date().toISOString(),
+      keyPoints: {
+        groupSize: dto.groupSize,
+        tripType: dto.tripType,
+        sxsExperience: dto.sxsExperience,
+        priority: dto.priority,
+        name: dto.name,
+        contact: dto.contact,
+      },
+      fullData: dto,
+    };
+
+    this.logger.log('Expert advice request data logged', this.context, logData);
+
+    // TODO: Once database table is created, add database insert logic here
+    // For now, just log the data and send email notification
+
+    const response: SubmitExpertAdviceResponseDto = {
+      success: true,
+      message:
+        'Your expert advice request has been submitted successfully. We will call you shortly.',
+      submittedAt: new Date().toISOString(),
+    };
+
+    this.logger.log('Expert advice request processed successfully', this.context, {
+      submittedAt: response.submittedAt,
+    });
+
+    // Send email notification to admin in background (fire and forget)
+    this.sendAdminNotification(dto).catch((error) => {
+      // Log error but don't fail the request
+      this.logger.error(
+        'Failed to send admin notification email',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { expertAdvice: dto },
+      );
+    });
+
+    return response;
+  }
+
+  /**
+   * Send email notification to admin in background
+   * This runs asynchronously and doesn't block the response
+   */
+  private async sendAdminNotification(
+    dto: SubmitExpertAdviceDto,
+  ): Promise<void> {
+    // Use notification service URL from config file
+    if (this.notificationServiceUrl) {
+      try {
+        const emailContent = this.buildEmailContent(dto);
+        const subject = `New Expert Advice Request from ${dto.name}`;
+
+        await axios.post(
+          `${this.notificationServiceUrl}/api/notification/send`,
+          {
+            to: [this.adminEmail],
+            type: 'EMAIL',
+            subject: subject,
+            content: emailContent,
+            keywords: {
+              name: dto.name,
+              contact: dto.contact,
+              groupSize: dto.groupSize,
+              tripType: dto.tripType,
+              sxsExperience: dto.sxsExperience,
+              priority: dto.priority,
+            },
+          },
+          {
+            timeout: 10000, // 10 second timeout
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          },
+        );
+
+        this.logger.log(
+          'Admin notification email sent successfully',
+          this.context,
+          { adminEmail: this.adminEmail, subject },
+        );
+      } catch (error: any) {
+        // Extract detailed error information
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+        
+        // If notification service fails, log the error with details
+        this.logger.error(
+          'Failed to send notification via notification service',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          {
+            adminEmail: this.adminEmail,
+            notificationServiceUrl: this.notificationServiceUrl,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse: errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject: `New Expert Advice Request from ${dto.name}`,
+              hasContent: !!this.buildEmailContent(dto),
+            },
+          },
+        );
+        // Fallback: log email content for manual sending
+        this.logDirectEmail(dto);
+      }
+    } else {
+      // Fallback: log email content for manual sending
+      this.logDirectEmail(dto);
+    }
+  }
+
+  /**
+   * Fallback method to log email content (if notification service is not available)
+   */
+  private logDirectEmail(dto: SubmitExpertAdviceDto): void {
+    const emailContent = this.buildEmailContent(dto);
+    const subject = `New Expert Advice Request from ${dto.name}`;
+
+    this.logger.log('Email notification (direct fallback)', this.context, {
+      to: this.adminEmail,
+      subject: subject,
+      content: emailContent,
+    });
+  }
+
+  /**
+   * Build HTML email content for admin notification
+   */
+  private buildEmailContent(dto: SubmitExpertAdviceDto): string {
+    const submissionDate = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    // Determine if contact is email or phone
+    const isEmail = dto.contact.includes('@');
+    const contactLabel = isEmail ? 'Email' : 'Phone';
+    const contactLink = isEmail
+      ? `<a href="mailto:${dto.contact}">${dto.contact}</a>`
+      : dto.contact;
+
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            body { 
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+              line-height: 1.6; 
+              color: #333; 
+              margin: 0; 
+              padding: 0; 
+              background-color: #f4f4f4;
+            }
+            .container { 
+              max-width: 700px; 
+              margin: 20px auto; 
+              background-color: #ffffff;
+              border-radius: 8px;
+              overflow: hidden;
+              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+            .header { 
+              background-color: #8B4513; 
+              color: #ffffff;
+              padding: 30px 20px; 
+              text-align: center;
+            }
+            .header h2 {
+              margin: 0;
+              font-size: 24px;
+              font-weight: 600;
+            }
+            .header p {
+              margin: 10px 0 0 0;
+              font-size: 14px;
+              opacity: 0.9;
+            }
+            .content { 
+              padding: 30px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 0;
+            }
+            table td {
+              padding: 15px;
+              border: 1px solid #dee2e6;
+              vertical-align: top;
+            }
+            .label-cell {
+              background-color: #f8f9fa;
+              font-weight: bold;
+              color: #495057;
+              width: 250px;
+            }
+            .value-cell {
+              background-color: #ffffff;
+              color: #212529;
+            }
+            .highlight-cell {
+              background-color: #fff3cd;
+              border-left: 4px solid #ffc107;
+              padding: 15px;
+            }
+            .footer {
+              margin-top: 20px;
+              padding-top: 15px;
+              border-top: 1px solid #dee2e6;
+              color: #6c757d;
+              font-size: 12px;
+              text-align: center;
+            }
+            a {
+              color: #007bff;
+              text-decoration: none;
+            }
+            a:hover {
+              text-decoration: underline;
+            }
+            .icon {
+              display: inline-block;
+              width: 20px;
+              height: 20px;
+              margin-right: 8px;
+              vertical-align: middle;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2>New Expert Advice Request</h2>
+              <p>Not sure where to start? We have Expert Advice to Get you started.</p>
+            </div>
+            <div class="content">
+              <table>
+                <tr>
+                  <td class="label-cell">Name:</td>
+                  <td class="value-cell"><strong>${dto.name}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Contact (${contactLabel}):</td>
+                  <td class="value-cell">${contactLink}</td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Group Size:</td>
+                  <td class="value-cell">We are a group of <strong>${dto.groupSize}</strong> people</td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Trip Type:</td>
+                  <td class="value-cell">This trip is more of a <strong>${dto.tripType}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Side-by-Side (SxS) Experience:</td>
+                  <td class="value-cell">When it comes to Side-by-Sides (SxS), we're <strong>${dto.sxsExperience}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Priority:</td>
+                  <td class="highlight-cell">What matters most to us is <strong>${dto.priority}</strong></td>
+                </tr>
+              </table>
+              <div class="footer">
+                <p>Submitted at: ${submissionDate}</p>
+                <p style="margin-top: 10px; font-style: italic;">
+                  <strong>Note:</strong> This is an automated notification. Please contact the customer at the provided ${contactLabel.toLowerCase()} to provide expert advice.
+                </p>
+              </div>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+  }
+}
+
