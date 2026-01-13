@@ -1,6 +1,8 @@
 import {
   SubscribeNewsletterDto,
   SubscribeNewsletterResponseDto,
+  UnsubscribeNewsletterDto,
+  UnsubscribeNewsletterResponseDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -71,6 +73,51 @@ export class NewsletterService {
         { newsletter: dto },
       );
     });
+
+    return response;
+  }
+
+  async unsubscribeNewsletter(
+    dto: UnsubscribeNewsletterDto,
+  ): Promise<UnsubscribeNewsletterResponseDto> {
+    this.logger.log('Processing newsletter unsubscribe...', this.context, {
+      email: dto.email,
+    });
+
+    // Log all the data with key points
+    const logData = {
+      timestamp: new Date().toISOString(),
+      keyPoints: {
+        email: dto.email,
+      },
+      fullData: dto,
+    };
+
+    this.logger.log('Newsletter unsubscribe data logged', this.context, logData);
+
+    const response: UnsubscribeNewsletterResponseDto = {
+      success: true,
+      message: 'You have been successfully unsubscribed from our newsletter.',
+      unsubscribedAt: new Date().toISOString(),
+    };
+
+    this.logger.log('Newsletter unsubscribe processed successfully', this.context, {
+      unsubscribedAt: response.unsubscribedAt,
+    });
+
+    // Send email notification to admin (backend-side flag, always true)
+    const shouldSendEmail = true;
+    if (shouldSendEmail) {
+      this.sendUnsubscribeAdminNotification(dto).catch((error) => {
+        // Log error but don't fail the request
+        this.logger.error(
+          'Failed to send admin notification email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { unsubscribe: dto },
+        );
+      });
+    }
 
     return response;
   }
@@ -287,6 +334,210 @@ export class NewsletterService {
                 <p>Submitted at: ${subscriptionDate}</p>
                 <p style="margin-top: 10px; font-style: italic;">
                   <strong>Note:</strong> This is an automated notification. The subscriber has been added to the newsletter mailing list.
+                </p>
+              </div>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+  }
+
+  /**
+   * Send email notification to admin for unsubscribe in background
+   * This runs asynchronously and doesn't block the response
+   */
+  private async sendUnsubscribeAdminNotification(
+    dto: UnsubscribeNewsletterDto,
+  ): Promise<void> {
+    // Use notification service URL from config file
+    if (this.notificationServiceUrl) {
+      try {
+        const emailContent = this.buildUnsubscribeEmailContent(dto);
+        const subject = `Newsletter Unsubscribe: ${dto.email}`;
+
+        await axios.post(
+          `${this.notificationServiceUrl}/api/notification/send`,
+          {
+            to: [this.adminEmail],
+            type: 'EMAIL',
+            subject: subject,
+            content: emailContent,
+            keywords: {
+              email: dto.email,
+            },
+          },
+          {
+            timeout: 10000, // 10 second timeout
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          },
+        );
+
+        this.logger.log(
+          'Admin unsubscribe notification email sent successfully',
+          this.context,
+          { adminEmail: this.adminEmail, subject },
+        );
+      } catch (error: any) {
+        // Extract detailed error information
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+        
+        // If notification service fails, log the error with details
+        this.logger.error(
+          'Failed to send unsubscribe notification via notification service',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          {
+            adminEmail: this.adminEmail,
+            notificationServiceUrl: this.notificationServiceUrl,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse: errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject: `Newsletter Unsubscribe: ${dto.email}`,
+              hasContent: !!this.buildUnsubscribeEmailContent(dto),
+            },
+          },
+        );
+        // Fallback: log email content for manual sending
+        this.logUnsubscribeDirectEmail(dto);
+      }
+    } else {
+      // Fallback: log email content for manual sending
+      this.logUnsubscribeDirectEmail(dto);
+    }
+  }
+
+  /**
+   * Fallback method to log email content for unsubscribe (if notification service is not available)
+   */
+  private logUnsubscribeDirectEmail(dto: UnsubscribeNewsletterDto): void {
+    const emailContent = this.buildUnsubscribeEmailContent(dto);
+    const subject = `Newsletter Unsubscribe: ${dto.email}`;
+
+    this.logger.log('Email notification (direct fallback)', this.context, {
+      to: this.adminEmail,
+      subject: subject,
+      content: emailContent,
+    });
+  }
+
+  /**
+   * Build HTML email content for admin unsubscribe notification
+   */
+  private buildUnsubscribeEmailContent(dto: UnsubscribeNewsletterDto): string {
+    const unsubscribeDate = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            body { 
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+              line-height: 1.6; 
+              color: #333; 
+              margin: 0; 
+              padding: 0; 
+              background-color: #f4f4f4;
+            }
+            .container { 
+              max-width: 700px; 
+              margin: 20px auto; 
+              background-color: #ffffff;
+              border-radius: 8px;
+              overflow: hidden;
+              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+            .header { 
+              background-color: #dc3545; 
+              color: #ffffff;
+              padding: 30px 20px; 
+              text-align: center;
+            }
+            .header h2 {
+              margin: 0;
+              font-size: 24px;
+              font-weight: 600;
+            }
+            .header p {
+              margin: 10px 0 0 0;
+              font-size: 14px;
+              opacity: 0.9;
+            }
+            .content { 
+              padding: 30px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 0;
+            }
+            table td {
+              padding: 15px;
+              border: 1px solid #dee2e6;
+              vertical-align: top;
+            }
+            .label-cell {
+              background-color: #f8f9fa;
+              font-weight: bold;
+              color: #495057;
+              width: 250px;
+            }
+            .value-cell {
+              background-color: #ffffff;
+              color: #212529;
+            }
+            .footer {
+              margin-top: 20px;
+              padding-top: 15px;
+              border-top: 1px solid #dee2e6;
+              color: #6c757d;
+              font-size: 12px;
+              text-align: center;
+            }
+            a {
+              color: #007bff;
+              text-decoration: none;
+            }
+            a:hover {
+              text-decoration: underline;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2>Newsletter Unsubscribe</h2>
+              <p>A user has unsubscribed from the newsletter.</p>
+            </div>
+            <div class="content">
+              <table>
+                <tr>
+                  <td class="label-cell">Email:</td>
+                  <td class="value-cell"><a href="mailto:${dto.email}">${dto.email}</a></td>
+                </tr>
+              </table>
+              <div class="footer">
+                <p>Unsubscribed at: ${unsubscribeDate}</p>
+                <p style="margin-top: 10px; font-style: italic;">
+                  <strong>Note:</strong> This is an automated notification. The user has been unsubscribed from the newsletter mailing list.
                 </p>
               </div>
             </div>
