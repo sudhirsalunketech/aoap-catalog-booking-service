@@ -110,14 +110,14 @@ export class AdminBookingController {
   @ApiOperation({
     summary: 'Create or update guest for admin booking',
     description:
-      'Checks if guest exists by email or mobile. If exists, updates data if there are changes. If not exists, creates new guest with profile.',
+      'If guestId is provided (not null), updates existing guest. If guestId is null/not provided, creates new guest with profile.',
   })
   @ApiBody({
     type: AdminBookingGuestDto,
     description: 'Guest data to create or update',
     examples: {
       example1: {
-        summary: 'Create new guest',
+        summary: 'Create new guest (guestId not provided)',
         value: {
           email: 'john.doe@example.com',
           mobile: '+911234567890',
@@ -126,8 +126,9 @@ export class AdminBookingController {
         },
       },
       example2: {
-        summary: 'Update existing guest',
+        summary: 'Update existing guest (guestId provided)',
         value: {
+          guestId: 'g12345',
           email: 'john.doe@example.com',
           mobile: '+911234567890',
           firstName: 'John',
