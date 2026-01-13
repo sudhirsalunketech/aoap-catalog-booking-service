@@ -14,6 +14,8 @@ import {
 import {
   SubscribeNewsletterDto,
   SubscribeNewsletterResponseDto,
+  UnsubscribeNewsletterDto,
+  UnsubscribeNewsletterResponseDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { NewsletterService } from './newsletter.service';
@@ -85,6 +87,55 @@ export class NewsletterController {
     });
 
     return await this.newsletterService.subscribeNewsletter(dto);
+  }
+
+  @Post('unsubscribe')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Unsubscribe from newsletter',
+    description:
+      'Unsubscribe from the newsletter. Only email address is required. The data will be logged and an email notification will be sent to the admin.',
+  })
+  @ApiBody({
+    type: UnsubscribeNewsletterDto,
+    description: 'Newsletter unsubscribe data',
+    examples: {
+      example1: {
+        summary: 'Sample newsletter unsubscribe',
+        value: {
+          email: 'john.doe@example.com',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Newsletter unsubscribe successful',
+    type: UnsubscribeNewsletterResponseDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Validation failed',
+    schema: {
+      type: 'object',
+      example: {
+        statusCode: 400,
+        message: [
+          'Email is required',
+          'Email must be a valid email address',
+        ],
+        error: 'Bad Request',
+      },
+    },
+  })
+  async unsubscribeNewsletter(
+    @Body() dto: UnsubscribeNewsletterDto,
+  ): Promise<UnsubscribeNewsletterResponseDto> {
+    this.logger.log('Received newsletter unsubscribe request', this.context, {
+      email: dto.email,
+    });
+
+    return await this.newsletterService.unsubscribeNewsletter(dto);
   }
 }
 
