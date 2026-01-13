@@ -1,4 +1,9 @@
 import {
+  SubmitContactDto,
+  SubmitContactResponseDto,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Get,
@@ -6,21 +11,11 @@ import {
   HttpStatus,
   Post,
 } from '@nestjs/common';
-import {
-  ApiBody,
-  ApiOperation,
-  ApiResponse,
-  ApiTags,
-} from '@nestjs/swagger';
-import {
-  SubmitContactDto,
-  SubmitContactResponseDto,
-  WinstonLogger,
-} from '@aoap/aoap-data-layer';
+import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ContactService } from './contact.service';
 
 @ApiTags('Contact')
-@Controller('website/contact')
+@Controller('website/contact-us')
 export class ContactController {
   private readonly context = ContactController.name;
 
@@ -29,7 +24,7 @@ export class ContactController {
     private readonly logger: WinstonLogger,
   ) {}
 
-  @Post('submit')
+  @Post()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Submit contact form',
@@ -89,12 +84,11 @@ export class ContactController {
     return await this.contactService.submitContact(dto);
   }
 
-  @Get('submissions')
+  @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Get all contact form submissions',
-    description:
-      'Retrieve all contact form submissions from the log file.',
+    description: 'Retrieve all contact form submissions from the log file.',
   })
   @ApiResponse({
     status: 200,
@@ -123,4 +117,3 @@ export class ContactController {
     return this.contactService.getAllSubmissions();
   }
 }
-
