@@ -12,7 +12,12 @@ import {
   // UsersServiceRepo,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { DeepPartial } from 'typeorm';
@@ -116,22 +121,57 @@ export class AdminBookingService {
     this.logger.log(
       'Creating or updating guest for admin booking',
       this.context,
-      { email: normalizedEmail, mobile: normalizedMobile },
+      {
+        guestId: dto.guestId,
+        email: normalizedEmail,
+        mobile: normalizedMobile,
+      },
     );
 
-    // Check if guest exists by email or mobile
     let existingGuest: Guest | null = null;
 
-    // First check by email
-    if (normalizedEmail) {
-      existingGuest =
-        await this.guestsRepo.validateUserByEmail(normalizedEmail);
-    }
+    // If guestId is provided (UPDATE mode)
+    if (dto.guestId) {
+      existingGuest = await this.guestsRepo.validateUserById(dto.guestId);
 
-    // If not found by email, check by mobile
-    if (!existingGuest && normalizedMobile) {
-      existingGuest =
-        await this.guestsRepo.validateUserByMobile(normalizedMobile);
+      if (!existingGuest) {
+        throw new NotFoundException(`Guest with ID ${dto.guestId} not found`);
+      }
+
+      // Validate that email doesn't belong to another guest
+      if (normalizedEmail) {
+        const guestWithEmail =
+          await this.guestsRepo.validateUserByEmail(normalizedEmail);
+        if (guestWithEmail && guestWithEmail.guestId !== dto.guestId) {
+          throw new ConflictException('Email already exists');
+        }
+      }
+
+      // Validate that mobile doesn't belong to another guest
+      if (normalizedMobile) {
+        const guestWithMobile =
+          await this.guestsRepo.validateUserByMobile(normalizedMobile);
+        if (guestWithMobile && guestWithMobile.guestId !== dto.guestId) {
+          throw new ConflictException('Mobile already exists');
+        }
+      }
+    } else {
+      // CREATE mode - check if email or mobile already exists
+      if (normalizedEmail) {
+        const guestWithEmail =
+          await this.guestsRepo.validateUserByEmail(normalizedEmail);
+        if (guestWithEmail) {
+          throw new ConflictException('Email already exists');
+        }
+      }
+
+      if (normalizedMobile) {
+        const guestWithMobile =
+          await this.guestsRepo.validateUserByMobile(normalizedMobile);
+        if (guestWithMobile) {
+          throw new ConflictException('Mobile already exists');
+        }
+      }
     }
 
     let guest: Guest;
@@ -232,7 +272,493 @@ export class AdminBookingService {
       wasUpdated,
     });
 
+    // Send email notifications to guest and admin
+    this.sendGuestNotifications(guest, profile, isExisting, wasUpdated).catch(
+      (error) => {
+        // Log error but don't fail the request
+        this.logger.error(
+          'Failed to send guest notifications',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { guestId: guest.guestId },
+        );
+      },
+    );
+
     return response;
+  }
+
+  /**
+   * Send email notifications to guest and admin when guest is created or updated
+   */
+  private async sendGuestNotifications(
+    guest: Guest,
+    profile: GuestProfile | null,
+    isExisting: boolean,
+    wasUpdated: boolean,
+  ): Promise<void> {
+    const notificationServiceUrl =
+      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      'http://localhost:9595';
+
+    const adminEmail =
+      this.config.get<string>('CONCERN_ADMIN_EMAIL') ||
+      this.config.get<string>('ADMIN_EMAIL') ||
+      'admin@example.com';
+
+    const guestEmail = guest.email || '';
+    const guestName =
+      profile?.firstName && profile?.lastName
+        ? `${profile.firstName} ${profile.lastName}`
+        : profile?.firstName || guest.email?.split('@')[0] || 'Guest';
+
+    if (!guestEmail) {
+      this.logger.warn(
+        'Cannot send guest notification - guest email not found',
+        this.context,
+        { guestId: guest.guestId },
+      );
+      return;
+    }
+
+    const action = isExisting
+      ? wasUpdated
+        ? 'updated'
+        : 'accessed'
+      : 'created';
+    const actionTitle = isExisting
+      ? wasUpdated
+        ? 'Guest Profile Updated'
+        : 'Guest Profile Accessed'
+      : 'New Guest Added';
+
+    // Guest notification payload
+    const guestNotificationPayload = {
+      to: [guestEmail],
+      type: 'EMAIL',
+      subject: isExisting
+        ? wasUpdated
+          ? 'Your Profile Has Been Updated'
+          : 'Profile Access Notification'
+        : 'Welcome! Your Account Has Been Created',
+      content: this.buildGuestEmailContent(
+        guest,
+        profile,
+        isExisting,
+        wasUpdated,
+      ),
+      keywords: {
+        guestName: guestName,
+        guestId: guest.guestId,
+        email: guestEmail,
+        mobile: guest.mobile || 'N/A',
+        firstName: profile?.firstName || 'N/A',
+        lastName: profile?.lastName || 'N/A',
+      },
+    };
+
+    // Admin notification payload
+    const adminNotificationPayload = {
+      to: [adminEmail],
+      type: 'EMAIL',
+      subject: `${actionTitle} - ${guestName}`,
+      content: this.buildAdminGuestEmailContent(
+        guest,
+        profile,
+        isExisting,
+        wasUpdated,
+      ),
+      keywords: {
+        guestName: guestName,
+        guestId: guest.guestId,
+        email: guestEmail,
+        mobile: guest.mobile || 'N/A',
+        action: action,
+      },
+    };
+
+    // Send guest notification
+    this.logger.log(`Sending ${action} notification to guest`, this.context, {
+      email: guestEmail,
+      guestId: guest.guestId,
+      action: action,
+    });
+
+    try {
+      await axios.post(
+        `${notificationServiceUrl}/api/notification/send`,
+        guestNotificationPayload,
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      this.logger.log(
+        `Guest ${action} notification sent successfully`,
+        this.context,
+        {
+          email: guestEmail,
+          guestId: guest.guestId,
+        },
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to send guest ${action} notification`,
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          email: guestEmail,
+          guestId: guest.guestId,
+          error: error.message,
+        },
+      );
+    }
+
+    // Send admin notification
+    this.logger.log(
+      `Sending ${actionTitle} notification to admin`,
+      this.context,
+      {
+        adminEmail: adminEmail,
+        guestId: guest.guestId,
+        action: action,
+      },
+    );
+
+    try {
+      await axios.post(
+        `${notificationServiceUrl}/api/notification/send`,
+        adminNotificationPayload,
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      this.logger.log(
+        `Admin ${actionTitle} notification sent successfully`,
+        this.context,
+        {
+          adminEmail: adminEmail,
+          guestId: guest.guestId,
+        },
+      );
+    } catch (error: any) {
+      this.logger.error(
+        `Failed to send admin ${actionTitle} notification`,
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          adminEmail: adminEmail,
+          guestId: guest.guestId,
+          error: error.message,
+        },
+      );
+    }
+  }
+
+  /**
+   * Build HTML email content for guest notification
+   */
+  private buildGuestEmailContent(
+    guest: Guest,
+    profile: GuestProfile | null,
+    isExisting: boolean,
+    wasUpdated: boolean,
+  ): string {
+    const guestName =
+      profile?.firstName && profile?.lastName
+        ? `${profile.firstName} ${profile.lastName}`
+        : profile?.firstName || guest.email?.split('@')[0] || 'Guest';
+
+    const actionText = isExisting
+      ? wasUpdated
+        ? 'Your profile has been successfully updated.'
+        : 'Your profile information has been accessed.'
+      : 'Your account has been successfully created.';
+
+    const actionMessage = isExisting
+      ? wasUpdated
+        ? 'If you did not make these changes, please contact our support team immediately.'
+        : 'This is a notification that your profile was accessed.'
+      : 'Welcome! Your guest account is now active.';
+
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+              line-height: 1.6;
+              color: #333;
+              margin: 0;
+              padding: 0;
+              background-color: #f4f4f4;
+            }
+            .container {
+              max-width: 700px;
+              margin: 20px auto;
+              background-color: #ffffff;
+              border-radius: 8px;
+              overflow: hidden;
+              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+            .header {
+              background-color: #8B4513;
+              color: #ffffff;
+              padding: 30px 20px;
+              text-align: center;
+            }
+            .header h2 {
+              margin: 0;
+              font-size: 24px;
+              font-weight: 600;
+            }
+            .content {
+              padding: 30px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 0;
+            }
+            table td {
+              padding: 15px;
+              border: 1px solid #dee2e6;
+              vertical-align: top;
+            }
+            .label-cell {
+              background-color: #f8f9fa;
+              font-weight: bold;
+              color: #495057;
+              width: 250px;
+            }
+            .value-cell {
+              background-color: #ffffff;
+              color: #212529;
+            }
+            .footer {
+              margin-top: 20px;
+              padding-top: 15px;
+              border-top: 1px solid #dee2e6;
+              color: #6c757d;
+              font-size: 12px;
+              text-align: center;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2>${isExisting ? (wasUpdated ? 'Profile Updated' : 'Profile Notification') : 'Welcome!'}</h2>
+            </div>
+            <div class="content">
+              <p style="font-size: 16px; margin-bottom: 20px;">Hello {{guestName}},</p>
+              <p style="font-size: 16px; margin-bottom: 20px;">${actionText}</p>
+              <p style="font-size: 16px; margin-bottom: 20px;">${actionMessage}</p>
+              
+              <table>
+                <tr>
+                  <td class="label-cell">Guest ID:</td>
+                  <td class="value-cell"><strong>${guest.guestId}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Email:</td>
+                  <td class="value-cell">${guest.email}</td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Mobile:</td>
+                  <td class="value-cell">${guest.mobile || 'N/A'}</td>
+                </tr>
+                ${
+                  profile?.firstName
+                    ? `<tr>
+                  <td class="label-cell">First Name:</td>
+                  <td class="value-cell">${profile.firstName}</td>
+                </tr>`
+                    : ''
+                }
+                ${
+                  profile?.lastName
+                    ? `<tr>
+                  <td class="label-cell">Last Name:</td>
+                  <td class="value-cell">${profile.lastName}</td>
+                </tr>`
+                    : ''
+                }
+              </table>
+              
+              <div class="footer">
+                <p>This is an automated notification from the system.</p>
+              </div>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
+  }
+
+  /**
+   * Build HTML email content for admin notification
+   */
+  private buildAdminGuestEmailContent(
+    guest: Guest,
+    profile: GuestProfile | null,
+    isExisting: boolean,
+    wasUpdated: boolean,
+  ): string {
+    const guestName =
+      profile?.firstName && profile?.lastName
+        ? `${profile.firstName} ${profile.lastName}`
+        : profile?.firstName || guest.email?.split('@')[0] || 'Guest';
+
+    const actionText = isExisting
+      ? wasUpdated
+        ? 'A guest profile has been updated.'
+        : 'A guest profile has been accessed.'
+      : 'A new guest has been added to the system.';
+
+    const timestamp = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            body {
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+              line-height: 1.6;
+              color: #333;
+              margin: 0;
+              padding: 0;
+              background-color: #f4f4f4;
+            }
+            .container {
+              max-width: 700px;
+              margin: 20px auto;
+              background-color: #ffffff;
+              border-radius: 8px;
+              overflow: hidden;
+              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+            .header {
+              background-color: ${isExisting ? (wasUpdated ? '#ffc107' : '#17a2b8') : '#28a745'};
+              color: #ffffff;
+              padding: 30px 20px;
+              text-align: center;
+            }
+            .header h2 {
+              margin: 0;
+              font-size: 24px;
+              font-weight: 600;
+            }
+            .content {
+              padding: 30px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 0;
+            }
+            table td {
+              padding: 15px;
+              border: 1px solid #dee2e6;
+              vertical-align: top;
+            }
+            .label-cell {
+              background-color: #f8f9fa;
+              font-weight: bold;
+              color: #495057;
+              width: 250px;
+            }
+            .value-cell {
+              background-color: #ffffff;
+              color: #212529;
+            }
+            .footer {
+              margin-top: 20px;
+              padding-top: 15px;
+              border-top: 1px solid #dee2e6;
+              color: #6c757d;
+              font-size: 12px;
+              text-align: center;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2>${isExisting ? (wasUpdated ? 'Guest Profile Updated' : 'Guest Profile Accessed') : 'New Guest Added'}</h2>
+            </div>
+            <div class="content">
+              <p style="font-size: 16px; margin-bottom: 20px;">${actionText}</p>
+              
+              <table>
+                <tr>
+                  <td class="label-cell">Guest ID:</td>
+                  <td class="value-cell"><strong>${guest.guestId}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Name:</td>
+                  <td class="value-cell"><strong>${guestName}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Email:</td>
+                  <td class="value-cell"><a href="mailto:${guest.email}">${guest.email}</a></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Mobile:</td>
+                  <td class="value-cell"><a href="tel:${guest.mobile || ''}">${guest.mobile || 'N/A'}</a></td>
+                </tr>
+                ${
+                  profile?.firstName
+                    ? `<tr>
+                  <td class="label-cell">First Name:</td>
+                  <td class="value-cell">${profile.firstName}</td>
+                </tr>`
+                    : ''
+                }
+                ${
+                  profile?.lastName
+                    ? `<tr>
+                  <td class="label-cell">Last Name:</td>
+                  <td class="value-cell">${profile.lastName}</td>
+                </tr>`
+                    : ''
+                }
+                <tr>
+                  <td class="label-cell">Status:</td>
+                  <td class="value-cell">${isExisting ? (wasUpdated ? 'Updated' : 'Accessed') : 'New Guest'}</td>
+                </tr>
+              </table>
+              
+              <div class="footer">
+                <p>Timestamp: ${timestamp}</p>
+                <p>This is an automated notification from the admin booking system.</p>
+              </div>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
   }
 
   /**
