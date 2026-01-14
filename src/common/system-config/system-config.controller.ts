@@ -79,6 +79,14 @@ export class SystemConfigController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'includeDetails',
+    required: false,
+    type: Boolean,
+    example: false,
+    description:
+      'Include full configuration details (true) or return only key-value pairs (false). Default: false',
+  })
   @ApiResponse({
     status: 200,
     description: 'System configurations retrieved successfully',

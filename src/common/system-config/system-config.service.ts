@@ -19,6 +19,31 @@ export class SystemConfigService {
   async findAll(dto: FindSystemConfigDto) {
     this.logger.log('Fetching system configurations', this.context, { dto });
     const result = await this.systemConfigRepo.findAll(dto);
+
+    // If includeDetails is explicitly false or undefined, return only key-value pairs
+    // Note: includeDetails defaults to false, so we return simplified unless explicitly true
+    if (dto.includeDetails !== true) {
+      const simplifiedData = result.data.reduce(
+        (acc, config) => {
+          acc[config.configKey] = config.configValue;
+          return acc;
+        },
+        {} as Record<string, string>,
+      );
+
+      this.logger.log(
+        'System configurations retrieved successfully (simplified)',
+        this.context,
+        {
+          count: Object.keys(simplifiedData).length,
+          includeDetails: dto.includeDetails,
+        },
+      );
+
+      return simplifiedData;
+    }
+
+    // Return full details
     this.logger.log(
       'System configurations retrieved successfully',
       this.context,
