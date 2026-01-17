@@ -2,6 +2,7 @@ import {
   SubmitExpertAdviceDto,
   SubmitExpertAdviceResponseDto,
   WinstonLogger,
+  ExpertAdviceRepo,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -17,6 +18,7 @@ export class ExpertAdviceService {
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
+    private readonly expertAdviceRepo: ExpertAdviceRepo,
   ) {
     // Get admin email from config file
     this.adminEmail = expertAdviceConfig.adminEmail;
@@ -28,55 +30,53 @@ export class ExpertAdviceService {
   ): Promise<SubmitExpertAdviceResponseDto> {
     this.logger.log('Processing expert advice request...', this.context, {
       name: dto.name,
-      contact: dto.contact,
+      email: dto.email,
+      phone: dto.phone,
       groupSize: dto.groupSize,
       tripType: dto.tripType,
       sxsExperience: dto.sxsExperience,
       priority: dto.priority,
     });
 
-    // Log all the data with key points
-    const logData = {
-      timestamp: new Date().toISOString(),
-      keyPoints: {
-        groupSize: dto.groupSize,
-        tripType: dto.tripType,
-        sxsExperience: dto.sxsExperience,
-        priority: dto.priority,
-        name: dto.name,
-        contact: dto.contact,
-      },
-      fullData: dto,
-    };
+    try {
+      // Save to database
+      const request = await this.expertAdviceRepo.submitExpertAdvice(dto);
 
-    this.logger.log('Expert advice request data logged', this.context, logData);
+      const response: SubmitExpertAdviceResponseDto = {
+        success: true,
+        message:
+          'Your expert advice request has been submitted successfully. We will call you shortly.',
+        submittedAt: request.createdAt.toISOString(),
+      };
 
-    // TODO: Once database table is created, add database insert logic here
-    // For now, just log the data and send email notification
+      this.logger.log('Expert advice request processed successfully', this.context, {
+        submittedAt: response.submittedAt,
+        requestId: request.requestId,
+        name: request.name,
+        groupSize: request.groupSize,
+      });
 
-    const response: SubmitExpertAdviceResponseDto = {
-      success: true,
-      message:
-        'Your expert advice request has been submitted successfully. We will call you shortly.',
-      submittedAt: new Date().toISOString(),
-    };
+      // Send email notification to admin in background (fire and forget)
+      this.sendAdminNotification(dto).catch((error) => {
+        // Log error but don't fail the request
+        this.logger.error(
+          'Failed to send admin notification email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { expertAdvice: dto },
+        );
+      });
 
-    this.logger.log('Expert advice request processed successfully', this.context, {
-      submittedAt: response.submittedAt,
-    });
-
-    // Send email notification to admin in background (fire and forget)
-    this.sendAdminNotification(dto).catch((error) => {
-      // Log error but don't fail the request
+      return response;
+    } catch (error) {
       this.logger.error(
-        'Failed to send admin notification email',
+        'Failed to process expert advice request',
         error instanceof Error ? error.stack : String(error),
         this.context,
         { expertAdvice: dto },
       );
-    });
-
-    return response;
+      throw error;
+    }
   }
 
   /**
@@ -101,7 +101,8 @@ export class ExpertAdviceService {
             content: emailContent,
             keywords: {
               name: dto.name,
-              contact: dto.contact,
+              email: dto.email,
+              phone: dto.phone || 'Not provided',
               groupSize: dto.groupSize,
               tripType: dto.tripType,
               sxsExperience: dto.sxsExperience,
@@ -183,12 +184,18 @@ export class ExpertAdviceService {
       hour12: true,
     });
 
-    // Determine if contact is email or phone
-    const isEmail = dto.contact.includes('@');
-    const contactLabel = isEmail ? 'Email' : 'Phone';
-    const contactLink = isEmail
-      ? `<a href="mailto:${dto.contact}">${dto.contact}</a>`
-      : dto.contact;
+    // Build contact information display
+    const contactInfo: string[] = [];
+    if (dto.email) {
+      contactInfo.push(`<a href="mailto:${dto.email}">${dto.email}</a>`);
+    }
+    if (dto.phone) {
+      contactInfo.push(dto.phone);
+    }
+    const contactDisplay = contactInfo.length > 0 
+      ? contactInfo.join(' | ') 
+      : 'No contact information provided';
+    const contactLabel = dto.email && dto.phone ? 'Email & Phone' : dto.email ? 'Email' : 'Phone';
 
     return `
       <!DOCTYPE html>
@@ -295,7 +302,7 @@ export class ExpertAdviceService {
                 </tr>
                 <tr>
                   <td class="label-cell">Contact (${contactLabel}):</td>
-                  <td class="value-cell">${contactLink}</td>
+                  <td class="value-cell">${contactDisplay}</td>
                 </tr>
                 <tr>
                   <td class="label-cell">Group Size:</td>
@@ -317,7 +324,7 @@ export class ExpertAdviceService {
               <div class="footer">
                 <p>Submitted at: ${submissionDate}</p>
                 <p style="margin-top: 10px; font-style: italic;">
-                  <strong>Note:</strong> This is an automated notification. Please contact the customer at the provided ${contactLabel.toLowerCase()} to provide expert advice.
+                  <strong>Note:</strong> This is an automated notification. Please contact the customer using the provided contact information to provide expert advice.
                 </p>
               </div>
             </div>

@@ -1,4 +1,6 @@
+import { concernConfig } from '@/config/config';
 import {
+  NewsletterRepo,
   SubscribeNewsletterDto,
   SubscribeNewsletterResponseDto,
   UnsubscribeNewsletterDto,
@@ -8,7 +10,6 @@ import {
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { concernConfig } from '@/config/config';
 
 @Injectable()
 export class NewsletterService {
@@ -19,11 +20,11 @@ export class NewsletterService {
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
+    private readonly newsletterRepo: NewsletterRepo,
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
-      this.configService.get<string>('CONCERN_ADMIN_EMAIL') ||
-      concernConfig.adminEmail;
+      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
       concernConfig.notificationServiceUrl;
@@ -37,44 +38,47 @@ export class NewsletterService {
       email: dto.email,
     });
 
-    // Log all the data with key points
-    const logData = {
-      timestamp: new Date().toISOString(),
-      keyPoints: {
-        name: dto.name,
-        email: dto.email,
-      },
-      fullData: dto,
-    };
+    try {
+      // Save to database (if email exists, update name only; if not, insert new)
+      const subscription = await this.newsletterRepo.subscribeNewsletter(dto);
 
-    this.logger.log('Newsletter subscription data logged', this.context, logData);
+      const response: SubscribeNewsletterResponseDto = {
+        success: true,
+        message:
+          'Thank you for subscribing to our newsletter! You will be the first to learn about new collaborations, exclusive events, and everything happening at AOAP.',
+        subscribedAt: subscription.createdAt.toISOString(),
+      };
 
-    // TODO: Once database table is created, add database insert logic here
-    // For now, just log the data and send email notification
+      this.logger.log(
+        'Newsletter subscription processed successfully',
+        this.context,
+        {
+          subscribedAt: response.subscribedAt,
+          subscriptionId: subscription.subscriptionId,
+        },
+      );
 
-    const response: SubscribeNewsletterResponseDto = {
-      success: true,
-      message:
-        'Thank you for subscribing to our newsletter! You will be the first to learn about new collaborations, exclusive events, and everything happening at AOAP.',
-      subscribedAt: new Date().toISOString(),
-    };
+      // Send email notification to admin in background (fire and forget)
+      this.sendAdminNotification(dto).catch((error) => {
+        // Log error but don't fail the request
+        this.logger.error(
+          'Failed to send admin notification email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { newsletter: dto },
+        );
+      });
 
-    this.logger.log('Newsletter subscription processed successfully', this.context, {
-      subscribedAt: response.subscribedAt,
-    });
-
-    // Send email notification to admin in background (fire and forget)
-    this.sendAdminNotification(dto).catch((error) => {
-      // Log error but don't fail the request
+      return response;
+    } catch (error) {
       this.logger.error(
-        'Failed to send admin notification email',
+        'Failed to process newsletter subscription',
         error instanceof Error ? error.stack : String(error),
         this.context,
         { newsletter: dto },
       );
-    });
-
-    return response;
+      throw error;
+    }
   }
 
   async unsubscribeNewsletter(
@@ -84,42 +88,53 @@ export class NewsletterService {
       email: dto.email,
     });
 
-    // Log all the data with key points
-    const logData = {
-      timestamp: new Date().toISOString(),
-      keyPoints: {
-        email: dto.email,
-      },
-      fullData: dto,
-    };
+    try {
+      // Update database to set is_active = false
+      const subscription = await this.newsletterRepo.unsubscribeNewsletter(
+        dto.email,
+      );
 
-    this.logger.log('Newsletter unsubscribe data logged', this.context, logData);
+      const response: UnsubscribeNewsletterResponseDto = {
+        success: true,
+        message: 'You have been successfully unsubscribed from our newsletter.',
+        unsubscribedAt: subscription
+          ? subscription.updatedAt.toISOString()
+          : new Date().toISOString(),
+      };
 
-    const response: UnsubscribeNewsletterResponseDto = {
-      success: true,
-      message: 'You have been successfully unsubscribed from our newsletter.',
-      unsubscribedAt: new Date().toISOString(),
-    };
+      this.logger.log(
+        'Newsletter unsubscribe processed successfully',
+        this.context,
+        {
+          unsubscribedAt: response.unsubscribedAt,
+          email: dto.email,
+        },
+      );
 
-    this.logger.log('Newsletter unsubscribe processed successfully', this.context, {
-      unsubscribedAt: response.unsubscribedAt,
-    });
+      // Send email notification to admin (backend-side flag, always true)
+      const shouldSendEmail = true;
+      if (shouldSendEmail) {
+        this.sendUnsubscribeAdminNotification(dto).catch((error) => {
+          // Log error but don't fail the request
+          this.logger.error(
+            'Failed to send admin notification email',
+            error instanceof Error ? error.stack : String(error),
+            this.context,
+            { unsubscribe: dto },
+          );
+        });
+      }
 
-    // Send email notification to admin (backend-side flag, always true)
-    const shouldSendEmail = true;
-    if (shouldSendEmail) {
-      this.sendUnsubscribeAdminNotification(dto).catch((error) => {
-        // Log error but don't fail the request
-        this.logger.error(
-          'Failed to send admin notification email',
-          error instanceof Error ? error.stack : String(error),
-          this.context,
-          { unsubscribe: dto },
-        );
-      });
+      return response;
+    } catch (error) {
+      this.logger.error(
+        'Failed to process newsletter unsubscribe',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { unsubscribe: dto },
+      );
+      throw error;
     }
-
-    return response;
   }
 
   /**
@@ -162,10 +177,11 @@ export class NewsletterService {
         );
       } catch (error: any) {
         // Extract detailed error information
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
         const errorResponse = error?.response?.data || error?.response || null;
         const errorStatus = error?.response?.status || 'N/A';
-        
+
         // If notification service fails, log the error with details
         this.logger.error(
           'Failed to send notification via notification service',
@@ -382,10 +398,11 @@ export class NewsletterService {
         );
       } catch (error: any) {
         // Extract detailed error information
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
         const errorResponse = error?.response?.data || error?.response || null;
         const errorStatus = error?.response?.status || 'N/A';
-        
+
         // If notification service fails, log the error with details
         this.logger.error(
           'Failed to send unsubscribe notification via notification service',
@@ -547,4 +564,3 @@ export class NewsletterService {
     `;
   }
 }
-

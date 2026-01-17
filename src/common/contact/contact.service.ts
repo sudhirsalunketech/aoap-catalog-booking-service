@@ -1,4 +1,6 @@
+import { concernConfig } from '@/config/config';
 import {
+  ContactFormRepo,
   SubmitContactDto,
   SubmitContactResponseDto,
   WinstonLogger,
@@ -6,35 +8,24 @@ import {
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { concernConfig } from '@/config/config';
-import * as fs from 'fs';
-import * as path from 'path';
 
 @Injectable()
 export class ContactService {
   private readonly context = ContactService.name;
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
-  private readonly contactLogFile: string;
 
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
+    private readonly contactFormRepo: ContactFormRepo,
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
-      this.configService.get<string>('CONCERN_ADMIN_EMAIL') ||
-      concernConfig.adminEmail;
+      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
       concernConfig.notificationServiceUrl;
-    
-    // Set up log file path for contact form submissions
-    const logsDir = path.join(process.cwd(), 'logs', 'contact');
-    if (!fs.existsSync(logsDir)) {
-      fs.mkdirSync(logsDir, { recursive: true });
-    }
-    this.contactLogFile = path.join(logsDir, 'contact-submissions.json');
   }
 
   async submitContact(
@@ -47,120 +38,70 @@ export class ContactService {
       phoneNo: dto.phoneNo,
     });
 
-    // Create submission record
-    const submission = {
-      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-      timestamp: new Date().toISOString(),
-      firstName: dto.firstName,
-      lastName: dto.lastName,
-      phoneNo: dto.phoneNo,
-      email: dto.email,
-      message: dto.message,
-      smsConsent: dto.smsConsent || false,
-      privacyConsent: dto.privacyConsent,
-    };
+    try {
+      // Save to database
+      const submission = await this.contactFormRepo.submitContactForm(dto);
 
-    // Log all the data with key points
-    const logData = {
-      timestamp: submission.timestamp,
-      keyPoints: {
-        name: `${dto.firstName} ${dto.lastName}`,
-        email: dto.email,
-        phoneNo: dto.phoneNo,
-      },
-      fullData: submission,
-    };
+      const response: SubmitContactResponseDto = {
+        success: true,
+        message: 'Thank you for contacting us! We will get back to you soon.',
+        submittedAt: submission.createdAt.toISOString(),
+      };
 
-    this.logger.log('Contact form submission data logged', this.context, logData);
+      this.logger.log(
+        'Contact form submission processed successfully',
+        this.context,
+        {
+          submittedAt: response.submittedAt,
+          contactId: submission.contactId,
+          email: submission.email,
+        },
+      );
 
-    // Store submission in JSON log file
-    this.storeSubmission(submission);
+      // Send email notification to admin in background (fire and forget)
+      this.sendAdminNotification(dto).catch((error) => {
+        // Log error but don't fail the request
+        this.logger.error(
+          'Failed to send admin notification email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { contact: dto },
+        );
+      });
 
-    const response: SubmitContactResponseDto = {
-      success: true,
-      message:
-        'Thank you for contacting us! We will get back to you soon.',
-      submittedAt: submission.timestamp,
-    };
-
-    this.logger.log('Contact form submission processed successfully', this.context, {
-      submittedAt: response.submittedAt,
-      submissionId: submission.id,
-    });
-
-    // Send email notification to admin in background (fire and forget)
-    this.sendAdminNotification(dto).catch((error) => {
-      // Log error but don't fail the request
+      return response;
+    } catch (error) {
       this.logger.error(
-        'Failed to send admin notification email',
+        'Failed to process contact form submission',
         error instanceof Error ? error.stack : String(error),
         this.context,
         { contact: dto },
       );
-    });
-
-    return response;
-  }
-
-  /**
-   * Store submission in JSON log file
-   */
-  private storeSubmission(submission: any): void {
-    try {
-      let submissions: any[] = [];
-      
-      // Read existing submissions if file exists
-      if (fs.existsSync(this.contactLogFile)) {
-        const fileContent = fs.readFileSync(this.contactLogFile, 'utf-8');
-        if (fileContent.trim()) {
-          submissions = JSON.parse(fileContent);
-        }
-      }
-      
-      // Add new submission
-      submissions.push(submission);
-      
-      // Write back to file
-      fs.writeFileSync(
-        this.contactLogFile,
-        JSON.stringify(submissions, null, 2),
-        'utf-8',
-      );
-      
-      this.logger.log('Contact submission stored in log file', this.context, {
-        submissionId: submission.id,
-        logFile: this.contactLogFile,
-      });
-    } catch (error) {
-      this.logger.error(
-        'Failed to store contact submission in log file',
-        error instanceof Error ? error.stack : String(error),
-        this.context,
-        { submission },
-      );
+      throw error;
     }
   }
 
   /**
    * Get all contact form submissions (admin only)
    */
-  getAllSubmissions(): any[] {
+  async getAllSubmissions(): Promise<any[]> {
     try {
-      if (!fs.existsSync(this.contactLogFile)) {
-        return [];
-      }
-      
-      const fileContent = fs.readFileSync(this.contactLogFile, 'utf-8');
-      if (!fileContent.trim()) {
-        return [];
-      }
-      
-      const submissions = JSON.parse(fileContent);
-      // Return in reverse order (newest first)
-      return submissions.reverse();
+      const submissions = await this.contactFormRepo.findAll();
+      return submissions.map((sub) => ({
+        id: sub.contactId,
+        timestamp: sub.createdAt.toISOString(),
+        firstName: sub.firstName,
+        lastName: sub.lastName,
+        phoneNo: sub.phoneNo,
+        email: sub.email,
+        message: sub.message,
+        smsConsent: sub.smsConsent,
+        privacyConsent: sub.privacyConsent,
+        status: sub.status,
+      }));
     } catch (error) {
       this.logger.error(
-        'Failed to read contact submissions from log file',
+        'Failed to read contact submissions from database',
         error instanceof Error ? error.stack : String(error),
         this.context,
       );
@@ -208,10 +149,11 @@ export class ContactService {
         );
       } catch (error: any) {
         // Extract detailed error information
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
         const errorResponse = error?.response?.data || error?.response || null;
         const errorStatus = error?.response?.status || 'N/A';
-        
+
         // If notification service fails, log the error with details
         this.logger.error(
           'Failed to send notification via notification service',
@@ -403,4 +345,3 @@ export class ContactService {
     `;
   }
 }
-
