@@ -3,6 +3,7 @@ import {
   AdminBookingGuestDto,
   AdminBookingGuestResponseDto,
   AdminCreateBookingDto,
+  AdminUpdateBookingDto,
   Booking,
   BookingsRepo,
   Guest,
@@ -303,8 +304,7 @@ export class AdminBookingService {
 
     const adminEmail =
       this.config.get<string>('CONCERN_ADMIN_EMAIL') ||
-      this.config.get<string>('ADMIN_EMAIL') ||
-      'admin@example.com';
+      'sudhir@odyssey-resorts.com';
 
     const guestEmail = guest.email || '';
     const guestName =
@@ -991,6 +991,145 @@ export class AdminBookingService {
     await this.sendBookingNotifications(bookingDetail, guestForNotification);
 
     return savedBooking;
+  }
+
+  /**
+   * Create or update booking directly by admin
+   * If bookingId is provided, updates existing booking; otherwise creates new booking
+   * @param dto - AdminUpdateBookingDto containing booking data (with optional bookingId)
+   * @param staffId - Optional staff ID who created/updated the booking
+   * @returns Created or Updated Booking
+   */
+  async createOrUpdateBooking(
+    dto: AdminUpdateBookingDto,
+    staffId?: string,
+  ): Promise<Booking> {
+    // If bookingId is provided, update existing booking
+    if (dto.bookingId) {
+      return await this.updateBooking(dto, staffId);
+    } else {
+      // Otherwise, create new booking
+      return await this.createBooking(dto, staffId);
+    }
+  }
+
+  /**
+   * Update booking directly by admin (without cart)
+   * @param dto - AdminUpdateBookingDto containing booking data with bookingId
+   * @param staffId - Optional staff ID who updated the booking
+   * @returns Updated Booking
+   */
+  async updateBooking(
+    dto: AdminUpdateBookingDto,
+    staffId?: string,
+  ): Promise<Booking> {
+    if (!dto.bookingId) {
+      throw new BadRequestException(
+        'Booking ID is required for updating a booking.',
+      );
+    }
+
+    this.logger.log('Updating booking via admin', this.context, {
+      bookingId: dto.bookingId,
+      guestId: dto.guestId,
+      unitsCount: dto.units.length,
+      totalAmount: dto.totalAmount,
+      staffId,
+    });
+
+    // Validate guest exists
+    const guestProfile = await this.guestsRepo.findGuestProfileByGuestId(
+      dto.guestId,
+    );
+
+    let guest: Guest | null = null;
+
+    if (guestProfile && guestProfile.guest) {
+      guest = guestProfile.guest;
+    } else {
+      throw new BadRequestException(
+        `Guest with ID ${dto.guestId} not found. Please ensure the guest exists before updating a booking.`,
+      );
+    }
+
+    if (!guest) {
+      throw new BadRequestException(
+        `Guest with ID ${dto.guestId} not found. Please ensure the guest exists before updating a booking.`,
+      );
+    }
+
+    if (!guest.isActive) {
+      throw new BadRequestException(
+        `Guest with ID ${dto.guestId} is not active and cannot have bookings updated.`,
+      );
+    }
+
+    this.logger.log('Guest validation passed', this.context, {
+      guestId: guest.guestId,
+      email: guest.email,
+    });
+
+    // Validate each booking unit
+    for (let index = 0; index < dto.units.length; index++) {
+      const unit = dto.units[index];
+      const unitIndex = index;
+
+      // Validate and convert productId
+      const productIdNum = parseInt(unit.productId, 10);
+      if (isNaN(productIdNum)) {
+        throw new BadRequestException(
+          `Unit ${unitIndex + 1}: Invalid product ID "${unit.productId}". Product ID must be a valid number.`,
+        );
+      }
+
+      // Validate dates
+      const startDate = new Date(unit.startDate);
+      const endDate = new Date(unit.endDate);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
+      if (startDate < today) {
+        throw new BadRequestException(
+          `Unit ${unitIndex + 1}: Start date cannot be in the past. Please select today or a future date.`,
+        );
+      }
+
+      if (endDate <= startDate) {
+        throw new BadRequestException(
+          `Unit ${unitIndex + 1}: End date must be after start date.`,
+        );
+      }
+    }
+
+    // Convert AdminUpdateBookingDto to CreateBookingDto format
+    const createBookingDto = {
+      guestId: dto.guestId,
+      cartId: '', // Will be ignored in updateAdminBooking
+      units: dto.units,
+      subtotal: dto.subtotal,
+      taxAmount: dto.taxAmount,
+      serviceFee: dto.serviceFee,
+      discountAmount: dto.discountAmount,
+      totalAmount: dto.totalAmount,
+      currency: dto.currency,
+      pricingBreakdown: dto.pricingBreakdown,
+      status: dto.status,
+    };
+
+    // Use the updateAdminBooking method
+    const updatedBooking = await this.bookingsRepo.updateAdminBooking(
+      dto.bookingId,
+      createBookingDto,
+      staffId,
+    );
+
+    this.logger.log('Admin booking updated successfully', this.context, {
+      bookingId: updatedBooking.bookingId,
+      bookingCode: updatedBooking.bookingCode,
+      guestId: updatedBooking.guestId,
+    });
+
+    return updatedBooking;
   }
 
   /**

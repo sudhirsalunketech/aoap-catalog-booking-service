@@ -1,3 +1,4 @@
+import { concernConfig } from '@/config/config';
 import {
   SubmitConcernDto,
   SubmitConcernResponseDto,
@@ -6,7 +7,6 @@ import {
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { concernConfig } from '@/config/config';
 
 @Injectable()
 export class ConcernService {
@@ -19,8 +19,7 @@ export class ConcernService {
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
-      this.configService.get<string>('CONCERN_ADMIN_EMAIL') ||
-      concernConfig.adminEmail;
+      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
   }
 
   async submitConcern(
@@ -306,4 +305,3 @@ export class ConcernService {
     `;
   }
 }
-

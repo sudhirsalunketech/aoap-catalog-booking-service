@@ -114,6 +114,6 @@ export class ContactController {
   async getSubmissions(): Promise<any[]> {
     this.logger.log('Contact form submissions requested', this.context);
 
-    return this.contactService.getAllSubmissions();
+    return await this.contactService.getAllSubmissions();
   }
 }

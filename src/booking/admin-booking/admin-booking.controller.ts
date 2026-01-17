@@ -3,6 +3,7 @@ import {
   AdminBookingGuestDto,
   AdminBookingGuestResponseDto,
   AdminCreateBookingDto,
+  AdminUpdateBookingDto,
   Booking,
 } from '@aoap/aoap-data-layer';
 import {
@@ -158,22 +159,23 @@ export class AdminBookingController {
   @Post('create-booking')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create booking directly by admin (without cart)',
+    summary: 'Create or update booking directly by admin (without cart)',
     description:
-      'Creates a new booking directly without requiring a cart. This is for admin use only. ' +
+      'Creates a new booking or updates an existing booking directly without requiring a cart. This is for admin use only. ' +
+      'If bookingId is provided in the request body, updates the existing booking. Otherwise, creates a new booking. ' +
       'Validates product ID, unit ID, dates, and guest count against existing bookings. ' +
-      'Automatically sends email notifications to both guest and admin upon successful booking creation. ' +
-      'This endpoint bypasses the cart flow and allows direct booking creation for administrative purposes.',
+      'Automatically sends email notifications to both guest and admin upon successful booking creation (not on update). ' +
+      'This endpoint bypasses the cart flow and allows direct booking creation/update for administrative purposes.',
   })
   @ApiBody({
-    type: AdminCreateBookingDto,
+    type: AdminUpdateBookingDto,
     description:
       'Booking details including units, dates, pricing, and optional special requests',
     examples: {
-      'Single Unit Booking': {
-        summary: 'Single unit booking example',
+      'Create New Booking': {
+        summary: 'Create new booking example',
         description:
-          'Example of booking a single cabin unit with basic pricing',
+          'Example of creating a new booking (bookingId not provided)',
         value: {
           guestId: '789',
           units: [
@@ -319,11 +321,12 @@ export class AdminBookingController {
           },
         },
       },
-      'Booking with Special Requests': {
-        summary: 'Booking with special requests',
+      'Update Existing Booking': {
+        summary: 'Update existing booking example',
         description:
-          'Example of creating a booking with special requests or notes',
+          'Example of updating an existing booking (bookingId provided)',
         value: {
+          bookingId: '123456789',
           guestId: '789',
           units: [
             {
@@ -565,14 +568,14 @@ export class AdminBookingController {
       },
     },
   })
-  async createBooking(
-    @Body() dto: AdminCreateBookingDto,
+  async createOrUpdateBooking(
+    @Body() dto: AdminUpdateBookingDto,
     // @Req() req: any, // TODO: Uncomment when createdBy/updatedBy tracking is needed
   ): Promise<Booking> {
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // const staffId = req?.user?.userId || req?.user?.sub;
     const staffId = undefined; // TODO: Get from JWT token when auth is enabled
 
-    return await this.adminBookingService.createBooking(dto, staffId);
+    return await this.adminBookingService.createOrUpdateBooking(dto, staffId);
   }
 }

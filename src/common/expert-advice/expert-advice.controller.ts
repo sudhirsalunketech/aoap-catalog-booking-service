@@ -47,18 +47,23 @@ export class ExpertAdviceController {
           sxsExperience: 'Beginner',
           priority: 'Safety',
           name: 'John Doe',
-          contact: '+11234567890',
+          email: 'john.doe@example.com',
+          phone: '+11234567890',
+          smsConsent: true,
+          privacyConsent: true,
         },
       },
       example2: {
-        summary: 'Another example with email contact',
+        summary: 'Another example with email only',
         value: {
           groupSize: '8',
           tripType: 'Adventure Trip',
           sxsExperience: 'Intermediate',
           priority: 'Fun and Excitement',
           name: 'Jane Smith',
-          contact: 'jane.smith@example.com',
+          email: 'jane.smith@example.com',
+          smsConsent: false,
+          privacyConsent: true,
         },
       },
     },
@@ -92,7 +97,8 @@ export class ExpertAdviceController {
   ): Promise<SubmitExpertAdviceResponseDto> {
     this.logger.log('Received expert advice request', this.context, {
       name: dto.name,
-      contact: dto.contact,
+      email: dto.email,
+      phone: dto.phone,
       groupSize: dto.groupSize,
     });
 
