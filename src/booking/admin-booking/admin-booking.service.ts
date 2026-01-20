@@ -6,6 +6,7 @@ import {
   AdminUpdateBookingDto,
   Booking,
   BookingsRepo,
+  CancelBookingDto,
   Guest,
   GuestProfile,
   GuestsRepo,
@@ -1029,7 +1030,7 @@ export class AdminBookingService {
       );
     }
 
-    this.logger.log('Updating booking via admin', this.context, {
+    this.logger.log('Updating booking via admin - will hard delete all existing units and guests, then insert new data', this.context, {
       bookingId: dto.bookingId,
       guestId: dto.guestId,
       unitsCount: dto.units.length,
@@ -1446,5 +1447,36 @@ export class AdminBookingService {
           },
         );
       });
+  }
+
+  /**
+   * Cancel a booking by admin
+   * @param dto - CancelBookingDto containing bookingId and optional cancellationReason
+   * @param staffId - Optional staff ID who cancelled the booking
+   * @returns Cancelled Booking
+   */
+  async cancelBooking(
+    dto: CancelBookingDto,
+    staffId?: string,
+  ): Promise<Booking> {
+    this.logger.log('Cancelling booking via admin', this.context, {
+      bookingId: dto.bookingId,
+      cancellationReason: dto.cancellationReason,
+      staffId,
+    });
+
+    const cancelledBooking = await this.bookingsRepo.cancelBooking(
+      dto.bookingId,
+      dto.cancellationReason,
+      staffId,
+    );
+
+    this.logger.log('Booking cancelled successfully', this.context, {
+      bookingId: cancelledBooking.bookingId,
+      bookingCode: cancelledBooking.bookingCode,
+      status: cancelledBooking.status,
+    });
+
+    return cancelledBooking;
   }
 }
