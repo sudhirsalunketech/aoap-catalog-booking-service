@@ -5,6 +5,7 @@ import {
   AdminCreateBookingDto,
   AdminUpdateBookingDto,
   Booking,
+  CancelBookingDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -162,8 +163,14 @@ export class AdminBookingController {
     summary: 'Create or update booking directly by admin (without cart)',
     description:
       'Creates a new booking or updates an existing booking directly without requiring a cart. This is for admin use only. ' +
-      'If bookingId is provided in the request body, updates the existing booking. Otherwise, creates a new booking. ' +
+      'If bookingId is provided in the request body, updates the existing booking by: ' +
+      '(1) Hard deleting ALL existing booking units and their associated guests for that booking ID, ' +
+      '(2) Creating new booking units from the provided units array (supports single or multiple units), ' +
+      '(3) Creating new booking guests for the new units, and ' +
+      '(4) Updating booking pricing information. ' +
+      'If bookingId is not provided, creates a new booking. ' +
       'Validates product ID, unit ID, dates, and guest count against existing bookings. ' +
+      'Multiple units can be updated in a single request by providing an array of units in the payload. ' +
       'Automatically sends email notifications to both guest and admin upon successful booking creation (not on update). ' +
       'This endpoint bypasses the cart flow and allows direct booking creation/update for administrative purposes.',
   })
@@ -362,6 +369,81 @@ export class AdminBookingController {
             serviceFee: 50.0,
             discount: 0.0,
             total: 1150.0,
+          },
+        },
+      },
+      'Update Existing Booking with Multiple Units': {
+        summary: 'Update existing booking with multiple units',
+        description:
+          'Example of updating an existing booking with multiple units. ' +
+          'When bookingId is provided, ALL existing booking units and guests are hard deleted, ' +
+          'then new units and guests are created from the payload. ' +
+          'This example shows updating a booking to include multiple cabins and vehicles.',
+        value: {
+          bookingId: '123456789',
+          guestId: '789',
+          units: [
+            {
+              productId: '101',
+              unitId: '456',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 12,
+              quantity: 1,
+            },
+            {
+              productId: '102',
+              unitId: '457',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 1,
+            },
+            {
+              productId: '201',
+              startDate: '2025-12-07',
+              endDate: '2025-12-10',
+              guestsCount: 4,
+              quantity: 4,
+            },
+          ],
+          subtotal: 5000.0,
+          taxAmount: 500.0,
+          serviceFee: 250.0,
+          discountAmount: 200.0,
+          totalAmount: 5550.0,
+          currency: 'USD',
+          status: 'BOOKED',
+          specialRequests:
+            'Guest requires early check-in and late checkout. Please arrange for extra towels and bedding.',
+          pricingBreakdown: {
+            items: [
+              {
+                productId: '101',
+                unitId: '456',
+                unitPrice: 2000.0,
+                quantity: 1,
+                itemTotal: 2000.0,
+              },
+              {
+                productId: '102',
+                unitId: '457',
+                unitPrice: 1500.0,
+                quantity: 1,
+                itemTotal: 1500.0,
+              },
+              {
+                productId: '201',
+                unitPrice: 375.0,
+                quantity: 4,
+                itemTotal: 1500.0,
+              },
+            ],
+            subtotal: 5000.0,
+            tax: 500.0,
+            serviceFee: 250.0,
+            discount: 200.0,
+            total: 5550.0,
           },
         },
       },
@@ -577,5 +659,113 @@ export class AdminBookingController {
     const staffId = undefined; // TODO: Get from JWT token when auth is enabled
 
     return await this.adminBookingService.createOrUpdateBooking(dto, staffId);
+  }
+
+  @Post('cancel-booking')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cancel a booking by admin',
+    description:
+      'Cancels an existing booking by setting its status to CANCELLED. ' +
+      'The booking must be active and not already cancelled. ' +
+      'An optional cancellation reason can be provided.',
+  })
+  @ApiBody({
+    type: CancelBookingDto,
+    description: 'Booking cancellation details',
+    examples: {
+      'Cancel with Reason': {
+        summary: 'Cancel booking with reason',
+        description: 'Example of cancelling a booking with a cancellation reason',
+        value: {
+          bookingId: '123456789',
+          cancellationReason:
+            'Guest requested cancellation due to change in travel plans',
+        },
+      },
+      'Cancel without Reason': {
+        summary: 'Cancel booking without reason',
+        description: 'Example of cancelling a booking without providing a reason',
+        value: {
+          bookingId: '123456789',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking cancelled successfully',
+    schema: {
+      type: 'object',
+      example: {
+        bookingId: '123456789',
+        bookingCode: 'A1B2C3',
+        guestId: '789',
+        cartId: null,
+        status: 'CANCELLED',
+        checkInDate: '2025-12-07',
+        checkOutDate: '2025-12-10',
+        totalAmount: 1150.0,
+        totalGuests: 4,
+        specialRequests: null,
+        cancellationReason:
+          'Guest requested cancellation due to change in travel plans',
+        isActive: true,
+        createdAt: '2025-11-01T10:30:00Z',
+        updatedAt: '2025-11-15T14:20:00Z',
+        createdBy: 'admin',
+        updatedBy: 'admin',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Bad request - Validation failed',
+    schema: {
+      type: 'object',
+      examples: {
+        'Booking Already Cancelled': {
+          value: {
+            statusCode: 400,
+            message: 'Booking with ID 123456789 is already cancelled.',
+            error: 'Bad Request',
+          },
+        },
+        'Booking Not Active': {
+          value: {
+            statusCode: 400,
+            message:
+              'Booking with ID 123456789 is not active and cannot be cancelled.',
+            error: 'Bad Request',
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing authentication token',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found',
+    schema: {
+      type: 'object',
+      example: {
+        statusCode: 404,
+        message: 'Booking with ID 123456789 not found.',
+        error: 'Not Found',
+      },
+    },
+  })
+  async cancelBooking(
+    @Body() dto: CancelBookingDto,
+    // @Req() req: any, // TODO: Uncomment when createdBy/updatedBy tracking is needed
+  ): Promise<Booking> {
+    // TODO: Uncomment when createdBy/updatedBy tracking is needed
+    // const staffId = req?.user?.userId || req?.user?.sub;
+    const staffId = undefined; // TODO: Get from JWT token when auth is enabled
+
+    return await this.adminBookingService.cancelBooking(dto, staffId);
   }
 }
