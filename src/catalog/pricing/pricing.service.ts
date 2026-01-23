@@ -8,13 +8,13 @@ import {
   PricingSource,
   ProductPricingRepo,
   ProductPricingResponseDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { log } from 'console';
 
 enum DayType {
   WEEKDAY = 'WEEKDAY',
@@ -23,25 +23,52 @@ enum DayType {
 
 @Injectable()
 export class PricingService {
-  constructor(private readonly productPricingRepo: ProductPricingRepo) {}
+  private readonly context = PricingService.name;
+
+  constructor(
+    private readonly productPricingRepo: ProductPricingRepo,
+    private readonly logger: WinstonLogger,
+  ) {}
 
   async getProductPricing(
     dto: GetProductPricingDto,
   ): Promise<ProductPricingResponseDto[]> {
-    const { productCodes, startDate, endDate } = dto;
+    this.logger.log('Getting product pricing', this.context, {
+      productCodes: dto.productCodes,
+      startDate: dto.startDate,
+      endDate: dto.endDate,
+    });
 
-    // Business Logic: Validate date range
-    if (endDate < startDate) {
-      throw new BadRequestException('endDate cannot be earlier than startDate');
-    }
+    try {
+      const { productCodes, startDate, endDate } = dto;
 
-    // Data Layer: Get product codes
-    const products =
-      await this.productPricingRepo.findProductCodesByCode(productCodes);
+      // Business Logic: Validate date range
+      if (endDate < startDate) {
+        this.logger.warn('Invalid date range provided', this.context, {
+          startDate,
+          endDate,
+        });
+        throw new BadRequestException('endDate cannot be earlier than startDate');
+      }
 
-    if (products.length === 0) {
-      throw new NotFoundException('No active products found for given codes');
-    }
+      // Data Layer: Get product codes
+      this.logger.log('Fetching product codes from repository', this.context, {
+        productCodes,
+      });
+      const products =
+        await this.productPricingRepo.findProductCodesByCode(productCodes);
+
+      if (products.length === 0) {
+        this.logger.warn('No active products found', this.context, {
+          productCodes,
+        });
+        throw new NotFoundException('No active products found for given codes');
+      }
+
+      this.logger.log('Product codes found', this.context, {
+        productCodesCount: products.length,
+        productCodes: products.map((p) => p.productCode),
+      });
 
     // Create product code map
     const productMap = new Map(
@@ -50,6 +77,11 @@ export class PricingService {
 
     // Business Logic: Generate date range
     const dates = this.generateDateRange(startDate, endDate);
+    this.logger.log('Date range generated', this.context, {
+      dateCount: dates.length,
+      startDate: dates[0]?.toISOString().split('T')[0],
+      endDate: dates[dates.length - 1]?.toISOString().split('T')[0],
+    });
 
     // Get pricing for each product-date combination
     const results: ProductPricingResponseDto[] = [];
@@ -58,6 +90,9 @@ export class PricingService {
       const productCodeId = productMap.get(productCode);
 
       if (!productCodeId) {
+        this.logger.warn('Product code not found in map', this.context, {
+          productCode,
+        });
         // Product not found, add NO_PRICE_FOUND for all dates
         for (const date of dates) {
           results.push({
@@ -72,6 +107,12 @@ export class PricingService {
         continue;
       }
 
+      this.logger.log('Processing pricing for product', this.context, {
+        productCode,
+        productCodeId,
+        dateCount: dates.length,
+      });
+
       for (const date of dates) {
         // Business Logic: Apply waterfall pricing
         const pricing = await this.getPricingForDate(productCodeId, date);
@@ -83,100 +124,197 @@ export class PricingService {
       }
     }
 
+    this.logger.log('Product pricing retrieved successfully', this.context, {
+      resultsCount: results.length,
+      productCodesCount: productCodes.length,
+      dateCount: dates.length,
+    });
+
     return results;
+    } catch (error) {
+      this.logger.error(
+        'Failed to get product pricing',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { dto },
+      );
+      throw error;
+    }
   }
 
   async getBulkProductPricing(
     queryDto: BulkProductPricingQueryDto,
   ): Promise<GetBulkProductPricingResponseDto> {
-    const {
-      startDate,
-      endDate,
-      numberOfGuests,
-      page = 1,
-      limit = 10,
-      productCodes: productCodesArray,
-      min: minPrice,
-      max: maxPrice,
-      amenityIds: amenityIdsArray,
-    } = queryDto;
+    this.logger.log('Getting bulk product pricing', this.context, {
+      startDate: queryDto.startDate,
+      endDate: queryDto.endDate,
+      numberOfGuests: queryDto.numberOfGuests,
+      page: queryDto.page,
+      limit: queryDto.limit,
+      productCodes: queryDto.productCodes,
+      minPrice: queryDto.min,
+      maxPrice: queryDto.max,
+      amenityIds: queryDto.amenityIds,
+    });
 
-    // Business Logic: Validate numberOfGuests (max 16)
-    if (numberOfGuests > bookingConfig.maxGuests) {
-      throw new BadRequestException(
-        `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+    try {
+      const {
+        startDate,
+        endDate,
+        numberOfGuests,
+        page = 1,
+        limit = 10,
+        productCodes: productCodesArray,
+        min: minPrice,
+        max: maxPrice,
+        amenityIds: amenityIdsArray,
+      } = queryDto;
+
+      // Business Logic: Validate numberOfGuests (max 16)
+      if (numberOfGuests > bookingConfig.maxGuests) {
+        this.logger.warn('Number of guests exceeds maximum', this.context, {
+          numberOfGuests,
+          maxGuests: bookingConfig.maxGuests,
+        });
+        throw new BadRequestException(
+          `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+        );
+      }
+
+      // Business Logic: Validate date range
+      const currentDate = new Date();
+      currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
+
+      const startDateOnly = new Date(startDate);
+      startDateOnly.setHours(0, 0, 0, 0);
+
+      if (startDateOnly < currentDate) {
+        this.logger.warn('Start date is in the past', this.context, {
+          startDate,
+          currentDate: currentDate.toISOString(),
+        });
+        throw new BadRequestException(
+          'startDate cannot be earlier than the current date',
+        );
+      }
+
+      if (endDate < startDate) {
+        this.logger.warn('Invalid date range', this.context, {
+          startDate,
+          endDate,
+        });
+        throw new BadRequestException('endDate cannot be earlier than startDate');
+      }
+
+      // Data Layer: Get bulk product pricing with filters
+      this.logger.log('Fetching bulk product pricing from repository', this.context);
+      const result = await this.productPricingRepo.getBulkProductPricing(
+        startDate,
+        endDate,
+        numberOfGuests,
+        page,
+        limit,
+        productCodesArray,
+        minPrice,
+        maxPrice,
+        amenityIdsArray,
       );
-    }
 
-    // Business Logic: Validate date range
-    const currentDate = new Date();
-    currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
+      this.logger.log('Bulk product pricing retrieved successfully', this.context, {
+        dataCount: result.data.length,
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+      });
 
-    const startDateOnly = new Date(startDate);
-    startDateOnly.setHours(0, 0, 0, 0);
-
-    if (startDateOnly < currentDate) {
-      throw new BadRequestException(
-        'startDate cannot be earlier than the current date',
+      return result;
+    } catch (error) {
+      this.logger.error(
+        'Failed to get bulk product pricing',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { queryDto },
       );
+      throw error;
     }
-
-    if (endDate < startDate) {
-      throw new BadRequestException('endDate cannot be earlier than startDate');
-    }
-
-    // Data Layer: Get bulk product pricing with filters
-    const result = await this.productPricingRepo.getBulkProductPricing(
-      startDate,
-      endDate,
-      numberOfGuests,
-      page,
-      limit,
-      productCodesArray,
-      minPrice,
-      maxPrice,
-      amenityIdsArray,
-    );
-    return result;
   }
 
   async getDetailedBulkProductPricing(
     dto: GetDetailedBulkProductPricingDto,
   ): Promise<GetDetailedBulkProductPricingResponseDto> {
-    const { startDate, endDate, numberOfGuests, productCodeId } = dto;
+    this.logger.log('Getting detailed bulk product pricing', this.context, {
+      startDate: dto.startDate,
+      endDate: dto.endDate,
+      numberOfGuests: dto.numberOfGuests,
+      productCodeId: dto.productCodeId,
+    });
 
-    // Business Logic: Validate numberOfGuests (max 16)
-    if (numberOfGuests > bookingConfig.maxGuests) {
-      throw new BadRequestException(
-        `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+    try {
+      const { startDate, endDate, numberOfGuests, productCodeId } = dto;
+
+      // Business Logic: Validate numberOfGuests (max 16)
+      if (numberOfGuests > bookingConfig.maxGuests) {
+        this.logger.warn('Number of guests exceeds maximum', this.context, {
+          numberOfGuests,
+          maxGuests: bookingConfig.maxGuests,
+        });
+        throw new BadRequestException(
+          `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+        );
+      }
+
+      // Business Logic: Validate date range
+      const currentDate = new Date();
+      currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
+
+      const startDateOnly = new Date(startDate);
+      startDateOnly.setHours(0, 0, 0, 0);
+
+      // if (startDateOnly < currentDate) {
+      //   throw new BadRequestException(
+      //     'startDate cannot be earlier than the current date',
+      //   );
+      // }
+
+      if (endDate < startDate) {
+        this.logger.warn('Invalid date range', this.context, {
+          startDate,
+          endDate,
+        });
+        throw new BadRequestException('endDate cannot be earlier than startDate');
+      }
+
+      // Data Layer: Get detailed bulk product pricing
+      this.logger.log(
+        'Fetching detailed bulk product pricing from repository',
+        this.context,
       );
+      const result = await this.productPricingRepo.getDetailedBulkProductPricing(
+        startDate,
+        endDate,
+        numberOfGuests,
+        productCodeId,
+      );
+
+      this.logger.log(
+        'Detailed bulk product pricing retrieved successfully',
+        this.context,
+        {
+          dataCount: result.data.length,
+          productCodeId,
+        },
+      );
+
+      return result;
+    } catch (error) {
+      this.logger.error(
+        'Failed to get detailed bulk product pricing',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { dto },
+      );
+      throw error;
     }
-
-    // Business Logic: Validate date range
-    const currentDate = new Date();
-    currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
-
-    const startDateOnly = new Date(startDate);
-    startDateOnly.setHours(0, 0, 0, 0);
-
-    // if (startDateOnly < currentDate) {
-    //   throw new BadRequestException(
-    //     'startDate cannot be earlier than the current date',
-    //   );
-    // }
-
-    if (endDate < startDate) {
-      throw new BadRequestException('endDate cannot be earlier than startDate');
-    }
-
-    // Data Layer: Get detailed bulk product pricing
-    const result = await this.productPricingRepo.getDetailedBulkProductPricing(
-      startDate,
-      endDate,
-      numberOfGuests,
-      productCodeId,
-    );
-    return result;
   }
 
   /**
@@ -196,6 +334,11 @@ export class PricingService {
     currencyCode: string;
     source: PricingSource;
   }> {
+    this.logger.debug?.('Getting pricing for date', this.context, {
+      productCodeId,
+      date: date.toISOString().split('T')[0],
+    });
+
     // 1. Check Override Rate (highest priority)
     const overrideRate = await this.productPricingRepo.getOverrideRateForDate(
       productCodeId,
@@ -203,6 +346,11 @@ export class PricingService {
     );
 
     if (overrideRate) {
+      this.logger.debug?.('Override rate found', this.context, {
+        productCodeId,
+        date: date.toISOString().split('T')[0],
+        price: overrideRate.discountValue,
+      });
       return {
         minPrice: overrideRate.discountValue,
         maxPrice: overrideRate.discountValue,
@@ -219,6 +367,12 @@ export class PricingService {
       );
 
     if (pricingCalendar) {
+      this.logger.debug?.('Pricing calendar found', this.context, {
+        productCodeId,
+        date: date.toISOString().split('T')[0],
+        price: pricingCalendar.price,
+        currencyCode: pricingCalendar.currencyCode,
+      });
       return {
         minPrice: pricingCalendar.price,
         maxPrice: pricingCalendar.price,
@@ -236,6 +390,14 @@ export class PricingService {
     );
 
     if (priceMatrix) {
+      this.logger.debug?.('Price matrix found', this.context, {
+        productCodeId,
+        date: date.toISOString().split('T')[0],
+        dayType,
+        minPrice: priceMatrix.minPrice,
+        maxPrice: priceMatrix.maxPrice,
+        currencyCode: priceMatrix.currencyCode,
+      });
       return {
         minPrice: priceMatrix.minPrice,
         maxPrice: priceMatrix.maxPrice,
@@ -251,6 +413,13 @@ export class PricingService {
     );
 
     if (baseRate) {
+      this.logger.debug?.('Base rate found', this.context, {
+        productCodeId,
+        date: date.toISOString().split('T')[0],
+        minPrice: baseRate.defaultMinRate,
+        maxPrice: baseRate.defaultMaxRate,
+        currencyCode: baseRate.currencyCode,
+      });
       return {
         minPrice: baseRate.defaultMinRate,
         maxPrice: baseRate.defaultMaxRate,
@@ -260,6 +429,10 @@ export class PricingService {
     }
 
     // 5. No price found
+    this.logger.debug?.('No price found', this.context, {
+      productCodeId,
+      date: date.toISOString().split('T')[0],
+    });
     return {
       minPrice: null,
       maxPrice: null,

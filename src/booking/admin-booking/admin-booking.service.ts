@@ -991,6 +991,9 @@ export class AdminBookingService {
     // Send email notifications to guest and admin
     await this.sendBookingNotifications(bookingDetail, guestForNotification);
 
+    // Send guest profile access notification
+    await this.sendGuestProfileAccessNotification(guestForNotification, guestWithProfile);
+
     return savedBooking;
   }
 
@@ -1447,6 +1450,263 @@ export class AdminBookingService {
           },
         );
       });
+  }
+
+  /**
+   * Send email notification when guest profile is accessed during booking creation
+   * @param guest - Guest entity
+   * @param profile - Guest profile entity (optional)
+   */
+  private async sendGuestProfileAccessNotification(
+    guest: Guest,
+    profile?: GuestProfile | null,
+  ): Promise<void> {
+    const notificationServiceUrl =
+      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      'http://localhost:9595';
+
+    const adminEmail =
+      this.config.get<string>('ADMIN_EMAIL') || 'admin@example.com';
+
+    // Get guest information
+    const guestId = guest.guestId || '';
+    const email = guest.email || '';
+    const mobile = guest.mobile || '';
+    const firstName = profile?.firstName || '';
+    const lastName = profile?.lastName || '';
+    const fullName = [firstName, lastName].filter(Boolean).join(' ') || email?.split('@')[0] || 'Guest';
+
+    // Format timestamp
+    const timestamp = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    // Build email content
+    const emailContent = this.buildGuestProfileAccessEmailContent(
+      guestId,
+      fullName,
+      email,
+      mobile,
+      firstName,
+      lastName,
+      timestamp,
+    );
+
+    const notificationPayload = {
+      to: [adminEmail],
+      type: 'EMAIL',
+      subject: 'Guest Profile Accessed',
+      content: emailContent,
+      keywords: {
+        guestId,
+        name: fullName,
+        email,
+        mobile,
+        firstName,
+        lastName,
+        timestamp,
+      },
+    };
+
+    // Send notification
+    this.logger.log(
+      'Sending guest profile access notification to admin',
+      this.context,
+      {
+        adminEmail,
+        guestId,
+        email,
+      },
+    );
+
+    axios
+      .post(
+        `${notificationServiceUrl}/api/notification/send`,
+        notificationPayload,
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      )
+      .then((response) => {
+        this.logger.log(
+          'Guest profile access notification sent successfully',
+          this.context,
+          {
+            adminEmail,
+            guestId,
+            response: response.data,
+          },
+        );
+      })
+      .catch((error: any) => {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+
+        this.logger.error(
+          'Failed to send guest profile access notification',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          {
+            adminEmail,
+            notificationServiceUrl,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse: errorResponse,
+          },
+        );
+      });
+  }
+
+  /**
+   * Build HTML email content for guest profile access notification
+   */
+  private buildGuestProfileAccessEmailContent(
+    guestId: string,
+    name: string,
+    email: string,
+    mobile: string,
+    firstName: string,
+    lastName: string,
+    timestamp: string,
+  ): string {
+    return `
+      <!DOCTYPE html>
+      <html>
+        <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
+          <style>
+            body { 
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+              line-height: 1.6; 
+              color: #333; 
+              margin: 0; 
+              padding: 0; 
+              background-color: #f4f4f4;
+            }
+            .container { 
+              max-width: 700px; 
+              margin: 20px auto; 
+              background-color: #ffffff;
+              border-radius: 8px;
+              overflow: hidden;
+              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+            .header { 
+              background-color: #20B2AA; 
+              color: #ffffff;
+              padding: 30px 20px; 
+              text-align: center;
+            }
+            .header h2 {
+              margin: 0;
+              font-size: 24px;
+              font-weight: 600;
+            }
+            .header p {
+              margin: 10px 0 0 0;
+              font-size: 14px;
+              opacity: 0.9;
+            }
+            .content { 
+              padding: 30px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin: 0;
+            }
+            table td {
+              padding: 15px;
+              border: 1px solid #dee2e6;
+              vertical-align: top;
+            }
+            .label-cell {
+              background-color: #f8f9fa;
+              font-weight: bold;
+              color: #495057;
+              width: 250px;
+            }
+            .value-cell {
+              background-color: #ffffff;
+              color: #212529;
+            }
+            .footer {
+              margin-top: 20px;
+              padding-top: 15px;
+              border-top: 1px solid #dee2e6;
+              color: #6c757d;
+              font-size: 12px;
+              text-align: center;
+            }
+            a {
+              color: #007bff;
+              text-decoration: none;
+            }
+            a:hover {
+              text-decoration: underline;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="container">
+            <div class="header">
+              <h2>Guest Profile Accessed</h2>
+              <p>A guest profile has been accessed</p>
+            </div>
+            <div class="content">
+              <table>
+                <tr>
+                  <td class="label-cell">Guest ID:</td>
+                  <td class="value-cell">${guestId}</td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Name:</td>
+                  <td class="value-cell"><strong>${name}</strong></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Email:</td>
+                  <td class="value-cell"><a href="mailto:${email}">${email}</a></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Mobile:</td>
+                  <td class="value-cell"><a href="tel:${mobile}">${mobile}</a></td>
+                </tr>
+                <tr>
+                  <td class="label-cell">First Name:</td>
+                  <td class="value-cell">${firstName || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Last Name:</td>
+                  <td class="value-cell">${lastName || 'N/A'}</td>
+                </tr>
+                <tr>
+                  <td class="label-cell">Status:</td>
+                  <td class="value-cell">Accessed</td>
+                </tr>
+              </table>
+              <div class="footer">
+                <p>Timestamp: ${timestamp}</p>
+                <p style="margin-top: 10px; font-style: italic;">
+                  <strong>Note:</strong> This is an automated notification from the admin booking system.
+                </p>
+              </div>
+            </div>
+          </div>
+        </body>
+      </html>
+    `;
   }
 
   /**

@@ -11,11 +11,13 @@ import { BookingTestimonialController } from '@/booking/booking-testimonial.cont
 import { BookingTestimonialService } from '@/booking/booking-testimonial.service';
 import { AdminBookingController } from './admin-booking/admin-booking.controller';
 import { AdminBookingService } from './admin-booking/admin-booking.service';
+import { AdminBookingGuestModule } from './admin-booking-guest/admin-booking-guest.module';
 
 @Module({
   imports: [
     BookingsModule,
     GuestsModule,
+    AdminBookingGuestModule,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // StaffUsersModule,
   ],

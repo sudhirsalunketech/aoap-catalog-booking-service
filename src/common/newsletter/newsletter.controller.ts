@@ -1,13 +1,16 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBody,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -16,6 +19,7 @@ import {
   SubscribeNewsletterResponseDto,
   UnsubscribeNewsletterDto,
   UnsubscribeNewsletterResponseDto,
+  FilterNewsletterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { NewsletterService } from './newsletter.service';
@@ -136,6 +140,69 @@ export class NewsletterController {
     });
 
     return await this.newsletterService.unsubscribeNewsletter(dto);
+  }
+
+  @Get('subscribe')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get newsletter subscriptions with filters',
+    description:
+      'Retrieve newsletter subscriptions with optional filters, pagination, and sorting. Supports filtering by email, name, consents, active status, date range, and more.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Paginated list of newsletter subscriptions with filters applied',
+    schema: {
+      type: 'object',
+      properties: {
+        data: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              subscriptionId: { type: 'string', example: '123' },
+              name: { type: 'string', example: 'John Doe' },
+              email: { type: 'string', example: 'john.doe@example.com' },
+              smsConsent: { type: 'boolean', example: true },
+              privacyConsent: { type: 'boolean', example: true },
+              isActive: { type: 'boolean', example: true },
+              createdAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+              updatedAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+            },
+          },
+        },
+        pagination: {
+          type: 'object',
+          properties: {
+            page: { type: 'number', example: 1 },
+            limit: { type: 'number', example: 10 },
+            total: { type: 'number', example: 100 },
+            totalPages: { type: 'number', example: 10 },
+            hasNext: { type: 'boolean', example: true },
+            hasPrevious: { type: 'boolean', example: false },
+          },
+        },
+      },
+    },
+  })
+  async getSubscriptions(
+    @Query() filterDto: FilterNewsletterDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    this.logger.log('Newsletter subscriptions requested with filters', this.context, {
+      filters: filterDto,
+    });
+
+    return await this.newsletterService.getSubscriptionsWithFilters(filterDto);
   }
 }
 

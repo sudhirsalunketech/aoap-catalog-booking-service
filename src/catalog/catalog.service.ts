@@ -47,47 +47,86 @@ export class ProductCatalogService {
       | 'date' = 'date',
     sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
-    const safeLimit = Math.max(1, Number(limit) || 10);
-
-    // Calculate offset
-    let safeOffset: number;
-    if (offset !== undefined && !isNaN(Number(offset))) {
-      safeOffset = Math.max(0, Number(offset));
-    } else {
-      const safePage = Math.max(1, Number(page) || 1);
-      safeOffset = (safePage - 1) * safeLimit;
-    }
-
-    const result = await this.productCatalogRepo.findFiltered(
+    this.logger.log('Fetching filtered catalog', this.context, {
       category,
       subCategory,
       productCode,
       search,
-      safeLimit,
-      safeOffset,
+      limit,
+      page,
+      offset,
       sortBy,
       sortOrder,
-    );
+    });
 
-    const cleanedData = this.cleanProductOutput(result.data);
+    try {
+      const safeLimit = Math.max(1, Number(limit) || 10);
 
-    // Calculate total unit count across all products
-    const totalUnitCount = cleanedData.reduce(
-      (sum, product) => sum + (product.unitCount || 0),
-      0,
-    );
+      // Calculate offset
+      let safeOffset: number;
+      if (offset !== undefined && !isNaN(Number(offset))) {
+        safeOffset = Math.max(0, Number(offset));
+      } else {
+        const safePage = Math.max(1, Number(page) || 1);
+        safeOffset = (safePage - 1) * safeLimit;
+      }
 
-    this.logger.log(
-      'Filtered catalog fetched successfully',
-      this.context,
-      result,
-    );
+      this.logger.log('Fetching filtered products from repository', this.context, {
+        safeLimit,
+        safeOffset,
+      });
 
-    return {
-      pagination: result.pagination,
-      data: cleanedData,
-      totalUnitCount,
-    };
+      const result = await this.productCatalogRepo.findFiltered(
+        category,
+        subCategory,
+        productCode,
+        search,
+        safeLimit,
+        safeOffset,
+        sortBy,
+        sortOrder,
+      );
+
+      const cleanedData = this.cleanProductOutput(result.data);
+
+      // Calculate total unit count across all products
+      const totalUnitCount = cleanedData.reduce(
+        (sum, product) => sum + (product.unitCount || 0),
+        0,
+      );
+
+      this.logger.log(
+        'Filtered catalog fetched successfully',
+        this.context,
+        {
+          dataCount: cleanedData.length,
+          totalUnitCount,
+          pagination: result.pagination,
+        },
+      );
+
+      return {
+        pagination: result.pagination,
+        data: cleanedData,
+        totalUnitCount,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch filtered catalog',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          category,
+          subCategory,
+          productCode,
+          search,
+          limit,
+          page,
+          offset,
+        },
+      );
+      throw error;
+    }
   }
 
   async productBasicInfo(limit?: number, offset?: number) {
@@ -95,12 +134,30 @@ export class ProductCatalogService {
       limit,
       offset,
     });
-    const result = await this.productCatalogRepo.findAllActiveProducts(
-      limit,
-      offset,
-    );
-    this.logger.log('Basic product info fetched', this.context, result);
-    return result;
+
+    try {
+      const result = await this.productCatalogRepo.findAllActiveProducts(
+        limit,
+        offset,
+      );
+
+      this.logger.log('Basic product info fetched successfully', this.context, {
+        dataCount: result.data.length,
+        total: result.total,
+        limit,
+        offset,
+      });
+
+      return result;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch basic product info',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { limit, offset },
+      );
+      throw error;
+    }
   }
 
   async getProductDetail(productId: number) {

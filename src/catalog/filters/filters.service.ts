@@ -1,25 +1,46 @@
-import { FiltersRepo, GetFiltersResponseDto } from '@aoap/aoap-data-layer';
+import {
+  FiltersRepo,
+  GetFiltersResponseDto,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 
 @Injectable()
 export class FiltersService {
-  constructor(private readonly filtersRepo: FiltersRepo) {}
+  private readonly context = FiltersService.name;
+
+  constructor(
+    private readonly filtersRepo: FiltersRepo,
+    private readonly logger: WinstonLogger,
+  ) {}
 
   async getFilters(): Promise<GetFiltersResponseDto> {
-    // Business Logic: Get all filter data in parallel
-    const [
-      productCodes,
-      pricingCalendars,
-      priceMatrices,
-      baseRates,
-      amenities,
-    ] = await Promise.all([
-      this.filtersRepo.getActiveProductCodes(),
-      this.filtersRepo.getPricingCalendars(),
-      this.filtersRepo.getPriceMatrices(),
-      this.filtersRepo.getBaseRates(),
-      this.filtersRepo.getActiveAmenities(),
-    ]);
+    this.logger.log('Fetching filters data', this.context);
+
+    try {
+      // Business Logic: Get all filter data in parallel
+      this.logger.log('Fetching filter data in parallel', this.context);
+      const [
+        productCodes,
+        pricingCalendars,
+        priceMatrices,
+        baseRates,
+        amenities,
+      ] = await Promise.all([
+        this.filtersRepo.getActiveProductCodes(),
+        this.filtersRepo.getPricingCalendars(),
+        this.filtersRepo.getPriceMatrices(),
+        this.filtersRepo.getBaseRates(),
+        this.filtersRepo.getActiveAmenities(),
+      ]);
+
+      this.logger.log('Filter data fetched successfully', this.context, {
+        productCodesCount: productCodes.length,
+        pricingCalendarsCount: pricingCalendars.length,
+        priceMatricesCount: priceMatrices.length,
+        baseRatesCount: baseRates.length,
+        amenitiesCount: amenities.length,
+      });
 
     // Business Logic: Get product codes array for catalog lookup
     const productCodesArray = productCodes.map((pc) => pc.productCode);
@@ -79,10 +100,26 @@ export class FiltersService {
       description: amenity.description || undefined,
     }));
 
-    return {
+    const response = {
       typesOfStay,
       priceRange,
       amenities: amenityOptions,
     };
+
+    this.logger.log('Filters response prepared successfully', this.context, {
+      typesOfStayCount: typesOfStay.length,
+      priceRange,
+      amenitiesCount: amenityOptions.length,
+    });
+
+    return response;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch filters data',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+      );
+      throw error;
+    }
   }
 }

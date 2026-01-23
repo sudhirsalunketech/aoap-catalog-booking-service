@@ -3,6 +3,7 @@ import {
   ContactFormRepo,
   SubmitContactDto,
   SubmitContactResponseDto,
+  FilterContactDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -106,6 +107,52 @@ export class ContactService {
         this.context,
       );
       return [];
+    }
+  }
+
+  /**
+   * Get contact form submissions with filters and pagination
+   */
+  async getSubmissionsWithFilters(
+    filterDto: FilterContactDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    try {
+      const result = await this.contactFormRepo.findWithFilters(filterDto);
+      return {
+        data: result.data.map((sub) => ({
+          contactId: sub.contactId,
+          firstName: sub.firstName,
+          lastName: sub.lastName,
+          phoneNo: sub.phoneNo,
+          email: sub.email,
+          message: sub.message,
+          smsConsent: sub.smsConsent,
+          privacyConsent: sub.privacyConsent,
+          status: sub.status,
+          isActive: sub.isActive,
+          createdAt: sub.createdAt.toISOString(),
+          updatedAt: sub.updatedAt.toISOString(),
+        })),
+        pagination: result.pagination,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to read contact submissions with filters from database',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { filters: filterDto },
+      );
+      throw error;
     }
   }
 
