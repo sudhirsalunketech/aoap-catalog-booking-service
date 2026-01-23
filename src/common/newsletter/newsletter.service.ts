@@ -5,6 +5,7 @@ import {
   SubscribeNewsletterResponseDto,
   UnsubscribeNewsletterDto,
   UnsubscribeNewsletterResponseDto,
+  FilterNewsletterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -562,5 +563,47 @@ export class NewsletterService {
         </body>
       </html>
     `;
+  }
+
+  /**
+   * Get newsletter subscriptions with filters and pagination
+   */
+  async getSubscriptionsWithFilters(
+    filterDto: FilterNewsletterDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    try {
+      const result = await this.newsletterRepo.findWithFilters(filterDto);
+      return {
+        data: result.data.map((sub) => ({
+          subscriptionId: sub.subscriptionId,
+          name: sub.name,
+          email: sub.email,
+          smsConsent: sub.smsConsent,
+          privacyConsent: sub.privacyConsent,
+          isActive: sub.isActive,
+          createdAt: sub.createdAt.toISOString(),
+          updatedAt: sub.updatedAt.toISOString(),
+        })),
+        pagination: result.pagination,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to read newsletter subscriptions with filters from database',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { filters: filterDto },
+      );
+      throw error;
+    }
   }
 }

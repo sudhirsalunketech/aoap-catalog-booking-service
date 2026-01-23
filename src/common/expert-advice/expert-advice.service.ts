@@ -1,6 +1,7 @@
 import {
   SubmitExpertAdviceDto,
   SubmitExpertAdviceResponseDto,
+  FilterExpertAdviceDto,
   WinstonLogger,
   ExpertAdviceRepo,
 } from '@aoap/aoap-data-layer';
@@ -332,6 +333,55 @@ export class ExpertAdviceService {
         </body>
       </html>
     `;
+  }
+
+  /**
+   * Get expert advice requests with filters and pagination
+   */
+  async getRequestsWithFilters(
+    filterDto: FilterExpertAdviceDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    try {
+      const result = await this.expertAdviceRepo.findWithFilters(filterDto);
+      return {
+        data: result.data.map((req) => ({
+          requestId: req.requestId,
+          name: req.name,
+          email: req.email,
+          phone: req.phone,
+          groupSize: req.groupSize,
+          tripType: req.tripType,
+          sxsExperience: req.sxsExperience,
+          priority: req.priority,
+          status: req.status,
+          smsConsent: req.smsConsent,
+          privacyConsent: req.privacyConsent,
+          isActive: req.isActive,
+          responseNotes: req.responseNotes,
+          createdAt: req.createdAt.toISOString(),
+          updatedAt: req.updatedAt.toISOString(),
+        })),
+        pagination: result.pagination,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to read expert advice requests with filters from database',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { filters: filterDto },
+      );
+      throw error;
+    }
   }
 }
 

@@ -1,6 +1,7 @@
 import {
   SubmitContactDto,
   SubmitContactResponseDto,
+  FilterContactDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
@@ -10,8 +11,15 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Query,
 } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ContactService } from './contact.service';
 
 @ApiTags('Contact')
@@ -87,33 +95,67 @@ export class ContactController {
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Get all contact form submissions',
-    description: 'Retrieve all contact form submissions from the log file.',
+    summary: 'Get contact form submissions with filters',
+    description:
+      'Retrieve contact form submissions with optional filters, pagination, and sorting. Supports filtering by email, name, phone, status, consents, date range, and more.',
   })
   @ApiResponse({
     status: 200,
-    description: 'List of contact form submissions',
+    description: 'Paginated list of contact form submissions with filters applied',
     schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id: { type: 'string', example: '1705324800000-abc123def' },
-          timestamp: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
-          firstName: { type: 'string', example: 'John' },
-          lastName: { type: 'string', example: 'Doe' },
-          phoneNo: { type: 'string', example: '+11234567890' },
-          email: { type: 'string', example: 'john.doe@example.com' },
-          message: { type: 'string', example: 'I would like to know more...' },
-          smsConsent: { type: 'boolean', example: true },
-          privacyConsent: { type: 'boolean', example: true },
+      type: 'object',
+      properties: {
+        data: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              contactId: { type: 'string', example: '123' },
+              firstName: { type: 'string', example: 'John' },
+              lastName: { type: 'string', example: 'Doe' },
+              phoneNo: { type: 'string', example: '+11234567890' },
+              email: { type: 'string', example: 'john.doe@example.com' },
+              message: { type: 'string', example: 'I would like to know more...' },
+              smsConsent: { type: 'boolean', example: true },
+              privacyConsent: { type: 'boolean', example: true },
+              status: { type: 'string', example: 'PENDING' },
+              isActive: { type: 'boolean', example: true },
+              createdAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+              updatedAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+            },
+          },
+        },
+        pagination: {
+          type: 'object',
+          properties: {
+            page: { type: 'number', example: 1 },
+            limit: { type: 'number', example: 10 },
+            total: { type: 'number', example: 100 },
+            totalPages: { type: 'number', example: 10 },
+            hasNext: { type: 'boolean', example: true },
+            hasPrevious: { type: 'boolean', example: false },
+          },
         },
       },
     },
   })
-  async getSubmissions(): Promise<any[]> {
-    this.logger.log('Contact form submissions requested', this.context);
+  async getSubmissions(
+    @Query() filterDto: FilterContactDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    this.logger.log('Contact form submissions requested with filters', this.context, {
+      filters: filterDto,
+    });
 
-    return await this.contactService.getAllSubmissions();
+    return await this.contactService.getSubmissionsWithFilters(filterDto);
   }
 }

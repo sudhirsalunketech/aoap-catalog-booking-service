@@ -2,6 +2,8 @@ import { concernConfig } from '@/config/config';
 import {
   SubmitConcernDto,
   SubmitConcernResponseDto,
+  FilterConcernDto,
+  ConcernFormRepo,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -16,6 +18,7 @@ export class ConcernService {
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
+    private readonly concernFormRepo: ConcernFormRepo,
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
@@ -34,30 +37,90 @@ export class ConcernService {
       hasFiles: !!fileUrls?.length,
     });
 
-    // TODO: Once table is created, add database insert logic here
-    // For now, just return success response
+    try {
+      // Save to database
+      const submission = await this.concernFormRepo.submitConcernForm(dto, fileUrls);
 
-    const response: SubmitConcernResponseDto = {
-      success: true,
-      message:
-        'Your concern has been submitted successfully. Our management team will review it shortly.',
-      submittedAt: new Date().toISOString(),
-    };
+      const response: SubmitConcernResponseDto = {
+        success: true,
+        message:
+          'Your concern has been submitted successfully. Our management team will review it shortly.',
+        submittedAt: submission.createdAt.toISOString(),
+      };
 
-    this.logger.log('Concern submitted successfully', this.context, response);
+      this.logger.log('Concern submitted successfully', this.context, {
+        concernId: submission.concernId,
+        submittedAt: response.submittedAt,
+      });
 
-    // Send email notification to admin in background (fire and forget)
-    this.sendAdminNotification(dto, fileUrls).catch((error) => {
-      // Log error but don't fail the request
+      // Send email notification to admin in background (fire and forget)
+      this.sendAdminNotification(dto, fileUrls).catch((error) => {
+        // Log error but don't fail the request
+        this.logger.error(
+          'Failed to send admin notification email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { concern: dto },
+        );
+      });
+
+      return response;
+    } catch (error) {
       this.logger.error(
-        'Failed to send admin notification email',
+        'Failed to process concern submission',
         error instanceof Error ? error.stack : String(error),
         this.context,
         { concern: dto },
       );
-    });
+      throw error;
+    }
+  }
 
-    return response;
+  /**
+   * Get concern form submissions with filters and pagination
+   */
+  async getConcernsWithFilters(
+    filterDto: FilterConcernDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    try {
+      const result = await this.concernFormRepo.findWithFilters(filterDto);
+      return {
+        data: result.data.map((concern) => ({
+          concernId: concern.concernId,
+          firstName: concern.firstName,
+          lastName: concern.lastName,
+          phoneNumber: concern.phoneNumber,
+          email: concern.email,
+          typeOfConcern: concern.typeOfConcern,
+          description: concern.description,
+          fileUrls: concern.fileUrls,
+          privacyConsent: concern.privacyConsent,
+          status: concern.status,
+          isActive: concern.isActive,
+          createdAt: concern.createdAt.toISOString(),
+          updatedAt: concern.updatedAt.toISOString(),
+        })),
+        pagination: result.pagination,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to read concern submissions with filters from database',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { filters: filterDto },
+      );
+      throw error;
+    }
   }
 
   /**
