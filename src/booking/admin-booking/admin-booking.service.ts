@@ -10,6 +10,7 @@ import {
   Guest,
   GuestProfile,
   GuestsRepo,
+  UserBookingSummaryDto,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
   WinstonLogger,
@@ -38,11 +39,15 @@ export class AdminBookingService {
   ) {}
 
   /**
-   * Check if guest exists by email or mobile
+   * Check if guest exists by email or mobile and return guest with past/active bookings
    * @param dto - AdminBookingCheckGuestDto containing email or mobile
-   * @returns Guest data with profile if found, null otherwise
+   * @returns Guest data with profile and past/active bookings if found; otherwise guest null with empty bookings
    */
-  async checkGuest(dto: AdminBookingCheckGuestDto): Promise<Guest | null> {
+  async checkGuest(dto: AdminBookingCheckGuestDto): Promise<{
+    guest: Guest | null;
+    pastBookings: UserBookingSummaryDto[];
+    activeBookings: UserBookingSummaryDto[];
+  }> {
     if (!dto.email && !dto.mobile) {
       throw new BadRequestException(
         'Either email or mobile must be provided to check guest',
@@ -60,12 +65,37 @@ export class AdminBookingService {
       dto.mobile,
     );
 
+    let pastBookings: UserBookingSummaryDto[] = [];
+    let activeBookings: UserBookingSummaryDto[] = [];
+
     if (guest) {
       this.logger.log('Guest found for admin booking', this.context, {
         guestId: guest.guestId,
         email: guest.email,
         mobile: guest.mobile,
       });
+
+      try {
+        const bookingList = await this.bookingsRepo.getUserBookings(
+          guest.guestId,
+        );
+        pastBookings = bookingList.past ?? [];
+        activeBookings = bookingList.active ?? [];
+        this.logger.log('Fetched guest bookings for check-guest', this.context, {
+          guestId: guest.guestId,
+          pastCount: pastBookings.length,
+          activeCount: activeBookings.length,
+        });
+      } catch (err) {
+        this.logger.warn(
+          'Failed to fetch guest bookings for check-guest',
+          this.context,
+          {
+            guestId: guest.guestId,
+            error: err instanceof Error ? err.message : String(err),
+          },
+        );
+      }
     } else {
       this.logger.log('Guest not found for admin booking', this.context, {
         email: dto.email,
@@ -73,7 +103,11 @@ export class AdminBookingService {
       });
     }
 
-    return guest;
+    return {
+      guest,
+      pastBookings,
+      activeBookings,
+    };
   }
 
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
@@ -991,8 +1025,12 @@ export class AdminBookingService {
     // Send email notifications to guest and admin
     await this.sendBookingNotifications(bookingDetail, guestForNotification);
 
-    // Send guest profile access notification
-    await this.sendGuestProfileAccessNotification(guestForNotification, guestWithProfile);
+    // Send add-booking guest profile details notification (with booking code)
+    await this.sendGuestProfileAccessNotification(
+      guestForNotification,
+      guestWithProfile,
+      savedBooking.bookingCode,
+    );
 
     return savedBooking;
   }
@@ -1197,7 +1235,7 @@ export class AdminBookingService {
       ? formatDateShort(bookingDetail.checkOutDate)
       : '';
 
-    // Build units HTML
+    // Build units HTML (with one product/unit image per card)
     let unitsHtml = '';
     if (bookingDetail.units && bookingDetail.units.length > 0) {
       bookingDetail.units.forEach((unit: any) => {
@@ -1211,9 +1249,22 @@ export class AdminBookingService {
           : 'N/A';
         const guestsCount = unit.guestsCount || 0;
         const quantity = unit.quantity || 1;
+        // First product/unit image: from productImages (DTO) or product.images/product.media
+        const firstImageUrl =
+          unit.productImages?.[0]?.url ??
+          (Array.isArray(unit.product?.images)
+            ? (typeof unit.product.images[0] === 'string'
+                ? unit.product.images[0]
+                : unit.product.images[0]?.url)
+            : null);
+        const imageHtml =
+          firstImageUrl ?
+            `<img src="${firstImageUrl}" alt="${productName}" style="width: 100%; max-width: 320px; height: auto; border-radius: 8px; margin-bottom: 15px; display: block; object-fit: cover;" />`
+          : '';
 
         unitsHtml += `
           <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px; background-color: #ffffff;">
+            ${imageHtml}
             <h3 style="color: #2c3e50; margin-top: 0; margin-bottom: 15px; font-size: 18px;">${productName}</h3>
             <p style="margin: 8px 0; color: #555;"><strong>Unit:</strong> ${unitName}</p>
             <p style="margin: 8px 0; color: #555;"><strong>Check-in Date:</strong> ${startDate}</p>
@@ -1303,7 +1354,7 @@ export class AdminBookingService {
     const adminNotificationPayload = {
       to: [adminEmail],
       type: 'EMAIL',
-      subject: 'New Booking Created - Booking #{{bookingCode}}',
+      subject: 'Booking Information Received - Booking #{{bookingCode}}',
       content: `
         <html>
           <head>
@@ -1314,12 +1365,12 @@ export class AdminBookingService {
             <div style="max-width: 600px; margin: 0 auto; padding: 0; background-color: #ffffff;">
               <!-- Header -->
               <div style="background-color: #2c3e50; padding: 30px 20px; border-bottom: 1px solid #e0e0e0;">
-                <h1 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: 600;">New Booking Created</h1>
+                <h1 style="color: #ffffff; margin: 0; font-size: 28px; font-weight: 600;">Booking Information Received</h1>
               </div>
               
               <!-- Content -->
               <div style="padding: 30px 20px;">
-                <p style="margin: 0 0 20px 0; font-size: 16px; color: #555555;">A new booking has been created:</p>
+                <p style="margin: 0 0 20px 0; font-size: 16px; color: #555555;">Booking / inquiry details received:</p>
                 
                 <!-- Booking Summary Box -->
                 <div style="background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 25px 0;">
@@ -1453,13 +1504,15 @@ export class AdminBookingService {
   }
 
   /**
-   * Send email notification when guest profile is accessed during booking creation
+   * Send email notification with guest profile details when a booking is added
    * @param guest - Guest entity
    * @param profile - Guest profile entity (optional)
+   * @param bookingCode - Booking code (optional, when sent from add-booking flow)
    */
   private async sendGuestProfileAccessNotification(
     guest: Guest,
     profile?: GuestProfile | null,
+    bookingCode?: string,
   ): Promise<void> {
     const notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
@@ -1487,21 +1540,21 @@ export class AdminBookingService {
       hour12: true,
     });
 
-    // Build email content
+    // Build email content (add-booking guest profile details with booking code)
     const emailContent = this.buildGuestProfileAccessEmailContent(
-      guestId,
       fullName,
       email,
       mobile,
-      firstName,
-      lastName,
       timestamp,
+      bookingCode,
     );
 
     const notificationPayload = {
       to: [adminEmail],
       type: 'EMAIL',
-      subject: 'Guest Profile Accessed',
+      subject: bookingCode
+        ? `Add Booking - Guest Profile Details (${bookingCode})`
+        : 'Add Booking - Guest Profile Details',
       content: emailContent,
       keywords: {
         guestId,
@@ -1511,17 +1564,19 @@ export class AdminBookingService {
         firstName,
         lastName,
         timestamp,
+        bookingCode: bookingCode || '',
       },
     };
 
     // Send notification
     this.logger.log(
-      'Sending guest profile access notification to admin',
+      'Sending add booking guest profile details notification to admin',
       this.context,
       {
         adminEmail,
         guestId,
         email,
+        bookingCode: bookingCode || undefined,
       },
     );
 
@@ -1538,7 +1593,7 @@ export class AdminBookingService {
       )
       .then((response) => {
         this.logger.log(
-          'Guest profile access notification sent successfully',
+          'Add booking guest profile details notification sent successfully',
           this.context,
           {
             adminEmail,
@@ -1554,7 +1609,7 @@ export class AdminBookingService {
         const errorStatus = error?.response?.status || 'N/A';
 
         this.logger.error(
-          'Failed to send guest profile access notification',
+          'Failed to send add booking guest profile details notification',
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
@@ -1569,17 +1624,25 @@ export class AdminBookingService {
   }
 
   /**
-   * Build HTML email content for guest profile access notification
+   * Build HTML email content for add-booking guest profile details (with optional booking code)
    */
   private buildGuestProfileAccessEmailContent(
-    guestId: string,
     name: string,
     email: string,
     mobile: string,
-    firstName: string,
-    lastName: string,
     timestamp: string,
+    bookingCode?: string,
   ): string {
+    const introLine = bookingCode
+      ? `Guest profile details for booking <strong>${bookingCode}</strong>.`
+      : 'Guest profile details for add booking.';
+    const bookingCodeRow = bookingCode
+      ? `
+                <tr>
+                  <td class="label-cell">Booking Code:</td>
+                  <td class="value-cell"><strong>${bookingCode}</strong></td>
+                </tr>`
+      : '';
     return `
       <!DOCTYPE html>
       <html>
@@ -1662,15 +1725,12 @@ export class AdminBookingService {
         <body>
           <div class="container">
             <div class="header">
-              <h2>Guest Profile Accessed</h2>
-              <p>A guest profile has been accessed</p>
+              <h2>Add Booking - Guest Profile Details</h2>
+              <p>${introLine}</p>
             </div>
             <div class="content">
               <table>
-                <tr>
-                  <td class="label-cell">Guest ID:</td>
-                  <td class="value-cell">${guestId}</td>
-                </tr>
+                ${bookingCodeRow}
                 <tr>
                   <td class="label-cell">Name:</td>
                   <td class="value-cell"><strong>${name}</strong></td>
@@ -1682,18 +1742,6 @@ export class AdminBookingService {
                 <tr>
                   <td class="label-cell">Mobile:</td>
                   <td class="value-cell"><a href="tel:${mobile}">${mobile}</a></td>
-                </tr>
-                <tr>
-                  <td class="label-cell">First Name:</td>
-                  <td class="value-cell">${firstName || 'N/A'}</td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Last Name:</td>
-                  <td class="value-cell">${lastName || 'N/A'}</td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Status:</td>
-                  <td class="value-cell">Accessed</td>
                 </tr>
               </table>
               <div class="footer">
