@@ -43,7 +43,7 @@ export class AdminBookingController {
   @ApiOperation({
     summary: 'Check if guest exists by email or mobile',
     description:
-      'Fetches guest data if exists. Returns guest information with profile if found, otherwise returns null.',
+      'Fetches guest data if exists. Returns guest information with profile, past bookings (check-out before today), and active bookings (check-out today or later). Returns null guest and empty booking arrays when not found.',
   })
   @ApiQuery({
     name: 'email',
@@ -59,7 +59,8 @@ export class AdminBookingController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Guest found or not found',
+    description:
+      'Guest found or not found. When guest exists, includes past and active bookings.',
     schema: {
       type: 'object',
       properties: {
@@ -75,6 +76,46 @@ export class AdminBookingController {
             lastName: { type: 'string', example: 'Doe', nullable: true },
           },
         },
+        pastBookings: {
+          type: 'array',
+          description: 'Guest past bookings (check-out date before today)',
+          items: {
+            type: 'object',
+            properties: {
+              bookingId: { type: 'number' },
+              status: { type: 'string' },
+              checkInDate: { type: 'string', format: 'date-time' },
+              checkOutDate: { type: 'string', format: 'date-time' },
+              totalGuests: { type: 'number' },
+              nights: { type: 'number' },
+              days: { type: 'number' },
+              isBalancePaid: { type: 'boolean' },
+              financials: { type: 'object' },
+              rewardPointsEarned: { type: 'number' },
+              items: { type: 'array' },
+            },
+          },
+        },
+        activeBookings: {
+          type: 'array',
+          description: 'Guest active bookings (check-out date today or later)',
+          items: {
+            type: 'object',
+            properties: {
+              bookingId: { type: 'number' },
+              status: { type: 'string' },
+              checkInDate: { type: 'string', format: 'date-time' },
+              checkOutDate: { type: 'string', format: 'date-time' },
+              totalGuests: { type: 'number' },
+              nights: { type: 'number' },
+              days: { type: 'number' },
+              isBalancePaid: { type: 'boolean' },
+              financials: { type: 'object' },
+              rewardPointsEarned: { type: 'number' },
+              items: { type: 'array' },
+            },
+          },
+        },
       },
     },
   })
@@ -87,24 +128,28 @@ export class AdminBookingController {
       throw new BadRequestException('Either email or mobile must be provided');
     }
 
-    const guest = await this.adminBookingService.checkGuest(query);
+    const result = await this.adminBookingService.checkGuest(query);
 
-    if (guest) {
+    if (result.guest) {
       return {
         exists: true,
         guest: {
-          guestId: guest.guestId,
-          email: guest.email,
-          mobile: guest.mobile,
-          firstName: guest.profile?.firstName || null,
-          lastName: guest.profile?.lastName || null,
+          guestId: result.guest.guestId,
+          email: result.guest.email,
+          mobile: result.guest.mobile,
+          firstName: result.guest.profile?.firstName || null,
+          lastName: result.guest.profile?.lastName || null,
         },
+        pastBookings: result.pastBookings ?? [],
+        activeBookings: result.activeBookings ?? [],
       };
     }
 
     return {
       exists: false,
       guest: null,
+      pastBookings: [],
+      activeBookings: [],
     };
   }
 
