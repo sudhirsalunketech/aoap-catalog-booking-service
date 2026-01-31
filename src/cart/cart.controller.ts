@@ -86,7 +86,7 @@ export class CartController {
         summary: 'Adding a new product to cart (creates new cart session)',
         description:
           'Use this format when adding a product for the first time. Creates a new cart session and cart item. ' +
-          'No cartId provided = new cart session created.',
+          'No cartId provided = new cart session created. attribute is required (adult, child, pet; pet max 5).',
         value: {
           productId: '3',
           unitId: '1',
@@ -95,6 +95,7 @@ export class CartController {
           startDate: '2025-12-24',
           endDate: '2025-12-27',
           guestsCount: 2,
+          attribute: { adult: 1, child: 1, pet: 0 },
         },
       },
       'Example 1b: Single Item - Add to Existing Cart (cartId provided)': {
@@ -111,6 +112,7 @@ export class CartController {
           startDate: '2025-12-24',
           endDate: '2025-12-27',
           guestsCount: 2,
+          attribute: { adult: 1, child: 1, pet: 0 },
         },
       },
       'Example 2: Single Item - Update Existing Product': {
@@ -127,6 +129,7 @@ export class CartController {
           startDate: '2025-12-24', // Same dates as existing item
           endDate: '2025-12-27', // Same dates as existing item
           guestsCount: 2,
+          attribute: { adult: 2, child: 0, pet: 1 },
         },
       },
       'Example 3: Single Item - Add Same Product Different Dates': {
@@ -142,6 +145,7 @@ export class CartController {
           startDate: '2025-12-24', // Different dates = new item
           endDate: '2025-12-27', // Different dates = new item
           guestsCount: 2,
+          attribute: { adult: 1, child: 1, pet: 0 },
         },
       },
       'Example 4: Multiple Items - Add Multiple New Products': {
@@ -149,7 +153,7 @@ export class CartController {
         description:
           'Add multiple products in one API call. Each product is checked individually - ' +
           'if it exists (same productId + unitId + dates), it updates; otherwise, it adds new. ' +
-          'Note: guestsCount is validated against product attributes.people value.',
+          'attribute is required per item (adult, child, pet; pet max 5).',
         value: {
           items: [
             {
@@ -159,6 +163,7 @@ export class CartController {
               durationUnit: 'day',
               startDate: '2025-12-24',
               endDate: '2025-12-27',
+              attribute: { adult: 1, child: 1, pet: 0 },
               guestsCount: 2, // Must be <= product.attributes.people (e.g., 4)
             },
             {
@@ -168,7 +173,8 @@ export class CartController {
               durationUnit: 'day',
               startDate: '2025-12-24',
               endDate: '2025-12-27',
-              guestsCount: 1, // Must be <= product.attributes.people
+              guestsCount: 1,
+              attribute: { adult: 1, child: 0, pet: 0 },
             },
           ],
         },
@@ -177,37 +183,38 @@ export class CartController {
         summary: 'Adding multiple units of the same product',
         description:
           'Example showing how to add multiple units from the same product. ' +
-          'Each unit is validated separately. Product attributes.people defines max capacity per unit. ' +
-          'Example: Product with attributes { "people": 4, "bundles": 6, "all_inc_package": ["PACKAGE_GOLD"] } ' +
-          'means each unit can accommodate maximum 4 guests.',
+          'Each unit is validated separately. attribute is required per item (adult, child, pet; pet max 5).',
         value: {
           items: [
             {
-              productId: '3', // Product with attributes.people = 4
-              unitId: '1', // Unit D1
+              productId: '3',
+              unitId: '1',
               quantity: 1,
               durationUnit: 'day',
               startDate: '2025-12-24',
               endDate: '2025-12-27',
-              guestsCount: 4, // Valid: 4 <= 4 (product.attributes.people)
+              guestsCount: 4,
+              attribute: { adult: 2, child: 2, pet: 0 },
             },
             {
-              productId: '3', // Same product
-              unitId: '2', // Unit D2
+              productId: '3',
+              unitId: '2',
               quantity: 1,
               durationUnit: 'day',
               startDate: '2025-12-24',
               endDate: '2025-12-27',
-              guestsCount: 3, // Valid: 3 <= 4
+              guestsCount: 3,
+              attribute: { adult: 2, child: 1, pet: 0 },
             },
             {
-              productId: '3', // Same product
-              unitId: '3', // Unit D3
+              productId: '3',
+              unitId: '3',
               quantity: 1,
               durationUnit: 'day',
               startDate: '2025-12-24',
               endDate: '2025-12-27',
-              guestsCount: 2, // Valid: 2 <= 4
+              guestsCount: 2,
+              attribute: { adult: 1, child: 1, pet: 0 },
             },
           ],
         },
@@ -227,6 +234,7 @@ export class CartController {
               startDate: '2025-12-24', // Same as existing item = UPDATE
               endDate: '2025-12-27', // Same as existing item = UPDATE
               guestsCount: 2,
+              attribute: { adult: 1, child: 1, pet: 0 },
             },
             {
               productId: '4', // New product - will be ADDED as new item
@@ -236,6 +244,7 @@ export class CartController {
               startDate: '2025-12-24',
               endDate: '2025-12-27',
               guestsCount: 1,
+              attribute: { adult: 1, child: 0, pet: 0 },
             },
           ],
         },

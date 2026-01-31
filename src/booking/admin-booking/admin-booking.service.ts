@@ -1249,6 +1249,16 @@ export class AdminBookingService {
           : 'N/A';
         const guestsCount = unit.guestsCount || 0;
         const quantity = unit.quantity || 1;
+        // Attribute per unit: adult, child, pet (order: adult, child, pet)
+        const attr = unit.attribute ?? {};
+        const attrParts: string[] = [];
+        if (attr.adult != null) attrParts.push(`adult: ${attr.adult}`);
+        if (attr.child != null) attrParts.push(`child: ${attr.child}`);
+        if (attr.pet != null) attrParts.push(`pet: ${attr.pet}`);
+        const attributeLine =
+          attrParts.length > 0
+            ? `<p style="margin: 8px 0; color: #555;"><strong>Guest details:</strong> ${attrParts.join(', ')}</p>`
+            : '';
         // First product/unit image: from productImages (DTO) or product.images/product.media
         const firstImageUrl =
           unit.productImages?.[0]?.url ??
@@ -1271,6 +1281,7 @@ export class AdminBookingService {
             <p style="margin: 8px 0; color: #555;"><strong>Check-out Date:</strong> ${endDate}</p>
             <p style="margin: 8px 0; color: #555;"><strong>Number of Guests:</strong> ${guestsCount}</p>
             <p style="margin: 8px 0; color: #555;"><strong>Quantity:</strong> ${quantity}</p>
+            ${attributeLine}
           </div>
         `;
       });

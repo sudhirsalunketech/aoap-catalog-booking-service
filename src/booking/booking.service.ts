@@ -153,6 +153,16 @@ export class BookingService {
               : 'N/A';
             const guestsCount = unit.guestsCount || 0;
             const quantity = unit.quantity || 1;
+            // Attribute per unit: adult, child, pet (order: adult, child, pet)
+            const attr = unit.attribute ?? {};
+            const attrParts: string[] = [];
+            if (attr.adult != null) attrParts.push(`adult: ${attr.adult}`);
+            if (attr.child != null) attrParts.push(`child: ${attr.child}`);
+            if (attr.pet != null) attrParts.push(`pet: ${attr.pet}`);
+            const attributeLine =
+              attrParts.length > 0
+                ? `<p style="margin: 8px 0; color: #555;"><strong>Guest details:</strong> ${attrParts.join(', ')}</p>`
+                : '';
 
             unitsHtml += `
               <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px; background-color: #ffffff;">
@@ -162,6 +172,7 @@ export class BookingService {
                 <p style="margin: 8px 0; color: #555;"><strong>Check-out Date:</strong> ${endDate}</p>
                 <p style="margin: 8px 0; color: #555;"><strong>Number of Guests:</strong> ${guestsCount}</p>
                 <p style="margin: 8px 0; color: #555;"><strong>Quantity:</strong> ${quantity}</p>
+                ${attributeLine}
               </div>
             `;
           });
