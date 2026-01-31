@@ -161,7 +161,7 @@ export class BookingService {
             if (attr.pet != null) attrParts.push(`pet: ${attr.pet}`);
             const attributeLine =
               attrParts.length > 0
-                ? `<p style="margin: 8px 0; color: #555;"><strong>Guest details:</strong> ${attrParts.join(', ')}</p>`
+                ? `<p style="margin: 8px 0; color: #555;"><strong>Guest Details:</strong> ${attrParts.join(', ')}</p>`
                 : '';
 
             unitsHtml += `
