@@ -15,6 +15,7 @@ import { CartModule } from './cart/cart.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
 import { CommonModule } from './common/common.module';
+import { MiscellaneousModule } from './miscellaneous/miscellaneous.module';
 import { PromoCouponApplicabilityModule } from './coupons/promo-coupon-applicability/promo-coupon-applicability.module';
 import { PromoRedemptionsModule } from './coupons/promo-redemptions/promo-redemptions.module';
 import { EventsModule } from './events/events.module';
@@ -29,6 +30,7 @@ import { MasterModule } from './master/master.module';
     }),
     PostgresConnectionModule.forRoot(),
     CatalogModule, // ✅ this handles ProductCatalogRepo + Service + Controller
+    MiscellaneousModule, // ✅ Miscellaneous modules (concern, contact, expert-advice, newsletter, group-booking)
     EventsModule,
     BookingModule,
     MasterModule,

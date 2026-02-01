@@ -1,63 +1,61 @@
-import { concernConfig } from '@/config/config';
 import {
-  ContactFormRepo,
-  SubmitContactDto,
-  SubmitContactResponseDto,
-  FilterContactDto,
+  SubmitExpertAdviceDto,
+  SubmitExpertAdviceResponseDto,
+  FilterExpertAdviceDto,
   WinstonLogger,
+  ExpertAdviceRepo,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import { expertAdviceConfig } from '@/config/config';
 
 @Injectable()
-export class ContactService {
-  private readonly context = ContactService.name;
+export class ExpertAdviceService {
+  private readonly context = ExpertAdviceService.name;
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
 
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
-    private readonly contactFormRepo: ContactFormRepo,
+    private readonly expertAdviceRepo: ExpertAdviceRepo,
   ) {
-    // Get admin email from config (env variable or default)
-    this.adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
-    this.notificationServiceUrl =
-      this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
-      concernConfig.notificationServiceUrl;
+    // Get admin email from config file
+    this.adminEmail = expertAdviceConfig.adminEmail;
+    this.notificationServiceUrl = expertAdviceConfig.notificationServiceUrl;
   }
 
-  async submitContact(
-    dto: SubmitContactDto,
-  ): Promise<SubmitContactResponseDto> {
-    this.logger.log('Processing contact form submission...', this.context, {
-      firstName: dto.firstName,
-      lastName: dto.lastName,
+  async submitExpertAdvice(
+    dto: SubmitExpertAdviceDto,
+  ): Promise<SubmitExpertAdviceResponseDto> {
+    this.logger.log('Processing expert advice request...', this.context, {
+      name: dto.name,
       email: dto.email,
-      phoneNo: dto.phoneNo,
+      phone: dto.phone,
+      groupSize: dto.groupSize,
+      tripType: dto.tripType,
+      sxsExperience: dto.sxsExperience,
+      priority: dto.priority,
     });
 
     try {
       // Save to database
-      const submission = await this.contactFormRepo.submitContactForm(dto);
+      const request = await this.expertAdviceRepo.submitExpertAdvice(dto);
 
-      const response: SubmitContactResponseDto = {
+      const response: SubmitExpertAdviceResponseDto = {
         success: true,
-        message: 'Thank you for contacting us! We will get back to you soon.',
-        submittedAt: submission.createdAt.toISOString(),
+        message:
+          'Your expert advice request has been submitted successfully. We will call you shortly.',
+        submittedAt: request.createdAt.toISOString(),
       };
 
-      this.logger.log(
-        'Contact form submission processed successfully',
-        this.context,
-        {
-          submittedAt: response.submittedAt,
-          contactId: submission.contactId,
-          email: submission.email,
-        },
-      );
+      this.logger.log('Expert advice request processed successfully', this.context, {
+        submittedAt: response.submittedAt,
+        requestId: request.requestId,
+        name: request.name,
+        groupSize: request.groupSize,
+      });
 
       // Send email notification to admin in background (fire and forget)
       this.sendAdminNotification(dto).catch((error) => {
@@ -66,91 +64,17 @@ export class ContactService {
           'Failed to send admin notification email',
           error instanceof Error ? error.stack : String(error),
           this.context,
-          { contact: dto },
+          { expertAdvice: dto },
         );
       });
 
       return response;
     } catch (error) {
       this.logger.error(
-        'Failed to process contact form submission',
+        'Failed to process expert advice request',
         error instanceof Error ? error.stack : String(error),
         this.context,
-        { contact: dto },
-      );
-      throw error;
-    }
-  }
-
-  /**
-   * Get all contact form submissions (admin only)
-   */
-  async getAllSubmissions(): Promise<any[]> {
-    try {
-      const submissions = await this.contactFormRepo.findAll();
-      return submissions.map((sub) => ({
-        id: sub.contactId,
-        timestamp: sub.createdAt.toISOString(),
-        firstName: sub.firstName,
-        lastName: sub.lastName,
-        phoneNo: sub.phoneNo,
-        email: sub.email,
-        message: sub.message,
-        smsConsent: sub.smsConsent,
-        privacyConsent: sub.privacyConsent,
-        status: sub.status,
-      }));
-    } catch (error) {
-      this.logger.error(
-        'Failed to read contact submissions from database',
-        error instanceof Error ? error.stack : String(error),
-        this.context,
-      );
-      return [];
-    }
-  }
-
-  /**
-   * Get contact form submissions with filters and pagination
-   */
-  async getSubmissionsWithFilters(
-    filterDto: FilterContactDto,
-  ): Promise<{
-    data: any[];
-    pagination: {
-      page: number;
-      limit: number;
-      total: number;
-      totalPages: number;
-      hasNext: boolean;
-      hasPrevious: boolean;
-    };
-  }> {
-    try {
-      const result = await this.contactFormRepo.findWithFilters(filterDto);
-      return {
-        data: result.data.map((sub) => ({
-          contactId: sub.contactId,
-          firstName: sub.firstName,
-          lastName: sub.lastName,
-          phoneNo: sub.phoneNo,
-          email: sub.email,
-          message: sub.message,
-          smsConsent: sub.smsConsent,
-          privacyConsent: sub.privacyConsent,
-          status: sub.status,
-          isActive: sub.isActive,
-          createdAt: sub.createdAt.toISOString(),
-          updatedAt: sub.updatedAt.toISOString(),
-        })),
-        pagination: result.pagination,
-      };
-    } catch (error) {
-      this.logger.error(
-        'Failed to read contact submissions with filters from database',
-        error instanceof Error ? error.stack : String(error),
-        this.context,
-        { filters: filterDto },
+        { expertAdvice: dto },
       );
       throw error;
     }
@@ -160,12 +84,14 @@ export class ContactService {
    * Send email notification to admin in background
    * This runs asynchronously and doesn't block the response
    */
-  private async sendAdminNotification(dto: SubmitContactDto): Promise<void> {
+  private async sendAdminNotification(
+    dto: SubmitExpertAdviceDto,
+  ): Promise<void> {
     // Use notification service URL from config file
     if (this.notificationServiceUrl) {
       try {
         const emailContent = this.buildEmailContent(dto);
-        const subject = `New Contact Form Submission from ${dto.firstName} ${dto.lastName}`;
+        const subject = `New Expert Advice Request from ${dto.name}`;
 
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
@@ -175,10 +101,13 @@ export class ContactService {
             subject: subject,
             content: emailContent,
             keywords: {
-              firstName: dto.firstName,
-              lastName: dto.lastName,
+              name: dto.name,
               email: dto.email,
-              phoneNo: dto.phoneNo,
+              phone: dto.phone || 'Not provided',
+              groupSize: dto.groupSize,
+              tripType: dto.tripType,
+              sxsExperience: dto.sxsExperience,
+              priority: dto.priority,
             },
           },
           {
@@ -196,11 +125,10 @@ export class ContactService {
         );
       } catch (error: any) {
         // Extract detailed error information
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
+        const errorMessage = error instanceof Error ? error.message : String(error);
         const errorResponse = error?.response?.data || error?.response || null;
         const errorStatus = error?.response?.status || 'N/A';
-
+        
         // If notification service fails, log the error with details
         this.logger.error(
           'Failed to send notification via notification service',
@@ -215,7 +143,7 @@ export class ContactService {
             requestPayload: {
               to: [this.adminEmail],
               type: 'EMAIL',
-              subject: `New Contact Form Submission from ${dto.firstName} ${dto.lastName}`,
+              subject: `New Expert Advice Request from ${dto.name}`,
               hasContent: !!this.buildEmailContent(dto),
             },
           },
@@ -232,9 +160,9 @@ export class ContactService {
   /**
    * Fallback method to log email content (if notification service is not available)
    */
-  private logDirectEmail(dto: SubmitContactDto): void {
+  private logDirectEmail(dto: SubmitExpertAdviceDto): void {
     const emailContent = this.buildEmailContent(dto);
-    const subject = `New Contact Form Submission from ${dto.firstName} ${dto.lastName}`;
+    const subject = `New Expert Advice Request from ${dto.name}`;
 
     this.logger.log('Email notification (direct fallback)', this.context, {
       to: this.adminEmail,
@@ -246,7 +174,7 @@ export class ContactService {
   /**
    * Build HTML email content for admin notification
    */
-  private buildEmailContent(dto: SubmitContactDto): string {
+  private buildEmailContent(dto: SubmitExpertAdviceDto): string {
     const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
@@ -256,6 +184,19 @@ export class ContactService {
       second: '2-digit',
       hour12: true,
     });
+
+    // Build contact information display
+    const contactInfo: string[] = [];
+    if (dto.email) {
+      contactInfo.push(`<a href="mailto:${dto.email}">${dto.email}</a>`);
+    }
+    if (dto.phone) {
+      contactInfo.push(dto.phone);
+    }
+    const contactDisplay = contactInfo.length > 0 
+      ? contactInfo.join(' | ') 
+      : 'No contact information provided';
+    const contactLabel = dto.email && dto.phone ? 'Email & Phone' : dto.email ? 'Email' : 'Phone';
 
     return `
       <!DOCTYPE html>
@@ -319,11 +260,10 @@ export class ContactService {
               background-color: #ffffff;
               color: #212529;
             }
-            .message-cell {
-              background-color: #ffffff;
-              color: #212529;
-              white-space: pre-wrap;
-              word-wrap: break-word;
+            .highlight-cell {
+              background-color: #fff3cd;
+              border-left: 4px solid #ffc107;
+              padding: 15px;
             }
             .footer {
               margin-top: 20px;
@@ -340,49 +280,52 @@ export class ContactService {
             a:hover {
               text-decoration: underline;
             }
+            .icon {
+              display: inline-block;
+              width: 20px;
+              height: 20px;
+              margin-right: 8px;
+              vertical-align: middle;
+            }
           </style>
         </head>
         <body>
           <div class="container">
             <div class="header">
-              <h2>New Contact Form Submission</h2>
-              <p>You have received a new contact form submission from your website.</p>
+              <h2>New Expert Advice Request</h2>
+              <p>Not sure where to start? We have Expert Advice to Get you started.</p>
             </div>
             <div class="content">
               <table>
                 <tr>
-                  <td class="label-cell">First Name:</td>
-                  <td class="value-cell"><strong>${dto.firstName}</strong></td>
+                  <td class="label-cell">Name:</td>
+                  <td class="value-cell"><strong>${dto.name}</strong></td>
                 </tr>
                 <tr>
-                  <td class="label-cell">Last Name:</td>
-                  <td class="value-cell"><strong>${dto.lastName}</strong></td>
+                  <td class="label-cell">Contact (${contactLabel}):</td>
+                  <td class="value-cell">${contactDisplay}</td>
                 </tr>
                 <tr>
-                  <td class="label-cell">Email:</td>
-                  <td class="value-cell"><a href="mailto:${dto.email}">${dto.email}</a></td>
+                  <td class="label-cell">Group Size:</td>
+                  <td class="value-cell">We are a group of <strong>${dto.groupSize}</strong> people</td>
                 </tr>
                 <tr>
-                  <td class="label-cell">Phone Number:</td>
-                  <td class="value-cell"><a href="tel:${dto.phoneNo}">${dto.phoneNo}</a></td>
+                  <td class="label-cell">Trip Type:</td>
+                  <td class="value-cell">This trip is more of a <strong>${dto.tripType}</strong></td>
                 </tr>
                 <tr>
-                  <td class="label-cell">Message:</td>
-                  <td class="message-cell">${dto.message.replace(/\n/g, '<br>')}</td>
+                  <td class="label-cell">Side-by-Side (SxS) Experience:</td>
+                  <td class="value-cell">When it comes to Side-by-Sides (SxS), we're <strong>${dto.sxsExperience}</strong></td>
                 </tr>
                 <tr>
-                  <td class="label-cell">SMS Consent:</td>
-                  <td class="value-cell">${dto.smsConsent ? 'Yes' : 'No'}</td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Privacy Policy Consent:</td>
-                  <td class="value-cell">${dto.privacyConsent ? 'Yes' : 'No'}</td>
+                  <td class="label-cell">Priority:</td>
+                  <td class="highlight-cell">What matters most to us is <strong>${dto.priority}</strong></td>
                 </tr>
               </table>
               <div class="footer">
                 <p>Submitted at: ${submissionDate}</p>
                 <p style="margin-top: 10px; font-style: italic;">
-                  <strong>Note:</strong> This is an automated notification from the contact form.
+                  <strong>Note:</strong> This is an automated notification. Please contact the customer using the provided contact information to provide expert advice.
                 </p>
               </div>
             </div>
@@ -391,4 +334,55 @@ export class ContactService {
       </html>
     `;
   }
+
+  /**
+   * Get expert advice requests with filters and pagination
+   */
+  async getRequestsWithFilters(
+    filterDto: FilterExpertAdviceDto,
+  ): Promise<{
+    data: any[];
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+      hasNext: boolean;
+      hasPrevious: boolean;
+    };
+  }> {
+    try {
+      const result = await this.expertAdviceRepo.findWithFilters(filterDto);
+      return {
+        data: result.data.map((req) => ({
+          requestId: req.requestId,
+          name: req.name,
+          email: req.email,
+          phone: req.phone,
+          groupSize: req.groupSize,
+          tripType: req.tripType,
+          sxsExperience: req.sxsExperience,
+          priority: req.priority,
+          status: req.status,
+          smsConsent: req.smsConsent,
+          privacyConsent: req.privacyConsent,
+          isActive: req.isActive,
+          isSync: req.isSync,
+          responseNotes: req.responseNotes,
+          createdAt: req.createdAt.toISOString(),
+          updatedAt: req.updatedAt.toISOString(),
+        })),
+        pagination: result.pagination,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to read expert advice requests with filters from database',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { filters: filterDto },
+      );
+      throw error;
+    }
+  }
 }
+
