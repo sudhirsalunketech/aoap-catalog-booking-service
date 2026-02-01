@@ -140,6 +140,7 @@ export class ContactService {
           privacyConsent: sub.privacyConsent,
           status: sub.status,
           isActive: sub.isActive,
+          isSync: sub.isSync,
           createdAt: sub.createdAt.toISOString(),
           updatedAt: sub.updatedAt.toISOString(),
         })),

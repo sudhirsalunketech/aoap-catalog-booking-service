@@ -591,6 +591,7 @@ export class NewsletterService {
           smsConsent: sub.smsConsent,
           privacyConsent: sub.privacyConsent,
           isActive: sub.isActive,
+          isSync: sub.isSync,
           createdAt: sub.createdAt.toISOString(),
           updatedAt: sub.updatedAt.toISOString(),
         })),

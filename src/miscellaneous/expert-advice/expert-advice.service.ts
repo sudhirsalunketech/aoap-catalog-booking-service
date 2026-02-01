@@ -367,6 +367,7 @@ export class ExpertAdviceService {
           smsConsent: req.smsConsent,
           privacyConsent: req.privacyConsent,
           isActive: req.isActive,
+          isSync: req.isSync,
           responseNotes: req.responseNotes,
           createdAt: req.createdAt.toISOString(),
           updatedAt: req.updatedAt.toISOString(),
