@@ -3,6 +3,8 @@ import {
   SubmitContactResponseDto,
   FilterContactDto,
   WinstonLogger,
+  FilterConcernDto,
+  ExportRequestDto,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
@@ -12,6 +14,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -21,6 +24,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ContactService } from './contact.service';
+import type { Response } from 'express';
 
 @ApiTags('Contact')
 @Controller('website/contact-us')
@@ -116,7 +120,8 @@ export class ContactController {
   @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort order (ASC or DESC)' })
   @ApiResponse({
     status: 200,
-    description: 'Paginated list of contact form submissions with filters applied',
+    description:
+      'Paginated list of contact form submissions with filters applied',
     schema: {
       type: 'object',
       properties: {
@@ -130,13 +135,22 @@ export class ContactController {
               lastName: { type: 'string', example: 'Doe' },
               phoneNo: { type: 'string', example: '+11234567890' },
               email: { type: 'string', example: 'john.doe@example.com' },
-              message: { type: 'string', example: 'I would like to know more...' },
+              message: {
+                type: 'string',
+                example: 'I would like to know more...',
+              },
               smsConsent: { type: 'boolean', example: true },
               privacyConsent: { type: 'boolean', example: true },
               status: { type: 'string', example: 'PENDING' },
               isActive: { type: 'boolean', example: true },
-              createdAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
-              updatedAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+              createdAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
+              updatedAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
             },
           },
         },
@@ -154,9 +168,7 @@ export class ContactController {
       },
     },
   })
-  async getSubmissions(
-    @Query() filterDto: FilterContactDto,
-  ): Promise<{
+  async getSubmissions(@Query() filterDto: FilterContactDto): Promise<{
     data: any[];
     pagination: {
       page: number;
@@ -167,10 +179,31 @@ export class ContactController {
       hasPrevious: boolean;
     };
   }> {
-    this.logger.log('Contact form submissions requested with filters', this.context, {
-      filters: filterDto,
-    });
+    this.logger.log(
+      'Contact form submissions requested with filters',
+      this.context,
+      {
+        filters: filterDto,
+      },
+    );
 
     return await this.contactService.getSubmissionsWithFilters(filterDto);
+  }
+
+  @Post('export')
+  async export(
+    @Query() query: FilterConcernDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.contactService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

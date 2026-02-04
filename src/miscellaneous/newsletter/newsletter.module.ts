@@ -1,12 +1,11 @@
 import { Module } from '@nestjs/common';
-import { CommonModule } from '@aoap/aoap-data-layer';
+import { CommonModule, ExportModule } from '@aoap/aoap-data-layer';
 import { NewsletterController } from './newsletter.controller';
 import { NewsletterService } from './newsletter.service';
 
 @Module({
-  imports: [CommonModule],
+  imports: [CommonModule, ExportModule],
   controllers: [NewsletterController],
   providers: [NewsletterService],
 })
 export class NewsletterModule {}
-
