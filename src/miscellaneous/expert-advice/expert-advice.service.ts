@@ -4,6 +4,9 @@ import {
   FilterExpertAdviceDto,
   WinstonLogger,
   ExpertAdviceRepo,
+  PrepareExportOptions,
+  ExportRequestDto,
+  ExportRepo,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,6 +23,7 @@ export class ExpertAdviceService {
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
     private readonly expertAdviceRepo: ExpertAdviceRepo,
+    private readonly exportService: ExportRepo,
   ) {
     // Get admin email from config file
     this.adminEmail = expertAdviceConfig.adminEmail;
@@ -50,12 +54,16 @@ export class ExpertAdviceService {
         submittedAt: request.createdAt.toISOString(),
       };
 
-      this.logger.log('Expert advice request processed successfully', this.context, {
-        submittedAt: response.submittedAt,
-        requestId: request.requestId,
-        name: request.name,
-        groupSize: request.groupSize,
-      });
+      this.logger.log(
+        'Expert advice request processed successfully',
+        this.context,
+        {
+          submittedAt: response.submittedAt,
+          requestId: request.requestId,
+          name: request.name,
+          groupSize: request.groupSize,
+        },
+      );
 
       // Send email notification to admin in background (fire and forget)
       this.sendAdminNotification(dto).catch((error) => {
@@ -125,10 +133,11 @@ export class ExpertAdviceService {
         );
       } catch (error: any) {
         // Extract detailed error information
-        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
         const errorResponse = error?.response?.data || error?.response || null;
         const errorStatus = error?.response?.status || 'N/A';
-        
+
         // If notification service fails, log the error with details
         this.logger.error(
           'Failed to send notification via notification service',
@@ -193,10 +202,12 @@ export class ExpertAdviceService {
     if (dto.phone) {
       contactInfo.push(dto.phone);
     }
-    const contactDisplay = contactInfo.length > 0 
-      ? contactInfo.join(' | ') 
-      : 'No contact information provided';
-    const contactLabel = dto.email && dto.phone ? 'Email & Phone' : dto.email ? 'Email' : 'Phone';
+    const contactDisplay =
+      contactInfo.length > 0
+        ? contactInfo.join(' | ')
+        : 'No contact information provided';
+    const contactLabel =
+      dto.email && dto.phone ? 'Email & Phone' : dto.email ? 'Email' : 'Phone';
 
     return `
       <!DOCTYPE html>
@@ -338,9 +349,7 @@ export class ExpertAdviceService {
   /**
    * Get expert advice requests with filters and pagination
    */
-  async getRequestsWithFilters(
-    filterDto: FilterExpertAdviceDto,
-  ): Promise<{
+  async getRequestsWithFilters(filterDto: FilterExpertAdviceDto): Promise<{
     data: any[];
     pagination: {
       page: number;
@@ -384,5 +393,35 @@ export class ExpertAdviceService {
       throw error;
     }
   }
-}
 
+  public getExpertAdviceExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: [],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'expert_advice_export',
+      title: 'Expert Advice Export Report',
+    };
+  }
+
+  async export(query: FilterExpertAdviceDto, body: ExportRequestDto) {
+    const opts = this.getExpertAdviceExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.expertAdviceRepo.findWithFilters(query),
+    });
+
+    return payload;
+  }
+}

@@ -7,6 +7,9 @@ import {
   UnsubscribeNewsletterResponseDto,
   FilterNewsletterDto,
   WinstonLogger,
+  ExportRequestDto,
+  PrepareExportOptions,
+  ExportRepo,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +25,7 @@ export class NewsletterService {
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
     private readonly newsletterRepo: NewsletterRepo,
+    private readonly exportService: ExportRepo,
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
@@ -568,9 +572,7 @@ export class NewsletterService {
   /**
    * Get newsletter subscriptions with filters and pagination
    */
-  async getSubscriptionsWithFilters(
-    filterDto: FilterNewsletterDto,
-  ): Promise<{
+  async getSubscriptionsWithFilters(filterDto: FilterNewsletterDto): Promise<{
     data: any[];
     pagination: {
       page: number;
@@ -606,5 +608,36 @@ export class NewsletterService {
       );
       throw error;
     }
+  }
+
+  public getNewsletterExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: [],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['At', 'By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'newsletter_export',
+      title: 'Newsletter Export Report',
+    };
+  }
+
+  async export(query: FilterNewsletterDto, body: ExportRequestDto) {
+    const opts = this.getNewsletterExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.newsletterRepo.findWithFilters(query),
+    });
+
+    return payload;
   }
 }
