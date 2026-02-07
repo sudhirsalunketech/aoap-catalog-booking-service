@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -21,8 +22,10 @@ import {
   UnsubscribeNewsletterResponseDto,
   FilterNewsletterDto,
   WinstonLogger,
+  ExportRequestDto,
 } from '@aoap/aoap-data-layer';
 import { NewsletterService } from './newsletter.service';
+import type { Response } from 'express';
 
 @ApiTags('Newsletter')
 @Controller('website/newsletter')
@@ -130,10 +133,7 @@ export class NewsletterController {
       type: 'object',
       example: {
         statusCode: 400,
-        message: [
-          'Email is required',
-          'Email must be a valid email address',
-        ],
+        message: ['Email is required', 'Email must be a valid email address'],
         error: 'Bad Request',
       },
     },
@@ -157,7 +157,8 @@ export class NewsletterController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Paginated list of newsletter subscriptions with filters applied',
+    description:
+      'Paginated list of newsletter subscriptions with filters applied',
     schema: {
       type: 'object',
       properties: {
@@ -172,8 +173,14 @@ export class NewsletterController {
               smsConsent: { type: 'boolean', example: true },
               privacyConsent: { type: 'boolean', example: true },
               isActive: { type: 'boolean', example: true },
-              createdAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
-              updatedAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+              createdAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
+              updatedAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
             },
           },
         },
@@ -191,9 +198,7 @@ export class NewsletterController {
       },
     },
   })
-  async getSubscriptions(
-    @Query() filterDto: FilterNewsletterDto,
-  ): Promise<{
+  async getSubscriptions(@Query() filterDto: FilterNewsletterDto): Promise<{
     data: any[];
     pagination: {
       page: number;
@@ -204,11 +209,31 @@ export class NewsletterController {
       hasPrevious: boolean;
     };
   }> {
-    this.logger.log('Newsletter subscriptions requested with filters', this.context, {
-      filters: filterDto,
-    });
+    this.logger.log(
+      'Newsletter subscriptions requested with filters',
+      this.context,
+      {
+        filters: filterDto,
+      },
+    );
 
     return await this.newsletterService.getSubscriptionsWithFilters(filterDto);
   }
-}
 
+  @Post('export')
+  async export(
+    @Query() query: FilterNewsletterDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.newsletterService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
+  }
+}

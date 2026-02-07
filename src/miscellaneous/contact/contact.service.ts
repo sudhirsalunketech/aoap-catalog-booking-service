@@ -5,6 +5,10 @@ import {
   SubmitContactResponseDto,
   FilterContactDto,
   WinstonLogger,
+  PrepareExportOptions,
+  FilterConcernDto,
+  ExportRequestDto,
+  ExportRepo,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -21,6 +25,7 @@ export class ContactService {
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
     private readonly contactFormRepo: ContactFormRepo,
+    private readonly exportService: ExportRepo,
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
@@ -127,9 +132,7 @@ export class ContactService {
   /**
    * Get contact form submissions with filters and pagination
    */
-  async getSubmissionsWithFilters(
-    filterDto: FilterContactDto,
-  ): Promise<{
+  async getSubmissionsWithFilters(filterDto: FilterContactDto): Promise<{
     data: any[];
     pagination: {
       page: number;
@@ -494,5 +497,36 @@ export class ContactService {
         </body>
       </html>
     `;
+  }
+
+  public getContactUsExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: [],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix: 'contact_us_export',
+      title: 'Contact Us Export Report',
+    };
+  }
+
+  async export(query: FilterConcernDto, body: ExportRequestDto) {
+    const opts = this.getContactUsExportProfile();
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.contactFormRepo.findWithFilters(query),
+    });
+
+    return payload;
   }
 }

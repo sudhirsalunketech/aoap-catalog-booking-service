@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBody,
@@ -19,8 +20,10 @@ import {
   SubmitExpertAdviceResponseDto,
   FilterExpertAdviceDto,
   WinstonLogger,
+  ExportRequestDto,
 } from '@aoap/aoap-data-layer';
 import { ExpertAdviceService } from './expert-advice.service';
+import type { Response } from 'express';
 
 @ApiTags('Expert Advice')
 @Controller('website/expert-advice')
@@ -118,7 +121,8 @@ export class ExpertAdviceController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Paginated list of expert advice requests with filters applied',
+    description:
+      'Paginated list of expert advice requests with filters applied',
     schema: {
       type: 'object',
       properties: {
@@ -139,9 +143,18 @@ export class ExpertAdviceController {
               smsConsent: { type: 'boolean', example: true },
               privacyConsent: { type: 'boolean', example: true },
               isActive: { type: 'boolean', example: true },
-              responseNotes: { type: 'string', example: 'Customer called back' },
-              createdAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
-              updatedAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+              responseNotes: {
+                type: 'string',
+                example: 'Customer called back',
+              },
+              createdAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
+              updatedAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
             },
           },
         },
@@ -172,11 +185,31 @@ export class ExpertAdviceController {
       hasPrevious: boolean;
     };
   }> {
-    this.logger.log('Expert advice requests requested with filters', this.context, {
-      filters: filterDto,
-    });
+    this.logger.log(
+      'Expert advice requests requested with filters',
+      this.context,
+      {
+        filters: filterDto,
+      },
+    );
 
     return await this.expertAdviceService.getRequestsWithFilters(filterDto);
   }
-}
 
+  @Post('export')
+  async export(
+    @Query() query: FilterExpertAdviceDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.expertAdviceService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
+  }
+}
