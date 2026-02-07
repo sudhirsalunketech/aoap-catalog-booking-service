@@ -9,6 +9,7 @@ export const bookingConfig = {
 export const concernConfig = {
   adminEmail: process.env.ADMIN_EMAIL || 'it-admin@odyssey-resorts.com',
   notificationServiceUrl: process.env.NOTIFICATION_SERVICE_URL || '',
+  connectorServiceUrl: process.env.CONNECTOR_SERVICE_URL || 'http://localhost:9797',
 };
 
 export const expertAdviceConfig = {

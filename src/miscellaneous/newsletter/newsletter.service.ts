@@ -17,6 +17,7 @@ export class NewsletterService {
   private readonly context = NewsletterService.name;
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
+  private readonly connectorServiceUrl: string;
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -29,6 +30,9 @@ export class NewsletterService {
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
       concernConfig.notificationServiceUrl;
+    this.connectorServiceUrl =
+      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      concernConfig.connectorServiceUrl;
   }
 
   async subscribeNewsletter(
@@ -67,6 +71,16 @@ export class NewsletterService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           { newsletter: dto },
+        );
+      });
+
+      // Sync newsletter subscription to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
+      this.syncNewsletterToConnector(subscription).catch((error) => {
+        this.logger.error(
+          'Newsletter connector sync failed (is_sync not updated)',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { subscriptionId: subscription.subscriptionId, email: subscription.email },
         );
       });
 
@@ -603,6 +617,90 @@ export class NewsletterService {
         error instanceof Error ? error.stack : String(error),
         this.context,
         { filters: filterDto },
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Sync newsletter subscription to connector service (GoHighLevel). Called in background after successful save.
+   * On success: updates newsletter table is_sync = true. On failure: logs issue only, does not update is_sync.
+   */
+  private async syncNewsletterToConnector(subscription: {
+    subscriptionId: string;
+    name: string;
+    email: string;
+    smsConsent: boolean;
+    privacyConsent: boolean;
+    isActive: boolean;
+  }): Promise<void> {
+    if (!this.connectorServiceUrl) {
+      this.logger.warn(
+        'Connector service URL not configured; skipping newsletter sync',
+        this.context,
+        { subscriptionId: subscription.subscriptionId },
+      );
+      return;
+    }
+
+    const url = `${this.connectorServiceUrl}/api/sync/ghl/guest`;
+    const payload = {
+      guestId: String(subscription.subscriptionId),
+      email: subscription.email,
+      isActive: subscription.isActive ?? true,
+      source: 'Newsletter Subscription',
+      tags: ['newsletter-subscriber'],
+      profile: {
+        firstName: subscription.name,
+      },
+    };
+
+    try {
+      const response = await axios.post(url, payload, {
+        timeout: 15000,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      const statusOk = response?.status >= 200 && response?.status < 300;
+      const bodySuccess = response?.data?.success === true;
+      if (statusOk && bodySuccess) {
+        await this.newsletterRepo.updateIsSync(subscription.subscriptionId);
+        this.logger.log(
+          'Newsletter subscription synced to connector successfully; is_sync set to true',
+          this.context,
+          payload,
+        );
+      } else {
+        this.logger.warn(
+          'Connector newsletter sync not successful; is_sync not updated',
+          this.context,
+          {
+            subscriptionId: subscription.subscriptionId,
+            status: response?.status,
+            success: response?.data?.success,
+            message: response?.data?.message,
+          },
+        );
+      }
+    } catch (error: any) {
+      const status = error?.response?.status;
+      const statusText = error?.response?.statusText;
+      const responseData = error?.response?.data;
+      const message = error?.message || String(error);
+
+      this.logger.error(
+        'Connector newsletter sync failed; is_sync not updated',
+        error instanceof Error ? error.stack : message,
+        this.context,
+        {
+          subscriptionId: subscription.subscriptionId,
+          email: subscription.email,
+          url,
+          status,
+          statusText,
+          responseData,
+          errorMessage: message,
+        },
       );
       throw error;
     }

@@ -50,6 +50,8 @@ export class NewsletterController {
         value: {
           name: 'John Doe',
           email: 'john.doe@example.com',
+          smsConsent: false,
+          privacyConsent: true,
         },
       },
       example2: {
@@ -57,6 +59,8 @@ export class NewsletterController {
         value: {
           name: 'Jane Smith',
           email: 'jane.smith@example.com',
+          smsConsent: true,
+          privacyConsent: true,
         },
       },
     },
@@ -77,6 +81,8 @@ export class NewsletterController {
           'Name is required',
           'Email is required',
           'Email must be a valid email address',
+          'Privacy policy consent must be a boolean value',
+          'Privacy policy consent is required',
         ],
         error: 'Bad Request',
       },
