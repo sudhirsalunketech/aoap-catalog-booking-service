@@ -14,6 +14,7 @@ import axios from 'axios';
 export class ConcernService {
   private readonly context = ConcernService.name;
   private readonly adminEmail: string;
+  private readonly connectorServiceUrl: string;
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -23,6 +24,9 @@ export class ConcernService {
     // Get admin email from config (env variable or default)
     this.adminEmail =
       this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
+    this.connectorServiceUrl =
+      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      concernConfig.connectorServiceUrl;
   }
 
   async submitConcern(
@@ -61,6 +65,16 @@ export class ConcernService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           { concern: dto },
+        );
+      });
+
+      // Sync concern to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
+      this.syncConcernToConnector(submission).catch((error) => {
+        this.logger.error(
+          'Concern connector sync failed (is_sync not updated)',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { concernId: submission.concernId, email: submission.email },
         );
       });
 
@@ -366,5 +380,90 @@ export class ConcernService {
         </body>
       </html>
     `;
+  }
+
+  /**
+   * Sync concern submission to connector service (GoHighLevel). Called in background after successful save.
+   * On success: updates concern table is_sync = true. On failure: logs issue only, does not update is_sync.
+   */
+  private async syncConcernToConnector(submission: {
+    concernId: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phoneNumber: string;
+  }): Promise<void> {
+    if (!this.connectorServiceUrl) {
+      this.logger.warn(
+        'Connector service URL not configured; skipping concern sync',
+        this.context,
+        { concernId: submission.concernId },
+      );
+      return;
+    }
+
+    const url = `${this.connectorServiceUrl}/api/sync/ghl/guest`;
+    const payload = {
+      guestId: String(submission.concernId),
+      email: submission.email,
+      mobile: submission.phoneNumber,
+      isActive: true,
+      source: 'Concern Form',
+      tags: ['concern-submission'],
+      profile: {
+        firstName: submission.firstName,
+        lastName: submission.lastName,
+      },
+    };
+
+    try {
+      const response = await axios.post(url, payload, {
+        timeout: 15000,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      const statusOk = response?.status >= 200 && response?.status < 300;
+      const bodySuccess = response?.data?.success === true;
+      if (statusOk && bodySuccess) {
+        await this.concernFormRepo.updateIsSync(submission.concernId);
+        this.logger.log(
+          'Concern synced to connector successfully; is_sync set to true',
+          this.context,
+          payload,
+        );
+      } else {
+        this.logger.warn(
+          'Connector concern sync not successful; is_sync not updated',
+          this.context,
+          {
+            concernId: submission.concernId,
+            status: response?.status,
+            success: response?.data?.success,
+            message: response?.data?.message,
+          },
+        );
+      }
+    } catch (error: any) {
+      const status = error?.response?.status;
+      const statusText = error?.response?.statusText;
+      const responseData = error?.response?.data;
+      const message = error?.message || String(error);
+
+      this.logger.error(
+        'Connector concern sync failed; is_sync not updated',
+        error instanceof Error ? error.stack : message,
+        this.context,
+        {
+          concernId: submission.concernId,
+          email: submission.email,
+          url,
+          status,
+          statusText,
+          responseData,
+          errorMessage: message,
+        },
+      );
+      throw error;
+    }
   }
 }

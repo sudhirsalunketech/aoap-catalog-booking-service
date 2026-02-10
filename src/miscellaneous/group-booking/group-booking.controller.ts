@@ -37,7 +37,7 @@ export class GroupBookingController {
   @ApiOperation({
     summary: 'Submit group booking inquiry',
     description:
-      'Submit a group booking inquiry form. The form collects event details (dates, guests, event type, activities), contact information, and company information. The data will be saved to the database.',
+      'Submit a group booking inquiry form. The form collects event details (dates, guests, event type, activities), contact information, and company information. The data will be saved to the database and an email notification will be sent to the admin in the background.',
   })
   @ApiBody({
     type: SubmitGroupBookingInquiryDto,

@@ -19,6 +19,7 @@ export class ContactService {
   private readonly context = ContactService.name;
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
+  private readonly connectorServiceUrl: string;
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -32,6 +33,9 @@ export class ContactService {
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
       concernConfig.notificationServiceUrl;
+    this.connectorServiceUrl =
+      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      concernConfig.connectorServiceUrl;
   }
 
   async submitContact(
@@ -72,6 +76,16 @@ export class ContactService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           { contact: dto },
+        );
+      });
+
+      // Sync contact to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
+      this.syncContactToConnector(submission).catch((error) => {
+        this.logger.error(
+          'Contact connector sync failed (is_sync not updated)',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { contactId: submission.contactId, email: submission.email },
         );
       });
 
@@ -155,6 +169,95 @@ export class ContactService {
         error instanceof Error ? error.stack : String(error),
         this.context,
         { filters: filterDto },
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Sync contact form submission to connector service (GoHighLevel). Called in background after successful save.
+   * On success: updates contact table is_sync = true. On failure: logs issue only, does not update is_sync.
+   */
+  private async syncContactToConnector(submission: {
+    contactId: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+    phoneNo: string;
+  }): Promise<void> {
+    if (!this.connectorServiceUrl) {
+      this.logger.warn(
+        'Connector service URL not configured; skipping contact sync',
+        this.context,
+        { contactId: submission.contactId },
+      );
+      return;
+    }
+
+    const url = `${this.connectorServiceUrl}/api/sync/ghl/guest`;
+    // Payload per connector TESTING.md: guestId = contact us table insert id (contact_id)
+    const payload = {
+      guestId: String(submission.contactId),
+      email: submission.email,
+      mobile: submission.phoneNo,
+      isActive: true,
+      source: 'Contact Us Form',
+      tags: ['inquiry', 'needs-follow-up'],
+      profile: {
+        firstName: submission.firstName,
+        lastName: submission.lastName,
+      },
+    };
+
+    try {
+      const response = await axios.post(url, payload, {
+        timeout: 15000,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      // Connector returns 200 even when GHL sync fails; body has success: true/false. Only set is_sync true when both 2xx and success === true.
+      const statusOk = response?.status >= 200 && response?.status < 300;
+      const bodySuccess = response?.data?.success === true;
+      if (statusOk && bodySuccess) {
+        await this.contactFormRepo.updateIsSync(submission.contactId);
+        this.logger.log(
+          'Contact synced to connector successfully; is_sync set to true',
+          this.context,
+          payload,
+        );
+      } else {
+        // 2xx but success false (e.g. GHL 422 invalid email), or non-2xx: do not update is_sync
+        this.logger.warn(
+          'Connector sync not successful; is_sync not updated',
+          this.context,
+          {
+            contactId: submission.contactId,
+            status: response?.status,
+            success: response?.data?.success,
+            message: response?.data?.message,
+          },
+        );
+      }
+    } catch (error: any) {
+      // On network/request failure: do not update is_sync, only log
+      const status = error?.response?.status;
+      const statusText = error?.response?.statusText;
+      const responseData = error?.response?.data;
+      const message = error?.message || String(error);
+
+      this.logger.error(
+        'Connector sync failed; is_sync not updated',
+        error instanceof Error ? error.stack : message,
+        this.context,
+        {
+          contactId: submission.contactId,
+          email: submission.email,
+          url,
+          status,
+          statusText,
+          responseData,
+          errorMessage: message,
+        },
       );
       throw error;
     }
