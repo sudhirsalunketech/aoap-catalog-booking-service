@@ -18,6 +18,7 @@ export class ExpertAdviceService {
   private readonly context = ExpertAdviceService.name;
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
+  private readonly connectorServiceUrl: string;
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -25,9 +26,13 @@ export class ExpertAdviceService {
     private readonly expertAdviceRepo: ExpertAdviceRepo,
     private readonly exportService: ExportRepo,
   ) {
-    // Get admin email from config file
+    // Get admin email and URLs from config
     this.adminEmail = expertAdviceConfig.adminEmail;
     this.notificationServiceUrl = expertAdviceConfig.notificationServiceUrl;
+    this.connectorServiceUrl =
+      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      expertAdviceConfig.connectorServiceUrl ||
+      '';
   }
 
   async submitExpertAdvice(
@@ -76,6 +81,16 @@ export class ExpertAdviceService {
         );
       });
 
+      // Sync expert advice to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
+      this.syncExpertAdviceToConnector(request).catch((error) => {
+        this.logger.error(
+          'Expert advice connector sync failed (is_sync not updated)',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { requestId: request.requestId, email: request.email },
+        );
+      });
+
       return response;
     } catch (error) {
       this.logger.error(
@@ -83,6 +98,95 @@ export class ExpertAdviceService {
         error instanceof Error ? error.stack : String(error),
         this.context,
         { expertAdvice: dto },
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Sync expert advice request to connector service (GoHighLevel). Called in background after successful save.
+   * On success: updates expert_advice_requests is_sync = true. On failure: logs only, does not update is_sync.
+   * Sends contact to GHL with source "Expert Advice Form" and tag "expert-advice".
+   */
+  private async syncExpertAdviceToConnector(submission: {
+    requestId: string;
+    name: string;
+    email: string;
+    phone: string | null;
+  }): Promise<void> {
+    if (!this.connectorServiceUrl) {
+      this.logger.warn(
+        'Connector service URL not configured; skipping expert advice sync',
+        this.context,
+        { requestId: submission.requestId },
+      );
+      return;
+    }
+
+    const nameParts = submission.name.trim().split(/\s+/);
+    const firstName = nameParts[0] || submission.name;
+    const lastName = nameParts.slice(1).join(' ') || '';
+
+    const url = `${this.connectorServiceUrl}/api/sync/ghl/guest`;
+    const payload = {
+      guestId: String(submission.requestId),
+      email: submission.email,
+      mobile: submission.phone || undefined,
+      isActive: true,
+      source: 'Expert Advice Form',
+      tags: ['expert-advice', 'needs-follow-up'],
+      profile: {
+        firstName,
+        lastName,
+      },
+    };
+
+    try {
+      const response = await axios.post(url, payload, {
+        timeout: 15000,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+      const statusOk = response?.status >= 200 && response?.status < 300;
+      const bodySuccess = response?.data?.success === true;
+      if (statusOk && bodySuccess) {
+        await this.expertAdviceRepo.updateIsSync(submission.requestId);
+        this.logger.log(
+          'Expert advice synced to connector successfully; is_sync set to true',
+          this.context,
+          { requestId: submission.requestId },
+        );
+      } else {
+        this.logger.warn(
+          'Connector sync not successful; is_sync not updated',
+          this.context,
+          {
+            requestId: submission.requestId,
+            status: response?.status,
+            success: response?.data?.success,
+            message: response?.data?.message,
+          },
+        );
+      }
+    } catch (error: any) {
+      const status = error?.response?.status;
+      const statusText = error?.response?.statusText;
+      const responseData = error?.response?.data;
+      const message = error?.message || String(error);
+
+      this.logger.error(
+        'Expert advice connector sync failed; is_sync not updated',
+        error instanceof Error ? error.stack : message,
+        this.context,
+        {
+          requestId: submission.requestId,
+          email: submission.email,
+          url,
+          status,
+          statusText,
+          responseData,
+          errorMessage: message,
+        },
       );
       throw error;
     }

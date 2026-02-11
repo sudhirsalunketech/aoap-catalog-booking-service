@@ -19,4 +19,6 @@ export const expertAdviceConfig = {
     'it-admin@odyssey-resorts.com',
   notificationServiceUrl:
     process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:9595',
+  connectorServiceUrl:
+    process.env.CONNECTOR_SERVICE_URL || concernConfig.connectorServiceUrl || 'http://localhost:9797',
 };
