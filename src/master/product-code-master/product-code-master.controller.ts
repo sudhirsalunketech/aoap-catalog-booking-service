@@ -64,8 +64,8 @@ export class ProductCodeMasterController {
   })
   async findAllProductCodesMaster(
     @Query('search') search?: string,
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
     @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.productCodeMasterService.findAllProductCodesMaster({
