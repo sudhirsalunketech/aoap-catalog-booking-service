@@ -1,22 +1,26 @@
+const env = (key: string, fallback: string) => process.env[key] ?? fallback;
+const envInt = (key: string, fallback: number) =>
+  parseInt(process.env[key] ?? String(fallback), 10);
+
+const defaultAdminEmail = 'it-admin@odyssey-resorts.com';
+const defaultConnectorUrl = 'http://localhost:9797';
+
 export const fileUploadConfig = {
-  maxImages: 10, // change this value as per your requirement
+  maxImages: envInt('MAX_IMAGES', 10),
 };
 
 export const bookingConfig = {
-  maxGuests: parseInt(process.env.MAX_GUESTS || '16', 10), // Maximum number of guests allowed in search
+  maxGuests: envInt('MAX_GUESTS', 16),
 };
 
 export const concernConfig = {
-  adminEmail: process.env.ADMIN_EMAIL || 'it-admin@odyssey-resorts.com',
-  notificationServiceUrl: process.env.NOTIFICATION_SERVICE_URL || '',
-  connectorServiceUrl: process.env.CONNECTOR_SERVICE_URL || 'http://localhost:9797',
+  adminEmail: env('ADMIN_EMAIL', defaultAdminEmail),
+  notificationServiceUrl: env('NOTIFICATION_SERVICE_URL', 'http://localhost:9595'),
+  connectorServiceUrl: env('CONNECTOR_URL', defaultConnectorUrl),
 };
 
 export const expertAdviceConfig = {
-  adminEmail:
-    process.env.EXPERT_ADVICE_ADMIN_EMAIL ||
-    process.env.ADMIN_EMAIL ||
-    'it-admin@odyssey-resorts.com',
-  notificationServiceUrl:
-    process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:9595',
+  adminEmail: env('EXPERT_ADVICE_ADMIN_EMAIL', '') || concernConfig.adminEmail,
+  notificationServiceUrl: concernConfig.notificationServiceUrl,
+  connectorServiceUrl: concernConfig.connectorServiceUrl,
 };

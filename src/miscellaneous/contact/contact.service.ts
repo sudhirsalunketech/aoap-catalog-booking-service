@@ -34,7 +34,7 @@ export class ContactService {
       this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
       concernConfig.notificationServiceUrl;
     this.connectorServiceUrl =
-      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      this.configService.get<string>('CONNECTOR_URL') ||
       concernConfig.connectorServiceUrl;
   }
 
