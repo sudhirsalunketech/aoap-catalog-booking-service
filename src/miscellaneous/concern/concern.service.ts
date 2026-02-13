@@ -25,7 +25,7 @@ export class ConcernService {
     this.adminEmail =
       this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.connectorServiceUrl =
-      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      this.configService.get<string>('CONNECTOR_URL') ||
       concernConfig.connectorServiceUrl;
   }
 

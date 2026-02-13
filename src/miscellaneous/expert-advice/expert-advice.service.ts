@@ -30,7 +30,7 @@ export class ExpertAdviceService {
     this.adminEmail = expertAdviceConfig.adminEmail;
     this.notificationServiceUrl = expertAdviceConfig.notificationServiceUrl;
     this.connectorServiceUrl =
-      this.configService.get<string>('CONNECTOR_SERVICE_URL') ||
+      this.configService.get<string>('CONNECTOR_URL') ||
       expertAdviceConfig.connectorServiceUrl ||
       '';
   }
