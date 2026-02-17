@@ -24,3 +24,9 @@ export const expertAdviceConfig = {
   notificationServiceUrl: concernConfig.notificationServiceUrl,
   connectorServiceUrl: concernConfig.connectorServiceUrl,
 };
+
+export const careerConfig = {
+  adminEmail: env('CAREER_ADMIN_EMAIL', '') || concernConfig.adminEmail,
+  notificationServiceUrl: concernConfig.notificationServiceUrl,
+  connectorServiceUrl: concernConfig.connectorServiceUrl,
+};
