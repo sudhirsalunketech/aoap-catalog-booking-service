@@ -147,34 +147,37 @@ export class PricingService {
   async getBulkProductPricing(
     queryDto: BulkProductPricingQueryDto,
   ): Promise<GetBulkProductPricingResponseDto> {
+    const {
+      startDate,
+      endDate,
+      numberOfGuests,
+      page = 1,
+      limit = 10,
+      productCodes: productCodesArray,
+      amenityIds: amenityIdsArray,
+      minPrice,
+      maxPrice,
+      noOfBedrooms,
+      noOfBeds,
+      noOfBathrooms,
+    } = queryDto;
+
     this.logger.log('Getting bulk product pricing', this.context, {
-      startDate: queryDto.startDate,
-      endDate: queryDto.endDate,
-      numberOfGuests: queryDto.numberOfGuests,
-      page: queryDto.page,
-      limit: queryDto.limit,
-      productCodes: queryDto.productCodes,
-      minPrice: queryDto.min,
-      maxPrice: queryDto.max,
-      amenityIds: queryDto.amenityIds,
+      startDate,
+      endDate,
+      numberOfGuests,
+      page,
+      limit,
+      productCodes: productCodesArray,
+      minPrice,
+      maxPrice,
+      amenityIds: amenityIdsArray,
+      noOfBedrooms,
+      noOfBeds,
+      noOfBathrooms,
     });
 
     try {
-      const {
-        startDate,
-        endDate,
-        numberOfGuests,
-        page = 1,
-        limit = 10,
-        productCodes: productCodesArray,
-        min: minPrice,
-        max: maxPrice,
-        amenityIds: amenityIdsArray,
-        noOfBedrooms,
-        noOfBeds,
-        noOfBathrooms,
-      } = queryDto;
-
       // Business Logic: Validate numberOfGuests (max 16)
       if (numberOfGuests > bookingConfig.maxGuests) {
         this.logger.warn('Number of guests exceeds maximum', this.context, {
