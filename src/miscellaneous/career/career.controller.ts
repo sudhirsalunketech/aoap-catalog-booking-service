@@ -85,7 +85,7 @@ export class CareerController {
           type: 'string',
           enum: [...AREA_OF_EXPERTISE_OPTIONS],
           example: 'Housekeeping',
-          description: 'Area of expertise (required). Dropdown: Housekeeping, Guides & Activities, Food & Beverage, Admin, Finance, HR, General Management.',
+          description: 'Area of expertise (required). Dropdown: Housekeeping, Guides & Activities, Food & Beverage, Admin, Finance, HR, General Management, Others.',
         },
         totalExperienceYears: { type: 'number', example: 5, description: 'Years of experience (0–100, integer only)' },
         skillsDescription: { type: 'string', example: '5+ years in operations and customer service.', description: 'Skills description' },
