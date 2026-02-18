@@ -104,7 +104,7 @@ export class BookingService {
         // Send notification if we have an email
         if (guestEmail) {
           const notificationServiceUrl =
-            this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+            this.config.get<string>('NOTIFICATION_URL') ||
             'http://localhost:9595';
 
           // Format dates for display

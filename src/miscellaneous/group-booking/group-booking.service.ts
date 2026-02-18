@@ -25,7 +25,7 @@ export class GroupBookingService {
     this.adminEmail =
       this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
-      this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
     this.connectorServiceUrl =
       this.configService.get<string>('CONNECTOR_URL') ||
@@ -74,7 +74,10 @@ export class GroupBookingService {
       });
 
       // Sync group booking inquiry to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
-      this.syncGroupBookingToConnector(inquiry).catch((error) => {
+      this.syncGroupBookingToConnector({
+        ...inquiry,
+        companyName: inquiry.companyName ?? undefined,
+      }).catch((error) => {
         this.logger.error(
           'Group booking connector sync failed (is_sync not updated)',
           error instanceof Error ? error.stack : String(error),
@@ -347,6 +350,7 @@ export class GroupBookingService {
     lastName: string;
     email: string;
     phoneNo: string;
+    companyName?: string;
   }): Promise<void> {
     if (!this.connectorServiceUrl) {
       this.logger.warn(
@@ -368,6 +372,7 @@ export class GroupBookingService {
       profile: {
         firstName: inquiry.firstName,
         lastName: inquiry.lastName,
+        companyName: inquiry.companyName,
       },
     };
 

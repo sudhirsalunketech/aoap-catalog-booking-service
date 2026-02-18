@@ -76,7 +76,7 @@ export class CartService {
           }
 
           const notificationServiceUrl =
-            this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+            this.config.get<string>('NOTIFICATION_URL') ||
             'http://localhost:9595';
 
           // Notify cart owner that items were added
@@ -276,7 +276,7 @@ export class CartService {
     // Send notification to guest confirming their info has been added
     if (dto.email) {
       const notificationServiceUrl =
-        this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+        this.config.get<string>('NOTIFICATION_URL') ||
         'http://localhost:9595';
 
       const notificationPayload = {
@@ -402,7 +402,7 @@ export class CartService {
 
     // Send notification to invited emails in background
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.config.get<string>('NOTIFICATION_URL') ||
       'http://localhost:9595';
 
     // Normalize emails to array
@@ -528,7 +528,7 @@ export class CartService {
     // Send notification to the shared email about permission update
     if (result.shared && typeof result.shared === 'string') {
       const notificationServiceUrl =
-        this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+        this.config.get<string>('NOTIFICATION_URL') ||
         'http://localhost:9595';
 
       // Get cart info to get owner details
@@ -726,7 +726,7 @@ export class CartService {
     // Send notification to the removed person
     if (removedEmail) {
       const notificationServiceUrl =
-        this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+        this.config.get<string>('NOTIFICATION_URL') ||
         'http://localhost:9595';
 
       const notificationPayload = {

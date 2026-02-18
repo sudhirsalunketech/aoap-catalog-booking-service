@@ -334,7 +334,7 @@ export class AdminBookingService {
     wasUpdated: boolean,
   ): Promise<void> {
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.config.get<string>('NOTIFICATION_URL') ||
       'http://localhost:9595';
 
     const adminEmail =
@@ -1182,7 +1182,7 @@ export class AdminBookingService {
     guest: Guest,
   ): Promise<void> {
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.config.get<string>('NOTIFICATION_URL') ||
       'http://localhost:9595';
 
     const adminEmail =
@@ -1526,7 +1526,7 @@ export class AdminBookingService {
     bookingCode?: string,
   ): Promise<void> {
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.config.get<string>('NOTIFICATION_URL') ||
       'http://localhost:9595';
 
     const adminEmail =
