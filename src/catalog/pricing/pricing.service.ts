@@ -48,7 +48,9 @@ export class PricingService {
           startDate,
           endDate,
         });
-        throw new BadRequestException('endDate cannot be earlier than startDate');
+        throw new BadRequestException(
+          'endDate cannot be earlier than startDate',
+        );
       }
 
       // Data Layer: Get product codes
@@ -70,67 +72,67 @@ export class PricingService {
         productCodes: products.map((p) => p.productCode),
       });
 
-    // Create product code map
-    const productMap = new Map(
-      products.map((p) => [p.productCode, p.productCodeId]),
-    );
+      // Create product code map
+      const productMap = new Map(
+        products.map((p) => [p.productCode, p.productCodeId]),
+      );
 
-    // Business Logic: Generate date range
-    const dates = this.generateDateRange(startDate, endDate);
-    this.logger.log('Date range generated', this.context, {
-      dateCount: dates.length,
-      startDate: dates[0]?.toISOString().split('T')[0],
-      endDate: dates[dates.length - 1]?.toISOString().split('T')[0],
-    });
+      // Business Logic: Generate date range
+      const dates = this.generateDateRange(startDate, endDate);
+      this.logger.log('Date range generated', this.context, {
+        dateCount: dates.length,
+        startDate: dates[0]?.toISOString().split('T')[0],
+        endDate: dates[dates.length - 1]?.toISOString().split('T')[0],
+      });
 
-    // Get pricing for each product-date combination
-    const results: ProductPricingResponseDto[] = [];
+      // Get pricing for each product-date combination
+      const results: ProductPricingResponseDto[] = [];
 
-    for (const productCode of productCodes) {
-      const productCodeId = productMap.get(productCode);
+      for (const productCode of productCodes) {
+        const productCodeId = productMap.get(productCode);
 
-      if (!productCodeId) {
-        this.logger.warn('Product code not found in map', this.context, {
+        if (!productCodeId) {
+          this.logger.warn('Product code not found in map', this.context, {
+            productCode,
+          });
+          // Product not found, add NO_PRICE_FOUND for all dates
+          for (const date of dates) {
+            results.push({
+              productCode,
+              date: date.toISOString().split('T')[0],
+              minPrice: null,
+              maxPrice: null,
+              currencyCode: 'USD',
+              source: PricingSource.NO_PRICE_FOUND,
+            });
+          }
+          continue;
+        }
+
+        this.logger.log('Processing pricing for product', this.context, {
           productCode,
+          productCodeId,
+          dateCount: dates.length,
         });
-        // Product not found, add NO_PRICE_FOUND for all dates
+
         for (const date of dates) {
+          // Business Logic: Apply waterfall pricing
+          const pricing = await this.getPricingForDate(productCodeId, date);
           results.push({
             productCode,
             date: date.toISOString().split('T')[0],
-            minPrice: null,
-            maxPrice: null,
-            currencyCode: 'USD',
-            source: PricingSource.NO_PRICE_FOUND,
+            ...pricing,
           });
         }
-        continue;
       }
 
-      this.logger.log('Processing pricing for product', this.context, {
-        productCode,
-        productCodeId,
+      this.logger.log('Product pricing retrieved successfully', this.context, {
+        resultsCount: results.length,
+        productCodesCount: productCodes.length,
         dateCount: dates.length,
       });
 
-      for (const date of dates) {
-        // Business Logic: Apply waterfall pricing
-        const pricing = await this.getPricingForDate(productCodeId, date);
-        results.push({
-          productCode,
-          date: date.toISOString().split('T')[0],
-          ...pricing,
-        });
-      }
-    }
-
-    this.logger.log('Product pricing retrieved successfully', this.context, {
-      resultsCount: results.length,
-      productCodesCount: productCodes.length,
-      dateCount: dates.length,
-    });
-
-    return results;
+      return results;
     } catch (error) {
       this.logger.error(
         'Failed to get product pricing',
@@ -155,6 +157,9 @@ export class PricingService {
       amenityIds: amenityIdsArray,
       minPrice,
       maxPrice,
+      noOfBedrooms,
+      noOfBeds,
+      noOfBathrooms,
     } = queryDto;
 
     this.logger.log('Getting bulk product pricing', this.context, {
@@ -167,6 +172,9 @@ export class PricingService {
       minPrice,
       maxPrice,
       amenityIds: amenityIdsArray,
+      noOfBedrooms,
+      noOfBeds,
+      noOfBathrooms,
     });
 
     try {
@@ -203,11 +211,16 @@ export class PricingService {
           startDate,
           endDate,
         });
-        throw new BadRequestException('endDate cannot be earlier than startDate');
+        throw new BadRequestException(
+          'endDate cannot be earlier than startDate',
+        );
       }
 
       // Data Layer: Get bulk product pricing with filters
-      this.logger.log('Fetching bulk product pricing from repository', this.context);
+      this.logger.log(
+        'Fetching bulk product pricing from repository',
+        this.context,
+      );
       const result = await this.productPricingRepo.getBulkProductPricing(
         startDate,
         endDate,
@@ -218,14 +231,21 @@ export class PricingService {
         minPrice,
         maxPrice,
         amenityIdsArray,
+        noOfBedrooms,
+        noOfBeds,
+        noOfBathrooms,
       );
 
-      this.logger.log('Bulk product pricing retrieved successfully', this.context, {
-        dataCount: result.data.length,
-        total: result.total,
-        page: result.page,
-        limit: result.limit,
-      });
+      this.logger.log(
+        'Bulk product pricing retrieved successfully',
+        this.context,
+        {
+          dataCount: result.data.length,
+          total: result.total,
+          page: result.page,
+          limit: result.limit,
+        },
+      );
 
       return result;
     } catch (error) {
@@ -281,7 +301,9 @@ export class PricingService {
           startDate,
           endDate,
         });
-        throw new BadRequestException('endDate cannot be earlier than startDate');
+        throw new BadRequestException(
+          'endDate cannot be earlier than startDate',
+        );
       }
 
       // Data Layer: Get detailed bulk product pricing
@@ -289,12 +311,13 @@ export class PricingService {
         'Fetching detailed bulk product pricing from repository',
         this.context,
       );
-      const result = await this.productPricingRepo.getDetailedBulkProductPricing(
-        startDate,
-        endDate,
-        numberOfGuests,
-        productCodeId,
-      );
+      const result =
+        await this.productPricingRepo.getDetailedBulkProductPricing(
+          startDate,
+          endDate,
+          numberOfGuests,
+          productCodeId,
+        );
 
       this.logger.log(
         'Detailed bulk product pricing retrieved successfully',
