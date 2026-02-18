@@ -31,7 +31,7 @@ export class ContactService {
     this.adminEmail =
       this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
-      this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
     this.connectorServiceUrl =
       this.configService.get<string>('CONNECTOR_URL') ||

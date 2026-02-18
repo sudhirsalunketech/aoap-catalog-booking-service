@@ -146,7 +146,7 @@ export class ConcernService {
     fileUrls?: string[],
   ): Promise<void> {
     const notificationServiceUrl =
-      this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
 
     // If notification service URL is configured, use it

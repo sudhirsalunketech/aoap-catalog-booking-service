@@ -31,7 +31,7 @@ export class CareerService {
       this.configService.get<string>('ADMIN_EMAIL') ||
       careerConfig.adminEmail;
     this.notificationServiceUrl =
-      this.configService.get<string>('NOTIFICATION_SERVICE_URL') ||
+      this.configService.get<string>('NOTIFICATION_URL') ||
       careerConfig.notificationServiceUrl;
     this.connectorServiceUrl =
       this.configService.get<string>('CONNECTOR_URL') ||
@@ -90,7 +90,7 @@ export class CareerService {
 
   /**
    * Send email notification to admin via notification service (same as concern / expert-advice).
-   * Uses NOTIFICATION_SERVICE_URL (default from config: e.g. http://localhost:9595).
+   * Uses NOTIFICATION_URL (default from config: e.g. http://localhost:9595).
    */
   private async sendAdminNotification(
     dto: SubmitCareerApplicationDto,

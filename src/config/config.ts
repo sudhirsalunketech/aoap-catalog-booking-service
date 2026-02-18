@@ -15,7 +15,7 @@ export const bookingConfig = {
 
 export const concernConfig = {
   adminEmail: env('ADMIN_EMAIL', defaultAdminEmail),
-  notificationServiceUrl: env('NOTIFICATION_SERVICE_URL', 'http://localhost:9595'),
+  notificationServiceUrl: env('NOTIFICATION_URL', 'http://localhost:9595'),
   connectorServiceUrl: env('CONNECTOR_URL', defaultConnectorUrl),
 };
 
