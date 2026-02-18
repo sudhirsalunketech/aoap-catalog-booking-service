@@ -1,4 +1,5 @@
 import {
+  AREA_OF_EXPERTISE_OPTIONS,
   CareerApplicationRepo,
   ExportRepo,
   ExportRequestDto,
@@ -42,7 +43,7 @@ export class CareerService {
       email: dto.email,
       firstName: dto.firstName,
       lastName: dto.lastName,
-      areaOfExpertiseId: dto.areaOfExpertiseId,
+      areaOfExpertise: dto.areaOfExpertise,
     });
 
     const entity = await this.careerRepo.submitApplication(dto);
@@ -82,6 +83,11 @@ export class CareerService {
     return this.careerRepo.findById(applicationId);
   }
 
+  /** Returns hardcoded dropdown values for Area of Expertise (not from sub_category). */
+  getAreasOfExpertise(): string[] {
+    return [...AREA_OF_EXPERTISE_OPTIONS];
+  }
+
   /**
    * Send email notification to admin via notification service (same as concern / expert-advice).
    * Uses NOTIFICATION_SERVICE_URL (default from config: e.g. http://localhost:9595).
@@ -107,7 +113,7 @@ export class CareerService {
               email: dto.email,
               phone: `${dto.phoneCountryCode} ${dto.phoneNumber}`,
               currentLocation: dto.currentLocation,
-              areaOfExpertiseId: String(dto.areaOfExpertiseId),
+              areaOfExpertise: dto.areaOfExpertise,
               totalExperienceYears: String(dto.totalExperienceYears),
             },
           },
@@ -282,7 +288,7 @@ export class CareerService {
                 <tr><td class="label">Email</td><td><a href="mailto:${dto.email}">${dto.email}</a></td></tr>
                 <tr><td class="label">Phone</td><td>${dto.phoneCountryCode} ${dto.phoneNumber}</td></tr>
                 <tr><td class="label">Current Location</td><td>${dto.currentLocation}</td></tr>
-                <tr><td class="label">Area of Expertise (SubCategory ID)</td><td>${dto.areaOfExpertiseId}</td></tr>
+                <tr><td class="label">Area of Expertise</td><td>${dto.areaOfExpertise}</td></tr>
                 <tr><td class="label">Total Work Experience (Years)</td><td>${dto.totalExperienceYears}</td></tr>
                 <tr><td class="label">Describe Your Skills</td><td><pre>${dto.skillsDescription}</pre></td></tr>
                 <tr><td class="label">Resume URL</td><td><a href="${dto.resumeUrl}">${dto.resumeUrl}</a></td></tr>
