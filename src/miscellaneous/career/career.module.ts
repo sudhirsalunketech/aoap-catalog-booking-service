@@ -1,10 +1,10 @@
-import { CommonModule, ExportModule } from '@aoap/aoap-data-layer';
+import { CommonModule, ExportModule, S3Module } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { CareerController } from './career.controller';
 import { CareerService } from './career.service';
 
 @Module({
-  imports: [CommonModule, ExportModule],
+  imports: [S3Module, CommonModule, ExportModule],
   controllers: [CareerController],
   providers: [CareerService],
 })
