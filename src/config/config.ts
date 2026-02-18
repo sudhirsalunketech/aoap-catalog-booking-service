@@ -24,3 +24,25 @@ export const expertAdviceConfig = {
   notificationServiceUrl: concernConfig.notificationServiceUrl,
   connectorServiceUrl: concernConfig.connectorServiceUrl,
 };
+
+/** Allowed file extensions for resume upload (default: PDF only). Add e.g. 'doc', 'docx' to allow more. */
+export const CAREER_RESUME_ALLOWED_EXTENSIONS = ['pdf'] as const;
+
+/** MIME types for each allowed extension. Add entries when adding to CAREER_RESUME_ALLOWED_EXTENSIONS. */
+export const CAREER_RESUME_ALLOWED_MIME_TYPES: Record<string, string> = {
+  pdf: 'application/pdf',
+  // doc: 'application/msword',
+  // docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+
+/** Max resume file size in bytes (default 5 MB). */
+export const CAREER_RESUME_MAX_SIZE_BYTES = 5 * 1024 * 1024;
+
+export const careerConfig = {
+  adminEmail: env('CAREER_ADMIN_EMAIL', '') || concernConfig.adminEmail,
+  notificationServiceUrl: concernConfig.notificationServiceUrl,
+  connectorServiceUrl: concernConfig.connectorServiceUrl,
+  resumeAllowedExtensions: CAREER_RESUME_ALLOWED_EXTENSIONS as unknown as string[],
+  resumeAllowedMimeTypes: CAREER_RESUME_ALLOWED_MIME_TYPES,
+  resumeMaxSizeBytes: CAREER_RESUME_MAX_SIZE_BYTES,
+};
