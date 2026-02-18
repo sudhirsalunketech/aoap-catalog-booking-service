@@ -87,7 +87,7 @@ export class CareerController {
           example: 'Housekeeping',
           description: 'Area of expertise (required). Dropdown: Housekeeping, Guides & Activities, Food & Beverage, Admin, Finance, HR, General Management.',
         },
-        totalExperienceYears: { type: 'number', example: 5, description: 'Years of experience' },
+        totalExperienceYears: { type: 'number', example: 5, description: 'Years of experience (0–100, integer only)' },
         skillsDescription: { type: 'string', example: '5+ years in operations and customer service.', description: 'Skills description' },
         resume: {
           type: 'string',
