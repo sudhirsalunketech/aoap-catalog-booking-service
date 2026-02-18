@@ -74,7 +74,10 @@ export class GroupBookingService {
       });
 
       // Sync group booking inquiry to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
-      this.syncGroupBookingToConnector(inquiry).catch((error) => {
+      this.syncGroupBookingToConnector({
+        ...inquiry,
+        companyName: inquiry.companyName ?? undefined,
+      }).catch((error) => {
         this.logger.error(
           'Group booking connector sync failed (is_sync not updated)',
           error instanceof Error ? error.stack : String(error),
