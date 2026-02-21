@@ -106,13 +106,18 @@ export class ExpertAdviceService {
   /**
    * Sync expert advice request to connector service (GoHighLevel). Called in background after successful save.
    * On success: updates expert_advice_requests is_sync = true. On failure: logs only, does not update is_sync.
-   * Sends contact to GHL with source "Expert Advice Form" and tag "expert-advice".
+   * Sends contact to GHL with source "Expert Advice Request Form", tag "expert_advice_request", and form fields as customFields.
    */
   private async syncExpertAdviceToConnector(submission: {
     requestId: string;
     name: string;
     email: string;
     phone: string | null;
+    groupSize: number;
+    tripType: string;
+    sxsExperience: string;
+    priority: string;
+    smsConsent: boolean;
   }): Promise<void> {
     if (!this.connectorServiceUrl) {
       this.logger.warn(
@@ -133,12 +138,18 @@ export class ExpertAdviceService {
       email: submission.email,
       mobile: submission.phone || undefined,
       isActive: true,
-      source: 'Expert Advice Form',
-      tags: ['expert-advice', 'needs-follow-up'],
+      source: 'Expert Advice Request Form',
+      tags: ['expert_advice_request'],
       profile: {
         firstName,
         lastName,
       },
+      // Same level as name, email, mobile (not in customFields)
+      group_size: String(submission.groupSize),
+      trip_type: submission.tripType,
+      sxs_interest_level: submission.sxsExperience,
+      trip_priority: submission.priority,
+      sms_consent: submission.smsConsent ? 'true' : 'false',
     };
 
     try {

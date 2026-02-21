@@ -184,6 +184,7 @@ export class ContactService {
     lastName: string;
     email: string;
     phoneNo: string;
+    message: string;
   }): Promise<void> {
     if (!this.connectorServiceUrl) {
       this.logger.warn(
@@ -201,11 +202,14 @@ export class ContactService {
       email: submission.email,
       mobile: submission.phoneNo,
       isActive: true,
-      source: 'Contact Us Form',
-      tags: ['inquiry', 'needs-follow-up'],
+      source: 'Contact Section Form',
+      tags: ['general_contact_form'],
       profile: {
         firstName: submission.firstName,
         lastName: submission.lastName,
+      },
+      customFields: {
+        your_message: submission.message ?? '',
       },
     };
 

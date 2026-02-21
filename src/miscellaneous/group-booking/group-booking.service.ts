@@ -351,6 +351,14 @@ export class GroupBookingService {
     email: string;
     phoneNo: string;
     companyName?: string;
+    startDate?: Date | null;
+    endDate?: Date | null;
+    adultGuests?: number | null;
+    childrenGuests?: number | null;
+    eventType?: string | null;
+    interestedActivities?: string[] | null;
+    eventDescription?: string | null;
+    title?: string | null;
   }): Promise<void> {
     if (!this.connectorServiceUrl) {
       this.logger.warn(
@@ -361,18 +369,35 @@ export class GroupBookingService {
       return;
     }
 
+    const formatDate = (d: Date | null | undefined): string =>
+      d ? new Date(d).toISOString().split('T')[0] : '';
+    const interestedActivitiesStr =
+      inquiry.interestedActivities && Array.isArray(inquiry.interestedActivities)
+        ? inquiry.interestedActivities.join(', ')
+        : '';
+
     const url = `${this.connectorServiceUrl}/api/sync/ghl/guest`;
     const payload = {
       guestId: String(inquiry.inquiryId),
       email: inquiry.email,
       mobile: inquiry.phoneNo,
       isActive: true,
-      source: 'Group Booking Inquiry Form',
-      tags: ['group-booking-inquiry'],
+      source: 'Group Booking Form',
+      tags: ['group_booking_inquiry'],
       profile: {
         firstName: inquiry.firstName,
         lastName: inquiry.lastName,
         companyName: inquiry.companyName,
+      },
+      customFields: {
+        corporate_start_date: formatDate(inquiry.startDate),
+        corporate_end_date: formatDate(inquiry.endDate),
+        adult_guests: inquiry.adultGuests != null ? String(inquiry.adultGuests) : '',
+        children_guests: inquiry.childrenGuests != null ? String(inquiry.childrenGuests) : '',
+        event_type: inquiry.eventType ?? '',
+        interested_activities: interestedActivitiesStr,
+        event_description: inquiry.eventDescription ?? '',
+        title: inquiry.title ?? '',
       },
     };
 
