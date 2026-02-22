@@ -2,7 +2,7 @@ const env = (key: string, fallback: string) => process.env[key] ?? fallback;
 const envInt = (key: string, fallback: number) =>
   parseInt(process.env[key] ?? String(fallback), 10);
 
-const defaultAdminEmail = 'it-admin@odyssey-resorts.com';
+const defaultAdminEmail = 'sudhir@odyssey-resorts.com';
 const defaultConnectorUrl = 'http://localhost:9797';
 
 export const fileUploadConfig = {
