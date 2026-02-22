@@ -7,6 +7,7 @@ import {
   PrepareExportOptions,
   SubmitCareerApplicationDto,
   WinstonLogger,
+  NotificationSendTypeEnum,
 } from '@aoap/aoap-data-layer';
 import { careerConfig } from '@/config/config';
 import { Injectable } from '@nestjs/common';
@@ -100,13 +101,28 @@ export class CareerService {
         const html = this.buildEmailContent(dto);
         const subject = `New Career Application: ${dto.firstName} ${dto.lastName}`;
 
+        const safeName = [dto.firstName, dto.lastName]
+          .join('_')
+          .replace(/[^a-zA-Z0-9_-]/g, '_');
+        const resumeAttachment = dto.resumeUrl
+          ? [
+              {
+                filename: `Resume_${safeName}.pdf`,
+                url: dto.resumeUrl,
+                contentType: 'application/pdf',
+              },
+            ]
+          : undefined;
+
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
             to: [this.adminEmail],
+            bcc: careerConfig.notificationBcc,
             type: 'EMAIL',
             subject,
             content: html,
+            attachments: resumeAttachment,
             keywords: {
               firstName: dto.firstName,
               lastName: dto.lastName,
@@ -116,6 +132,8 @@ export class CareerService {
               areaOfExpertise: dto.areaOfExpertise,
               totalExperienceYears: String(dto.totalExperienceYears),
             },
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           },
           {
             timeout: 10000,
@@ -130,6 +148,11 @@ export class CareerService {
         );
         return;
       } catch (error: any) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+
         this.logger.error(
           'Failed to send notification via notification service',
           error instanceof Error ? error.stack : String(error),
@@ -137,8 +160,15 @@ export class CareerService {
           {
             adminEmail: this.adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
-            error: error?.message ?? String(error),
-            statusCode: error?.response?.status,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse: errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject: `New Career Application: ${dto.firstName} ${dto.lastName}`,
+              hasContent: !!this.buildEmailContent(dto),
+            },
           },
         );
         this.logDirectEmail(dto);
@@ -248,8 +278,11 @@ export class CareerService {
     });
   }
 
+  /**
+   * Build HTML email content for admin notification (same structure as contact.service buildEmailContent)
+   */
   private buildEmailContent(dto: SubmitCareerApplicationDto): string {
-    const submittedAt = new Date().toLocaleString('en-US', {
+    const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
@@ -260,45 +293,105 @@ export class CareerService {
     });
 
     return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="UTF-8" />
-          <style>
-            body { font-family: Arial, sans-serif; background:#f4f4f4; margin:0; padding:0; }
-            .container { max-width:700px; margin:20px auto; background:#fff; border-radius:8px;
-                         box-shadow:0 2px 4px rgba(0,0,0,0.1); overflow:hidden; }
-            .header { background:#343a40; color:#fff; padding:20px; text-align:center; }
-            .content { padding:24px 28px; }
-            table { width:100%; border-collapse:collapse; }
-            td { padding:10px 12px; border:1px solid #dee2e6; vertical-align:top; }
-            .label { background:#f8f9fa; font-weight:bold; width:210px; }
-            .footer { margin-top:16px; font-size:12px; color:#6c757d; text-align:center; }
-            pre { margin:0; white-space:pre-wrap; }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <div class="header">
-              <h2>New Career Application Received</h2>
-            </div>
-            <div class="content">
-              <table>
-                <tr><td class="label">Name</td><td>${dto.firstName} ${dto.lastName}</td></tr>
-                <tr><td class="label">Email</td><td><a href="mailto:${dto.email}">${dto.email}</a></td></tr>
-                <tr><td class="label">Phone</td><td>${dto.phoneCountryCode} ${dto.phoneNumber}</td></tr>
-                <tr><td class="label">Current Location</td><td>${dto.currentLocation}</td></tr>
-                <tr><td class="label">Area of Expertise</td><td>${dto.areaOfExpertise}</td></tr>
-                <tr><td class="label">Total Work Experience (Years)</td><td>${dto.totalExperienceYears}</td></tr>
-                <tr><td class="label">Describe Your Skills</td><td><pre>${dto.skillsDescription}</pre></td></tr>
-                <tr><td class="label">Resume URL</td><td><a href="${dto.resumeUrl}">${dto.resumeUrl}</a></td></tr>
-                <tr><td class="label">Privacy Consent</td><td>${dto.privacyConsent ? 'Yes' : 'No'}</td></tr>
-              </table>
-              <div class="footer">Submitted at: ${submittedAt}</div>
-            </div>
-          </div>
-        </body>
-      </html>
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <!-- Header -->
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">New Career Application Received</h2>
+    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
+      You have received a new career application from your website.
+    </p>
+  </div>
+
+  <!-- Content -->
+  <div style="padding:30px;">
+
+    <table style="width:100%; border-collapse:collapse; margin:0;">
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057; width:250px;">
+          First Name:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>${dto.firstName}</strong>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Last Name:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>${dto.lastName}</strong>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Email:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <a href="mailto:${dto.email}" style="color:#007bff; text-decoration:none;">${dto.email}</a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Phone:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.phoneCountryCode} ${dto.phoneNumber}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Current Location:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.currentLocation}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Area of Expertise:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.areaOfExpertise}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Total Work Experience (Years):
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.totalExperienceYears}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Describe Your Skills:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529; white-space:pre-wrap; word-wrap:break-word;">
+          ${dto.skillsDescription.replace(/\n/g, '<br>')}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Privacy Consent:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.privacyConsent ? 'Yes' : 'No'}
+        </td>
+      </tr>
+    </table>
+
+    <!-- Footer -->
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated notification. Please review the application using the provided details.
+      </p>
+    </div>
+
+  </div>
+
+</div>
     `;
   }
 

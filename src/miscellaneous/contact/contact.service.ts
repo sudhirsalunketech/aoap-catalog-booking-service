@@ -9,6 +9,7 @@ import {
   FilterConcernDto,
   ExportRequestDto,
   ExportRepo,
+  NotificationSendTypeEnum
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -281,9 +282,8 @@ export class ContactService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [dto.email],
-            cc: [this.adminEmail],
-            bcc: [],
+            to: [this.adminEmail],
+            bcc: concernConfig.notificationBcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
@@ -294,6 +294,7 @@ export class ContactService {
               email: dto.email,
             },
             withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           },
           {
             timeout: 10000, // 10 second timeout

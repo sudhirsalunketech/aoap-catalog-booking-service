@@ -5,10 +5,14 @@ import {
   SubmitGroupBookingInquiryResponseDto,
   FilterGroupBookingInquiryDto,
   WinstonLogger,
+  NotificationSendTypeEnum,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+
+/** Dedupe window: skip sending a second notification for the same submission within this period (ms). */
+const NOTIFICATION_DEDUPE_MS = 120_000; // 2 minutes
 
 @Injectable()
 export class GroupBookingService {
@@ -16,6 +20,8 @@ export class GroupBookingService {
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
+  /** Keys that have already triggered a notification recently (key -> timestamp). Prevents double-send on duplicate requests. */
+  private readonly notificationSentKeys = new Map<string, number>();
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -63,8 +69,8 @@ export class GroupBookingService {
         },
       );
 
-      // Send email notification to admin in background (fire and forget)
-      this.sendAdminNotification(dto).catch((error) => {
+      // Send email notification to admin in background (fire and forget); dedupe to avoid 2 emails on double-submit
+      this.sendAdminNotification(dto, inquiry.inquiryId).catch((error) => {
         this.logger.error(
           'Failed to send admin notification email',
           error instanceof Error ? error.stack : String(error),
@@ -191,12 +197,24 @@ export class GroupBookingService {
   }
 
   /**
-   * Send email notification to admin in background
-   * This runs asynchronously and doesn't block the response
+   * Send email notification to admin in background.
+   * Uses inquiryId to dedupe: only one email per inquiry even if the endpoint is called twice (e.g. double-submit).
    */
   private async sendAdminNotification(
     dto: SubmitGroupBookingInquiryDto,
+    inquiryId: string,
   ): Promise<void> {
+    this.cleanupNotificationSentKeys();
+    const dedupeKey = `gb:${inquiryId}`;
+    if (this.notificationSentKeys.has(dedupeKey)) {
+      this.logger.log(
+        'Skipping duplicate admin notification for same inquiry (already sent)',
+        this.context,
+        { inquiryId },
+      );
+      return;
+    }
+
     if (this.notificationServiceUrl) {
       try {
         const emailContent = this.buildEmailContent(dto);
@@ -206,6 +224,7 @@ export class GroupBookingService {
           `${this.notificationServiceUrl}/api/notification/send`,
           {
             to: [this.adminEmail],
+            bcc: concernConfig.notificationBcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
@@ -217,6 +236,8 @@ export class GroupBookingService {
               eventType: dto.eventType,
               companyName: dto.companyName,
             },
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           },
           {
             timeout: 10000,
@@ -226,12 +247,18 @@ export class GroupBookingService {
           },
         );
 
+        this.notificationSentKeys.set(dedupeKey, Date.now());
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
           { adminEmail: this.adminEmail, subject },
         );
       } catch (error: any) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+
         this.logger.error(
           'Failed to send notification via notification service',
           error instanceof Error ? error.stack : String(error),
@@ -239,14 +266,29 @@ export class GroupBookingService {
           {
             adminEmail: this.adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
-            error: error?.message ?? String(error),
-            statusCode: error?.response?.status ?? 'N/A',
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse: errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject: `New Group Booking Inquiry from ${dto.firstName} ${dto.lastName}`,
+              hasContent: !!this.buildEmailContent(dto),
+            },
           },
         );
         this.logDirectEmail(dto);
       }
     } else {
       this.logDirectEmail(dto);
+    }
+  }
+
+  /** Remove dedupe keys older than NOTIFICATION_DEDUPE_MS to avoid unbounded growth. */
+  private cleanupNotificationSentKeys(): void {
+    const cutoff = Date.now() - NOTIFICATION_DEDUPE_MS;
+    for (const [key, at] of this.notificationSentKeys.entries()) {
+      if (at < cutoff) this.notificationSentKeys.delete(key);
     }
   }
 
@@ -264,7 +306,7 @@ export class GroupBookingService {
   }
 
   /**
-   * Build HTML email content for admin notification
+   * Build HTML email content for admin notification (same structure as contact.service buildEmailContent)
    */
   private buildEmailContent(dto: SubmitGroupBookingInquiryDto): string {
     const submissionDate = new Date().toLocaleString('en-US', {
@@ -283,60 +325,153 @@ export class GroupBookingService {
         : '—';
 
     return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <style>
-            body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; margin: 0; padding: 0; background-color: #f4f4f4; }
-            .container { max-width: 700px; margin: 20px auto; background-color: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-            .header { background-color: #8B4513; color: #ffffff; padding: 30px 20px; text-align: center; }
-            .header h2 { margin: 0; font-size: 24px; font-weight: 600; }
-            .header p { margin: 10px 0 0 0; font-size: 14px; opacity: 0.9; }
-            .content { padding: 30px; }
-            table { width: 100%; border-collapse: collapse; margin: 0; }
-            table td { padding: 15px; border: 1px solid #dee2e6; vertical-align: top; }
-            .label-cell { background-color: #f8f9fa; font-weight: bold; color: #495057; width: 250px; }
-            .value-cell { background-color: #ffffff; color: #212529; }
-            .message-cell { background-color: #ffffff; color: #212529; white-space: pre-wrap; word-wrap: break-word; }
-            .footer { margin-top: 20px; padding-top: 15px; border-top: 1px solid #dee2e6; color: #6c757d; font-size: 12px; text-align: center; }
-            a { color: #007bff; text-decoration: none; }
-            a:hover { text-decoration: underline; }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <div class="header">
-              <h2>New Group Booking Inquiry</h2>
-              <p>You have received a new group booking inquiry from your website.</p>
-            </div>
-            <div class="content">
-              <table>
-                <tr><td class="label-cell">First Name:</td><td class="value-cell"><strong>${dto.firstName}</strong></td></tr>
-                <tr><td class="label-cell">Last Name:</td><td class="value-cell"><strong>${dto.lastName}</strong></td></tr>
-                <tr><td class="label-cell">Email:</td><td class="value-cell"><a href="mailto:${dto.email}">${dto.email}</a></td></tr>
-                <tr><td class="label-cell">Phone:</td><td class="value-cell"><a href="tel:${dto.phoneNo}">${dto.phoneNo}</a></td></tr>
-                <tr><td class="label-cell">Company:</td><td class="value-cell">${dto.companyName ?? '—'}</td></tr>
-                <tr><td class="label-cell">Title:</td><td class="value-cell">${dto.title ?? '—'}</td></tr>
-                <tr><td class="label-cell">Start Date:</td><td class="value-cell">${dto.startDate ?? '—'}</td></tr>
-                <tr><td class="label-cell">End Date:</td><td class="value-cell">${dto.endDate ?? '—'}</td></tr>
-                <tr><td class="label-cell">Adult Guests:</td><td class="value-cell">${dto.adultGuests ?? '—'}</td></tr>
-                <tr><td class="label-cell">Children Guests:</td><td class="value-cell">${dto.childrenGuests ?? '—'}</td></tr>
-                <tr><td class="label-cell">Event Type:</td><td class="value-cell">${dto.eventType ?? '—'}</td></tr>
-                <tr><td class="label-cell">Interested Activities:</td><td class="value-cell">${interestedActivities}</td></tr>
-                <tr><td class="label-cell">Request Type:</td><td class="value-cell">${dto.requestType ?? '—'}</td></tr>
-                <tr><td class="label-cell">Event Description:</td><td class="message-cell">${(dto.eventDescription ?? '—').replace(/\n/g, '<br>')}</td></tr>
-                <tr><td class="label-cell">Privacy Consent:</td><td class="value-cell">${dto.privacyConsent ? 'Yes' : 'No'}</td></tr>
-              </table>
-              <div class="footer">
-                <p>Submitted at: ${submissionDate}</p>
-                <p style="margin-top: 10px; font-style: italic;"><strong>Note:</strong> This is an automated notification from the group booking inquiry form.</p>
-              </div>
-            </div>
-          </div>
-        </body>
-      </html>
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <!-- Header -->
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">New Group Booking Inquiry</h2>
+    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
+      You have received a new group booking inquiry from your website.
+    </p>
+  </div>
+
+  <!-- Content -->
+  <div style="padding:30px;">
+
+    <table style="width:100%; border-collapse:collapse; margin:0;">
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057; width:250px;">
+          First Name:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>${dto.firstName}</strong>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Last Name:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>${dto.lastName}</strong>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Email:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <a href="mailto:${dto.email}" style="color:#007bff; text-decoration:none;">${dto.email}</a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Phone:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <a href="tel:${dto.phoneNo}" style="color:#007bff; text-decoration:none;">${dto.phoneNo}</a>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Company:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.companyName ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Title:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.title ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Start Date:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.startDate ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          End Date:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.endDate ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Adult Guests:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.adultGuests ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Children Guests:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.childrenGuests ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Event Type:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.eventType ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Interested Activities:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${interestedActivities}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Request Type:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.requestType ?? '—'}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Event Description:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529; white-space:pre-wrap; word-wrap:break-word;">
+          ${(dto.eventDescription ?? '—').replace(/\n/g, '<br>')}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Privacy Consent:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.privacyConsent ? 'Yes' : 'No'}
+        </td>
+      </tr>
+    </table>
+
+    <!-- Footer -->
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated notification from the group booking inquiry form.
+      </p>
+    </div>
+
+  </div>
+
+</div>
     `;
   }
 

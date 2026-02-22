@@ -2,7 +2,10 @@ const env = (key: string, fallback: string) => process.env[key] ?? fallback;
 const envInt = (key: string, fallback: number) =>
   parseInt(process.env[key] ?? String(fallback), 10);
 
-const defaultAdminEmail = 'sudhir@odyssey-resorts.com';
+/** Parse NOTIFICATION_BCC env (comma-separated emails) for use in all notification-sending services. */
+const notificationBcc = (env('NOTIFICATION_BCC', '').split(',').map((e) => e.trim()).filter(Boolean));
+
+const defaultAdminEmail = 'it-admin@odyssey-resorts.com';
 const defaultConnectorUrl = 'http://localhost:9797';
 
 export const fileUploadConfig = {
@@ -17,12 +20,15 @@ export const concernConfig = {
   adminEmail: env('ADMIN_EMAIL', defaultAdminEmail),
   notificationServiceUrl: env('NOTIFICATION_URL', 'http://localhost:9595'),
   connectorServiceUrl: env('CONNECTOR_URL', defaultConnectorUrl),
+  /** BCC addresses for admin notifications (from NOTIFICATION_BCC, comma-separated). */
+  notificationBcc,
 };
 
 export const expertAdviceConfig = {
   adminEmail: env('EXPERT_ADVICE_ADMIN_EMAIL', '') || concernConfig.adminEmail,
   notificationServiceUrl: concernConfig.notificationServiceUrl,
   connectorServiceUrl: concernConfig.connectorServiceUrl,
+  notificationBcc: concernConfig.notificationBcc,
 };
 
 /** Allowed file extensions for resume upload (default: PDF only). Add e.g. 'doc', 'docx' to allow more. */
@@ -42,6 +48,7 @@ export const careerConfig = {
   adminEmail: env('CAREER_ADMIN_EMAIL', '') || concernConfig.adminEmail,
   notificationServiceUrl: concernConfig.notificationServiceUrl,
   connectorServiceUrl: concernConfig.connectorServiceUrl,
+  notificationBcc: concernConfig.notificationBcc,
   resumeAllowedExtensions: CAREER_RESUME_ALLOWED_EXTENSIONS as unknown as string[],
   resumeAllowedMimeTypes: CAREER_RESUME_ALLOWED_MIME_TYPES,
   resumeMaxSizeBytes: CAREER_RESUME_MAX_SIZE_BYTES,
