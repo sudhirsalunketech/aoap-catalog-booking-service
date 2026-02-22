@@ -277,16 +277,19 @@ export class ContactService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
+            to: [dto.email],
+            cc: [this.adminEmail],
+            bcc: [],
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
             keywords: {
               firstName: dto.firstName,
               lastName: dto.lastName,
-              email: dto.email,
               phoneNo: dto.phoneNo,
+              email: dto.email,
             },
+            withGeneralTemplate: true,
           },
           {
             timeout: 10000, // 10 second timeout
@@ -365,137 +368,99 @@ export class ContactService {
     });
 
     return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <style>
-            body { 
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-              line-height: 1.6; 
-              color: #333; 
-              margin: 0; 
-              padding: 0; 
-              background-color: #f4f4f4;
-            }
-            .container { 
-              max-width: 700px; 
-              margin: 20px auto; 
-              background-color: #ffffff;
-              border-radius: 8px;
-              overflow: hidden;
-              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            }
-            .header { 
-              background-color: #8B4513; 
-              color: #ffffff;
-              padding: 30px 20px; 
-              text-align: center;
-            }
-            .header h2 {
-              margin: 0;
-              font-size: 24px;
-              font-weight: 600;
-            }
-            .header p {
-              margin: 10px 0 0 0;
-              font-size: 14px;
-              opacity: 0.9;
-            }
-            .content { 
-              padding: 30px;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin: 0;
-            }
-            table td {
-              padding: 15px;
-              border: 1px solid #dee2e6;
-              vertical-align: top;
-            }
-            .label-cell {
-              background-color: #f8f9fa;
-              font-weight: bold;
-              color: #495057;
-              width: 250px;
-            }
-            .value-cell {
-              background-color: #ffffff;
-              color: #212529;
-            }
-            .message-cell {
-              background-color: #ffffff;
-              color: #212529;
-              white-space: pre-wrap;
-              word-wrap: break-word;
-            }
-            .footer {
-              margin-top: 20px;
-              padding-top: 15px;
-              border-top: 1px solid #dee2e6;
-              color: #6c757d;
-              font-size: 12px;
-              text-align: center;
-            }
-            a {
-              color: #007bff;
-              text-decoration: none;
-            }
-            a:hover {
-              text-decoration: underline;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <div class="header">
-              <h2>New Contact Form Submission</h2>
-              <p>You have received a new contact form submission from your website.</p>
-            </div>
-            <div class="content">
-              <table>
-                <tr>
-                  <td class="label-cell">First Name:</td>
-                  <td class="value-cell"><strong>${dto.firstName}</strong></td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Last Name:</td>
-                  <td class="value-cell"><strong>${dto.lastName}</strong></td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Email:</td>
-                  <td class="value-cell"><a href="mailto:${dto.email}">${dto.email}</a></td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Phone Number:</td>
-                  <td class="value-cell"><a href="tel:${dto.phoneNo}">${dto.phoneNo}</a></td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Message:</td>
-                  <td class="message-cell">${dto.message.replace(/\n/g, '<br>')}</td>
-                </tr>
-                <tr>
-                  <td class="label-cell">SMS Consent:</td>
-                  <td class="value-cell">${dto.smsConsent ? 'Yes' : 'No'}</td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Privacy Policy Consent:</td>
-                  <td class="value-cell">${dto.privacyConsent ? 'Yes' : 'No'}</td>
-                </tr>
-              </table>
-              <div class="footer">
-                <p>Submitted at: ${submissionDate}</p>
-                <p style="margin-top: 10px; font-style: italic;">
-                  <strong>Note:</strong> This is an automated notification from the contact form.
-                </p>
-              </div>
-            </div>
-          </div>
-        </body>
-      </html>
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <!-- Header -->
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">New Contact Form Submission</h2>
+    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
+      You have received a new contact form submission from your website.
+    </p>
+  </div>
+
+  <!-- Content -->
+  <div style="padding:30px;">
+
+    <table style="width:100%; border-collapse:collapse; margin:0;">
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057; width:250px;">
+          First Name:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>${dto.firstName}</strong>
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Last Name:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>${dto.lastName}</strong>
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Email:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <a href="mailto:${dto.email}" style="color:#007bff; text-decoration:none;">
+            ${dto.email}
+          </a>
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Phone Number:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <a href="tel:${dto.phoneNo}" style="color:#007bff; text-decoration:none;">
+            ${dto.phoneNo}
+          </a>
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Message:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529; white-space:pre-wrap; word-wrap:break-word;">
+          ${dto.message.replace(/\n/g, '<br>')}
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          SMS Consent:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.smsConsent ? 'Yes' : 'No'}
+        </td>
+      </tr>
+
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Privacy Policy Consent:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${dto.privacyConsent ? 'Yes' : 'No'}
+        </td>
+      </tr>
+    </table>
+
+    <!-- Footer -->
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated notification from the contact form.
+      </p>
+    </div>
+
+  </div>
+
+</div>
     `;
   }
 
