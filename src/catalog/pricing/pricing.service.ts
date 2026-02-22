@@ -160,6 +160,7 @@ export class PricingService {
       noOfBedrooms,
       noOfBeds,
       noOfBathrooms,
+      cabinViews,
     } = queryDto;
 
     this.logger.log('Getting bulk product pricing', this.context, {
@@ -175,6 +176,7 @@ export class PricingService {
       noOfBedrooms,
       noOfBeds,
       noOfBathrooms,
+      cabinViews: cabinViews?.length,
     });
 
     try {
@@ -234,6 +236,7 @@ export class PricingService {
         noOfBedrooms,
         noOfBeds,
         noOfBathrooms,
+        cabinViews,
       );
 
       this.logger.log(
