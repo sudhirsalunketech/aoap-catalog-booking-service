@@ -277,16 +277,19 @@ export class ContactService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
+            to: [dto.email],
+            cc: [this.adminEmail],
+            bcc: [],
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
             keywords: {
               firstName: dto.firstName,
               lastName: dto.lastName,
-              email: dto.email,
               phoneNo: dto.phoneNo,
+              email: dto.email,
             },
+            withGeneralTemplate: true,
           },
           {
             timeout: 10000, // 10 second timeout
