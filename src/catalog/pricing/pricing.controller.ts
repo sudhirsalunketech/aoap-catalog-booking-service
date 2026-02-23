@@ -33,7 +33,7 @@ export class PricingController {
   @ApiOperation({
     summary: 'Get bulk product pricing for all products with pricing entries',
     description:
-      'Returns paginated pricing data for all products that have pricing entries (override rate, pricing calendar, price matrix, or base rate). Each item in the data array represents a product-date combination with pricing information. Query parameters: startDate, endDate, numberOfGuests (required), page, limit (optional, defaults: page=1, limit=10). Optional filter parameters: productCodes (comma-separated or array), min, max, amenityIds (comma-separated or array).',
+      'Returns paginated pricing data for all products that have pricing entries (override rate, pricing calendar, price matrix, or base rate). Each item in the data array represents a product-date combination with pricing information. Query parameters: startDate, endDate, numberOfGuests (required), page, limit (optional, defaults: page=1, limit=10). Optional filter parameters: productCodes (comma-separated or array), min, max, amenityIds (comma-separated or array). Optional attribute parameters for pricing bifurcation: adult, child, pet (when provided, adult + child must equal numberOfGuests; at least one adult required; pet max 5). In Swagger you can select all attributes and set guest count to match (e.g. numberOfGuests=3, adult=2, child=1, pet=0).',
   })
   @ApiResponse({
     status: 200,
