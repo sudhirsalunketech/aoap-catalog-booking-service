@@ -9,6 +9,7 @@ import {
   FilterConcernDto,
   ExportRequestDto,
   ExportRepo,
+  NotificationSendTypeEnum
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -29,7 +30,7 @@ export class ContactService {
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
+      this.configService.get<string>('CONTACT_ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -184,6 +185,7 @@ export class ContactService {
     lastName: string;
     email: string;
     phoneNo: string;
+    message: string;
   }): Promise<void> {
     if (!this.connectorServiceUrl) {
       this.logger.warn(
@@ -201,11 +203,14 @@ export class ContactService {
       email: submission.email,
       mobile: submission.phoneNo,
       isActive: true,
-      source: 'Contact Us Form',
-      tags: ['inquiry', 'needs-follow-up'],
+      source: 'Contact Section Form',
+      tags: ['general_contact_form'],
       profile: {
         firstName: submission.firstName,
         lastName: submission.lastName,
+      },
+      customFields: {
+        your_message: submission.message ?? '',
       },
     };
 
@@ -277,9 +282,8 @@ export class ContactService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [dto.email],
-            cc: [this.adminEmail],
-            bcc: [],
+            to: [this.adminEmail],
+            bcc: concernConfig.notificationBcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
@@ -290,6 +294,7 @@ export class ContactService {
               email: dto.email,
             },
             withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           },
           {
             timeout: 10000, // 10 second timeout

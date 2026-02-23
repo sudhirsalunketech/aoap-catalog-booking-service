@@ -39,6 +39,29 @@ export class AdminBookingService {
   ) {}
 
   /**
+   * Get admin dashboard summary: total active guests and total active bookings
+   */
+  async getDashboardSummary(): Promise<{
+    totalGuests: number;
+    totalBookings: number;
+  }> {
+    const [totalGuests, totalBookings] = await Promise.all([
+      this.guestsRepo.getTotalGuests(),
+      this.bookingsRepo.getTotalBookings(),
+    ]);
+
+    this.logger.log('Fetched admin dashboard summary', this.context, {
+      totalGuests,
+      totalBookings,
+    });
+
+    return {
+      totalGuests,
+      totalBookings,
+    };
+  }
+
+  /**
    * Check if guest exists by email or mobile and return guest with past/active bookings
    * @param dto - AdminBookingCheckGuestDto containing email or mobile
    * @returns Guest data with profile and past/active bookings if found; otherwise guest null with empty bookings

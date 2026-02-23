@@ -161,6 +161,9 @@ export class PricingService {
       noOfBeds,
       noOfBathrooms,
       cabinViews,
+      adult,
+      child,
+      pet,
     } = queryDto;
 
     this.logger.log('Getting bulk product pricing', this.context, {
@@ -177,7 +180,36 @@ export class PricingService {
       noOfBeds,
       noOfBathrooms,
       cabinViews: cabinViews?.length,
+      adult,
+      child,
+      pet,
     });
+
+    // When attribute (adult, child, pet) is sent: adult + child must equal numberOfGuests; at least one adult; pet <= 5
+    const hasAttribute =
+      adult !== undefined ||
+      child !== undefined ||
+      pet !== undefined;
+    if (hasAttribute) {
+      const a = adult ?? 0;
+      const c = child ?? 0;
+      const p = pet ?? 0;
+      // If no adults are specified but child or pet is provided, enforce "at least one adult required"
+      if (a === 0 && (c > 0 || p > 0)) {
+        throw new BadRequestException('At least one adult is required.');
+      }
+      // If adult/child are provided, enforce that their sum matches numberOfGuests
+      if (a + c !== numberOfGuests) {
+        throw new BadRequestException(
+          `When providing adult/child attributes, adult + child must equal numberOfGuests (${numberOfGuests}). Got adult + child = ${a + c}.`,
+        );
+      }
+      if (p > 5) {
+        throw new BadRequestException(
+          `attribute.pet must not exceed 5. Got ${p}.`,
+        );
+      }
+    }
 
     try {
       // Business Logic: Validate numberOfGuests (max 16)
@@ -237,6 +269,9 @@ export class PricingService {
         noOfBeds,
         noOfBathrooms,
         cabinViews,
+        adult,
+        child,
+        pet,
       );
 
       this.logger.log(

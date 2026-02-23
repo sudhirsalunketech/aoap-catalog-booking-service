@@ -5,6 +5,7 @@ import {
   FilterConcernDto,
   ConcernFormRepo,
   WinstonLogger,
+  NotificationSendTypeEnum,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -137,6 +138,46 @@ export class ConcernService {
     }
   }
 
+  /** Human-readable label for concern type (used in subject and email body). */
+  private getConcernTypeLabel(typeOfConcern: string): string {
+    const labels: Record<string, string> = {
+      SERVICE_QUALITY: 'Service Quality',
+      CLEANLINESS: 'Cleanliness',
+      STAFF_BEHAVIOR: 'Staff Behavior',
+      FACILITY_ISSUE: 'Facility Issue',
+      BILLING: 'Billing',
+      SAFETY: 'Safety',
+      NOISE: 'Noise',
+      OTHER: 'Other',
+    };
+    return labels[typeOfConcern] || typeOfConcern;
+  }
+
+  /**
+   * Build attachment list from supporting file URLs for the notification payload.
+   */
+  private buildConcernAttachments(fileUrls?: string[]): { filename: string; url: string; contentType?: string }[] | undefined {
+    if (!fileUrls?.length) return undefined;
+    const extToMime: Record<string, string> = {
+      png: 'image/png',
+      jpg: 'image/jpeg',
+      jpeg: 'image/jpeg',
+      gif: 'image/gif',
+      webp: 'image/webp',
+      pdf: 'application/pdf',
+    };
+    return fileUrls.map((url, i) => {
+      const segment = url.split('/').pop() || '';
+      const ext = segment.split('.').pop()?.toLowerCase() || '';
+      const filename = segment && /^[^/]+\.\w+$/.test(segment) ? segment : `SupportingFile_${i + 1}.${ext || 'bin'}`;
+      return {
+        filename,
+        url,
+        contentType: extToMime[ext] || undefined,
+      };
+    });
+  }
+
   /**
    * Send email notification to admin in background
    * This runs asynchronously and doesn't block the response
@@ -149,16 +190,24 @@ export class ConcernService {
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
 
+    const concernTypeLabel = this.getConcernTypeLabel(dto.typeOfConcern);
+    const subject = `New Concern Submitted: ${concernTypeLabel}`;
+
     // If notification service URL is configured, use it
     if (notificationServiceUrl) {
       try {
+        const emailContent = this.buildEmailContent(dto, fileUrls);
+        const attachments = this.buildConcernAttachments(fileUrls);
+
         await axios.post(
           `${notificationServiceUrl}/api/notification/send`,
           {
             to: [this.adminEmail],
+            bcc: concernConfig.notificationBcc,
             type: 'EMAIL',
-            subject: `New Concern Submitted: ${dto.typeOfConcern}`,
-            content: this.buildEmailContent(dto, fileUrls),
+            subject,
+            content: emailContent,
+            attachments,
             keywords: {
               firstName: dto.firstName,
               lastName: dto.lastName,
@@ -167,22 +216,43 @@ export class ConcernService {
               typeOfConcern: dto.typeOfConcern,
               description: dto.description,
             },
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           },
           {
-            timeout: 5000, // 5 second timeout
+            timeout: 10000,
+            headers: { 'Content-Type': 'application/json' },
           },
         );
 
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail },
+          { adminEmail: this.adminEmail, subject },
         );
-      } catch (error) {
-        // If notification service fails, try direct email approach
-        this.logger.warn(
-          'Notification service unavailable, using fallback',
+      } catch (error: any) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+
+        this.logger.error(
+          'Failed to send notification via notification service',
+          error instanceof Error ? error.stack : String(error),
           this.context,
+          {
+            adminEmail: this.adminEmail,
+            notificationServiceUrl,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse: errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject,
+              hasContent: !!this.buildEmailContent(dto, fileUrls),
+            },
+          },
         );
         await this.sendDirectEmail(dto, fileUrls);
       }
@@ -202,10 +272,11 @@ export class ConcernService {
     // For now, just log the email content
     // In production, you would integrate with your email service (SendGrid, SES, etc.)
     const emailContent = this.buildEmailContent(dto, fileUrls);
+    const subject = `New Concern Submitted: ${this.getConcernTypeLabel(dto.typeOfConcern)}`;
 
     this.logger.log('Email notification (direct)', this.context, {
       to: this.adminEmail,
-      subject: `New Concern Submitted: ${dto.typeOfConcern}`,
+      subject,
       content: emailContent,
     });
 
@@ -219,39 +290,13 @@ export class ConcernService {
   }
 
   /**
-   * Build HTML email content for admin notification
+   * Build HTML email content for admin notification (reference: expert-advice.service buildEmailContent)
    */
   private buildEmailContent(
     dto: SubmitConcernDto,
     fileUrls?: string[],
   ): string {
-    const concernTypeLabels: Record<string, string> = {
-      SERVICE_QUALITY: 'Service Quality',
-      CLEANLINESS: 'Cleanliness',
-      STAFF_BEHAVIOR: 'Staff Behavior',
-      FACILITY_ISSUE: 'Facility Issue',
-      BILLING: 'Billing',
-      SAFETY: 'Safety',
-      NOISE: 'Noise',
-      OTHER: 'Other',
-    };
-
-    const concernTypeLabel =
-      concernTypeLabels[dto.typeOfConcern] || dto.typeOfConcern;
-
-    let filesSection = '';
-    if (fileUrls && fileUrls.length > 0) {
-      filesSection = `
-        <tr>
-          <td style="padding: 12px; background-color: #f8f9fa; font-weight: bold; border: 1px solid #dee2e6; width: 200px;">Supporting Files:</td>
-          <td style="padding: 12px; border: 1px solid #dee2e6;">
-            <ul style="margin: 0; padding-left: 20px;">
-              ${fileUrls.map((url) => `<li style="margin-bottom: 5px;"><a href="${url}" style="color: #007bff; text-decoration: none;">${url}</a></li>`).join('')}
-            </ul>
-          </td>
-        </tr>
-      `;
-    }
+    const concernTypeLabel = this.getConcernTypeLabel(dto.typeOfConcern);
 
     const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
@@ -267,9 +312,11 @@ export class ConcernService {
       <!DOCTYPE html>
       <html>
         <head>
+          <meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <style>
             body { 
-              font-family: Arial, sans-serif; 
+              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
               line-height: 1.6; 
               color: #333; 
               margin: 0; 
@@ -285,15 +332,20 @@ export class ConcernService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header { 
-              background-color: #343a40; 
+              background-color: #8B4513; 
               color: #ffffff;
-              padding: 20px; 
+              padding: 30px 20px; 
               text-align: center;
             }
             .header h2 {
               margin: 0;
               font-size: 24px;
               font-weight: 600;
+            }
+            .header p {
+              margin: 10px 0 0 0;
+              font-size: 14px;
+              opacity: 0.9;
             }
             .content { 
               padding: 30px;
@@ -304,7 +356,7 @@ export class ConcernService {
               margin: 0;
             }
             table td {
-              padding: 12px;
+              padding: 15px;
               border: 1px solid #dee2e6;
               vertical-align: top;
             }
@@ -312,17 +364,11 @@ export class ConcernService {
               background-color: #f8f9fa;
               font-weight: bold;
               color: #495057;
-              width: 200px;
+              width: 250px;
             }
             .value-cell {
               background-color: #ffffff;
               color: #212529;
-            }
-            .description-cell {
-              background-color: #f9f9f9;
-              border-left: 4px solid #007bff;
-              padding: 15px;
-              white-space: pre-wrap;
             }
             .footer {
               margin-top: 20px;
@@ -345,12 +391,13 @@ export class ConcernService {
           <div class="container">
             <div class="header">
               <h2>New Concern Submitted</h2>
+              <p>You have received a new concern submission from your website.</p>
             </div>
             <div class="content">
               <table>
                 <tr>
                   <td class="label-cell">Type of Concern:</td>
-                  <td class="value-cell">${concernTypeLabel}</td>
+                  <td class="value-cell"><strong>${concernTypeLabel}</strong></td>
                 </tr>
                 <tr>
                   <td class="label-cell">Submitted By:</td>
@@ -358,9 +405,7 @@ export class ConcernService {
                 </tr>
                 <tr>
                   <td class="label-cell">Email:</td>
-                  <td class="value-cell">
-                    <a href="mailto:${dto.email}">${dto.email}</a>
-                  </td>
+                  <td class="value-cell"><a href="mailto:${dto.email}">${dto.email}</a></td>
                 </tr>
                 <tr>
                   <td class="label-cell">Phone Number:</td>
@@ -368,12 +413,14 @@ export class ConcernService {
                 </tr>
                 <tr>
                   <td class="label-cell">Description:</td>
-                  <td class="description-cell">${dto.description.replace(/\n/g, '<br>')}</td>
+                  <td class="value-cell" style="white-space:pre-wrap; word-wrap:break-word;">${dto.description.replace(/\n/g, '<br>')}</td>
                 </tr>
-                ${filesSection}
               </table>
               <div class="footer">
-                Submitted at: ${submissionDate}
+                <p>Submitted at: ${submissionDate}</p>
+                <p style="margin-top: 10px; font-style: italic;">
+                  <strong>Note:</strong> This is an automated notification. Please review the concern using the provided details.
+                </p>
               </div>
             </div>
           </div>
