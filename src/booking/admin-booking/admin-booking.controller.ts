@@ -39,6 +39,35 @@ import { AdminBookingService } from './admin-booking.service';
 export class AdminBookingController {
   constructor(private readonly adminBookingService: AdminBookingService) {}
 
+  @Get('dashboard/summary')
+  @ApiOperation({
+    summary: 'Get admin dashboard summary',
+    description:
+      'Returns high-level metrics for the admin dashboard: total active guests and total active bookings.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Admin dashboard summary',
+    schema: {
+      type: 'object',
+      properties: {
+        totalGuests: {
+          type: 'number',
+          description: 'Total number of active guests',
+          example: 1250,
+        },
+        totalBookings: {
+          type: 'number',
+          description: 'Total number of active bookings',
+          example: 340,
+        },
+      },
+    },
+  })
+  async getDashboardSummary() {
+    return this.adminBookingService.getDashboardSummary();
+  }
+
   @Get('check-guest')
   @ApiOperation({
     summary: 'Check if guest exists by email or mobile',
