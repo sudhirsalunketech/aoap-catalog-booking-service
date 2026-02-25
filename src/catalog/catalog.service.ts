@@ -904,6 +904,7 @@ export class ProductCatalogService {
       noOfBathrooms,
       noOfBeds,
     } = body;
+
     this.logger.log('Updating product additional data', this.context, {
       productId,
       packagesCodes,
@@ -948,6 +949,15 @@ export class ProductCatalogService {
     // Update product attributes
     await this.productCatalogRepo.updateProductBasicInfo(Number(productId), {
       attributes: productAttributes,
+    });
+
+    this.logger.log('Updated product additional data', this.context, {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
     });
 
     return {
