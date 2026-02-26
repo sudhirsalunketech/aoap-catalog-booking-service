@@ -1,6 +1,7 @@
 import {
   CreateProductDto,
   ProductCatalogMaster,
+  ProductMasterAdditionalDataDto,
   S3Service,
   UpdateProductDto,
 } from '@aoap/aoap-data-layer';
@@ -633,18 +634,25 @@ export class ProductCatalogController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Product amenities with subcategory details retrieved successfully',
+    description:
+      'Product amenities with subcategory details retrieved successfully',
     schema: {
       type: 'object',
       properties: {
         statusCode: { type: 'number', example: 200 },
         success: { type: 'boolean', example: true },
-        message: { type: 'string', example: 'Product amenities retrieved successfully' },
+        message: {
+          type: 'string',
+          example: 'Product amenities retrieved successfully',
+        },
         data: {
           type: 'object',
           properties: {
             productId: { type: 'number', example: 123 },
-            productCode: { type: 'string', example: 'STAY_CABINS_BLUE_DUPLEX_D' },
+            productCode: {
+              type: 'string',
+              example: 'STAY_CABINS_BLUE_DUPLEX_D',
+            },
             productName: { type: 'string', example: 'Blue Duplex Cabin' },
             amenities: {
               type: 'array',
@@ -660,7 +668,11 @@ export class ProductCatalogController {
                       categoryId: { type: 'number', example: 1 },
                       code: { type: 'string', example: 'WIFI' },
                       name: { type: 'string', example: 'WiFi' },
-                      description: { type: 'string', example: 'Free WiFi available', nullable: true },
+                      description: {
+                        type: 'string',
+                        example: 'Free WiFi available',
+                        nullable: true,
+                      },
                       isActive: { type: 'boolean', example: true },
                       isSystemDefined: { type: 'boolean', example: false },
                     },
@@ -680,14 +692,32 @@ export class ProductCatalogController {
       type: 'object',
       properties: {
         statusCode: { type: 'number', example: 404 },
-        message: { type: 'string', example: 'Product not found with code: STAY_CABINS_BLUE_DUPLEX_D' },
+        message: {
+          type: 'string',
+          example: 'Product not found with code: STAY_CABINS_BLUE_DUPLEX_D',
+        },
         error: { type: 'string', example: 'Not Found' },
       },
     },
   })
-  async getProductAmenitiesByCode(
-    @Param('productCode') productCode: string,
+  async getProductAmenitiesByCode(@Param('productCode') productCode: string) {
+    return await this.catalogService.getProductAmenitiesByProductCode(
+      productCode,
+    );
+  }
+
+  @Get('cabin-views')
+  @ApiOperation({ summary: 'Get all cabin views' })
+  async getCabinViews() {
+    return await this.catalogService.getAllCabinViews();
+  }
+
+  @Post('product-additional-data')
+  @ApiOperation({ summary: 'Create/Update product additional data' })
+  async productAdditionalData(
+    @Body()
+    body: ProductMasterAdditionalDataDto,
   ) {
-    return await this.catalogService.getProductAmenitiesByProductCode(productCode);
+    return await this.catalogService.productAdditionalData(body);
   }
 }

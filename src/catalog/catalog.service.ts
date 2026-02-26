@@ -8,12 +8,15 @@ import {
   S3Service,
   UpdateProductDto,
   WinstonLogger,
+  CatalogProductBundleMapRepo,
+  ProductMasterAdditionalDataDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+
 @Injectable()
 export class ProductCatalogService {
   private readonly context = ProductCatalogService.name;
@@ -23,6 +26,7 @@ export class ProductCatalogService {
     private readonly s3: S3Service,
     private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
     private readonly subCategoryRepo: CatalogSubCategoryRepo,
+    private readonly catalogBundleMapRepo: CatalogProductBundleMapRepo,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -71,10 +75,14 @@ export class ProductCatalogService {
         safeOffset = (safePage - 1) * safeLimit;
       }
 
-      this.logger.log('Fetching filtered products from repository', this.context, {
-        safeLimit,
-        safeOffset,
-      });
+      this.logger.log(
+        'Fetching filtered products from repository',
+        this.context,
+        {
+          safeLimit,
+          safeOffset,
+        },
+      );
 
       const result = await this.productCatalogRepo.findFiltered(
         category,
@@ -95,15 +103,11 @@ export class ProductCatalogService {
         0,
       );
 
-      this.logger.log(
-        'Filtered catalog fetched successfully',
-        this.context,
-        {
-          dataCount: cleanedData.length,
-          totalUnitCount,
-          pagination: result.pagination,
-        },
-      );
+      this.logger.log('Filtered catalog fetched successfully', this.context, {
+        dataCount: cleanedData.length,
+        totalUnitCount,
+        pagination: result.pagination,
+      });
 
       return {
         pagination: result.pagination,
@@ -830,9 +834,7 @@ export class ProductCatalogService {
    * Get product amenities with subcategory details by product code
    * Business logic: Validates product code and returns amenities with subcategory information
    */
-  async getProductAmenitiesByProductCode(
-    productCode: string,
-  ): Promise<{
+  async getProductAmenitiesByProductCode(productCode: string): Promise<{
     statusCode: number;
     success: boolean;
     message: string;
@@ -849,9 +851,10 @@ export class ProductCatalogService {
     }
 
     // Get product amenities from data layer
-    const result = await this.productCatalogRepo.getProductAmenitiesByProductCode(
-      productCode.trim(),
-    );
+    const result =
+      await this.productCatalogRepo.getProductAmenitiesByProductCode(
+        productCode.trim(),
+      );
 
     if (!result) {
       throw new NotFoundException(
@@ -869,6 +872,99 @@ export class ProductCatalogService {
       success: true,
       message: 'Product amenities retrieved successfully',
       data: result,
+    };
+  }
+
+  async getAllCabinViews() {
+    this.logger.log('Fetching all cabin views', this.context);
+
+    const result = await this.subCategoryRepo.findAllSubCategories({
+      categoryCode: 'STAY_ACC_CABIN_VIEWS',
+    });
+
+    this.logger.log('Fetched all cabin views successfully', this.context, {
+      dataCount: result.data.length,
+      total: result.total,
+    });
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Cabin views retrieved successfully',
+      ...result,
+    };
+  }
+
+  async productAdditionalData(body: ProductMasterAdditionalDataDto) {
+    const {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
+    } = body;
+
+    this.logger.log('Updating product additional data', this.context, {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
+    });
+
+    // Validate product exists and is active
+    const product = await this.productCatalogRepo.findById(Number(productId));
+    if (!product) {
+      throw new NotFoundException(`Product ${productId} not found`);
+    }
+
+    const productAttributes = product.attributes;
+
+    if (cabinView) {
+      productAttributes.cabin_view = cabinView;
+    }
+
+    if (noOfBedrooms) {
+      productAttributes.no_of_bedrooms = noOfBedrooms;
+    }
+
+    if (noOfBathrooms) {
+      productAttributes.no_of_bathrooms = noOfBathrooms;
+    }
+
+    if (noOfBeds) {
+      productAttributes.no_of_beds = noOfBeds;
+    }
+
+    if (packagesCodes) {
+      for (const code of packagesCodes) {
+        if (!productAttributes.all_inc_package?.includes(code)) {
+          productAttributes.all_inc_package?.push(code);
+        }
+      }
+    }
+
+    // Update product attributes
+    await this.productCatalogRepo.updateProductBasicInfo(Number(productId), {
+      attributes: productAttributes,
+    });
+
+    this.logger.log('Updated product additional data', this.context, {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
+    });
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Product additional data updated successfully',
+      product,
     };
   }
 }
