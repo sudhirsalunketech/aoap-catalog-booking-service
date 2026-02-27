@@ -576,6 +576,23 @@ export class ProductCatalogService {
       throw new NotFoundException(`Product ${productId} not found`);
     }
 
+    // 1️⃣.a Ensure product has at least one image before publishing
+    if (publish) {
+      const images = Array.isArray((product as any).images)
+        ? (product as any).images
+        : [];
+      if (!images.length) {
+        this.logger.warn(
+          'Attempted to publish product without images',
+          this.context,
+          { productId },
+        );
+        throw new BadRequestException(
+          'Product cannot be published without at least one image.',
+        );
+      }
+    }
+
     // 2️⃣ Convert boolean -> numeric
     const publishStatus = publish ? 1 : 0;
 

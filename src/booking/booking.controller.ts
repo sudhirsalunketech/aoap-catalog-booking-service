@@ -945,6 +945,31 @@ export class BookingController {
     return this.bookingService.getAdminBookings(filters);
   }
 
+  @Get('booking-cart-details/:cartId')
+  @ApiOperation({
+    summary: 'Get booking details by cart ID (booking-cart-details)',
+    description:
+      'Returns full booking details (guest info, booking code, units, product images, pricing, payments) for the booking created from the given cart ID.',
+  })
+  @ApiParam({
+    name: 'cartId',
+    type: String,
+    description: 'Cart ID used to create the booking',
+    example: '123',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking details retrieved successfully for the given cart ID',
+    type: BookingDetailDto,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Booking not found for the given cart ID',
+  })
+  async getBookingDetailByCartId(@Param('cartId') cartId: string) {
+    return this.bookingService.getBookingDetailByCartId(cartId);
+  }
+
   @Get(':identifier')
   @ApiOperation({
     summary: 'Get booking details by booking code or ID',

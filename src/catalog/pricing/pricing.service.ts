@@ -250,6 +250,16 @@ export class PricingService {
         );
       }
 
+      const maxEndDateFromStart = new Date(startDateOnly);
+      maxEndDateFromStart.setFullYear(maxEndDateFromStart.getFullYear() + 2);
+      const endDateOnly = new Date(endDate);
+      endDateOnly.setHours(0, 0, 0, 0);
+      if (endDateOnly > maxEndDateFromStart) {
+        throw new BadRequestException(
+          'End date cannot be more than 2 years from start date.',
+        );
+      }
+
       // Data Layer: Get bulk product pricing with filters
       this.logger.log(
         'Fetching bulk product pricing from repository',

@@ -348,6 +348,13 @@ export class BookingService {
     return this.bookingsRepo.getBookingDetail(bookingId);
   }
 
+  async getBookingDetailByCartId(cartId: string): Promise<BookingDetailDto> {
+    this.logger.log('Fetching booking details by cartId', this.context, {
+      cartId,
+    });
+    return this.bookingsRepo.getBookingDetailByCartId(cartId);
+  }
+
   async getBookingDetailByCode(bookingCode: string): Promise<BookingDetailDto> {
     this.logger.log('Fetching booking details by code', this.context, {
       bookingCode,

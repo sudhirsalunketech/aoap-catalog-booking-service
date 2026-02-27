@@ -1,12 +1,12 @@
 import {
-  FindAllBookingPaymentsDto,
   PaymentRepo,
   PrepareExportOptions,
   WinstonLogger,
   ExportRequestDto,
   ExportRepo,
 } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { FindAllBookingPaymentsDto } from './dto/find-all-booking-payments.dto';
 
 @Injectable()
 export class AdminBookingPaymentsService {
@@ -21,21 +21,29 @@ export class AdminBookingPaymentsService {
   async getBookingPaymentsList(dto: FindAllBookingPaymentsDto) {
     this.logger.log('Fetching booking payments data...', this.context, {});
 
-    const bookingPayments =
-      await this.adminBookingPaymentsRepo.getAllBookingPayments(dto);
+    if (!dto.bookingId) {
+      throw new BadRequestException('bookingId is required');
+    }
+
+    const payments = await this.adminBookingPaymentsRepo.getBookingPayments(
+      dto.bookingId,
+    );
 
     this.logger.log(
       'Fetched booking payments data successfully',
       this.context,
       {
-        bookingPayments: bookingPayments.total,
+        bookingPayments: payments.length,
       },
     );
 
     return {
       success: true,
       message: 'Booking payments retrieved successfully',
-      ...bookingPayments,
+      data: payments,
+      total: payments.length,
+      page: dto.page ?? 1,
+      limit: dto.limit ?? payments.length,
     };
   }
 
@@ -64,11 +72,16 @@ export class AdminBookingPaymentsService {
   async export(query: FindAllBookingPaymentsDto, body: ExportRequestDto) {
     const opts = this.getBookingPaymentsExportProfile();
 
+    if (!query.bookingId) {
+      throw new BadRequestException('bookingId is required');
+    }
+
     const payload = await this.exportService.exportUsingProfile({
       opts,
       fileType: body?.fileType,
       title: body?.title,
-      fetchFn: () => this.adminBookingPaymentsRepo.getAllBookingPayments(query),
+      fetchFn: () =>
+        this.adminBookingPaymentsRepo.getBookingPayments(query.bookingId),
     });
 
     return payload;

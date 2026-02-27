@@ -1,10 +1,8 @@
 import { Body, Controller, Get, Post, Query, Res } from '@nestjs/common';
 import { AdminBookingPaymentsService } from './admin-booking-payments.service';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import {
-  ExportRequestDto,
-  FindAllBookingPaymentsDto,
-} from '@aoap/aoap-data-layer';
+import { ExportRequestDto } from '@aoap/aoap-data-layer';
+import { FindAllBookingPaymentsDto } from './dto/find-all-booking-payments.dto';
 import type { Response } from 'express';
 
 @ApiTags('Admin Booking Payments')
