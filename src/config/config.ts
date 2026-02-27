@@ -5,8 +5,8 @@ const envInt = (key: string, fallback: number) =>
 /** Parse NOTIFICATION_BCC env (comma-separated emails) for use in all notification-sending services. */
 const notificationBcc = (env('NOTIFICATION_BCC', '').split(',').map((e) => e.trim()).filter(Boolean));
 
-const defaultAdminEmail = 'it-admin@odyssey-resorts.com';
-const defaultConnectorUrl = 'http://localhost:9797';
+const defaultAdminEmail = env('ADMIN_EMAIL', '');
+const defaultConnectorUrl = env('CONNECTOR_URL', '');
 
 export const fileUploadConfig = {
   maxImages: envInt('MAX_IMAGES', 10),
@@ -25,7 +25,7 @@ export const concernConfig = {
 };
 
 export const expertAdviceConfig = {
-  adminEmail: env('EXPERT_ADVICE_ADMIN_EMAIL', '') || concernConfig.adminEmail,
+  adminEmail: env('EXPERT_ADVICE_ADMIN_EMAIL', '') || 'info@aoapark.com',
   notificationServiceUrl: concernConfig.notificationServiceUrl,
   connectorServiceUrl: concernConfig.connectorServiceUrl,
   notificationBcc: concernConfig.notificationBcc,

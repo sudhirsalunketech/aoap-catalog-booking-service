@@ -80,6 +80,16 @@ export class ContactService {
         );
       });
 
+      // Send acknowledgement email to client in background (fire and forget)
+      this.sendClientNotification(dto).catch((error) => {
+        this.logger.error(
+          'Failed to send client contact acknowledgement email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { contact: dto },
+        );
+      });
+
       // Sync contact to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
       this.syncContactToConnector(submission).catch((error) => {
         this.logger.error(
@@ -345,6 +355,80 @@ export class ContactService {
   }
 
   /**
+   * Send acknowledgement email to the client who submitted the contact form
+   */
+  private async sendClientNotification(dto: SubmitContactDto): Promise<void> {
+    if (!dto.email) {
+      this.logger.warn(
+        'Skipping client contact acknowledgement email - no client email provided',
+        this.context,
+      );
+      return;
+    }
+
+    if (!this.notificationServiceUrl) {
+      this.logger.warn(
+        'Notification service URL not configured; skipping client contact acknowledgement email',
+        this.context,
+      );
+      return;
+    }
+
+    try {
+      const emailContent = this.buildClientAcknowledgementEmail(dto);
+      const subject = 'We have received your contact form submission';
+
+      await axios.post(
+        `${this.notificationServiceUrl}/api/notification/send`,
+        {
+          to: [dto.email],
+          type: 'EMAIL',
+          subject,
+          content: emailContent,
+          keywords: {
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            phoneNo: dto.phoneNo,
+            email: dto.email,
+          },
+          withGeneralTemplate: true,
+          sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+        },
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      this.logger.log(
+        'Client contact acknowledgement email sent successfully',
+        this.context,
+        { clientEmail: dto.email, subject },
+      );
+    } catch (error: any) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      const errorResponse = error?.response?.data || error?.response || null;
+      const errorStatus = error?.response?.status || 'N/A';
+
+      this.logger.error(
+        'Failed to send client contact acknowledgement via notification service',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          clientEmail: dto.email,
+          notificationServiceUrl: this.notificationServiceUrl,
+          error: errorMessage,
+          statusCode: errorStatus,
+          errorResponse: errorResponse,
+        },
+      );
+    }
+  }
+
+  /**
    * Fallback method to log email content (if notification service is not available)
    */
   private logDirectEmail(dto: SubmitContactDto): void {
@@ -460,6 +544,61 @@ export class ContactService {
       <p style="margin:0;">Submitted at: ${submissionDate}</p>
       <p style="margin-top:10px; font-style:italic;">
         <strong>Note:</strong> This is an automated notification from the contact form.
+      </p>
+    </div>
+
+  </div>
+
+</div>
+    `;
+  }
+
+  /**
+   * Build HTML email content for client acknowledgement.
+   * This is intentionally simple and does not include the full form data table.
+   */
+  private buildClientAcknowledgementEmail(dto: SubmitContactDto): string {
+    const submissionDate = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    const firstName = dto.firstName || 'Guest';
+
+    return `
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <!-- Header -->
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">Thank you for contacting us</h2>
+  </div>
+
+  <!-- Content -->
+  <div style="padding:30px; font-size:15px;">
+    <p style="margin:0 0 15px 0;">Dear ${firstName},</p>
+
+    <p style="margin:0 0 10px 0;">
+      Thank you for reaching out to us via our website contact form.
+    </p>
+
+    <p style="margin:0 0 10px 0;">
+      We have received your enquiry and a member of our team will review it and get back to you shortly using the contact details you provided.
+    </p>
+
+    <p style="margin:0 0 20px 0;">
+      If your enquiry is urgent, please feel free to contact us directly through our official phone number or email address listed on our website.
+    </p>
+
+    <!-- Footer -->
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated acknowledgement confirming we have received your contact request.
       </p>
     </div>
 

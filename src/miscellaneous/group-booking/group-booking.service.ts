@@ -29,7 +29,7 @@ export class GroupBookingService {
     private readonly groupBookingInquiryRepo: GroupBookingInquiryRepo,
   ) {
     this.adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
+      this.configService.get<string>('GROUP_BOOKING_ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -73,6 +73,16 @@ export class GroupBookingService {
       this.sendAdminNotification(dto, inquiry.inquiryId).catch((error) => {
         this.logger.error(
           'Failed to send admin notification email',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { inquiry: dto },
+        );
+      });
+
+      // Send acknowledgement email to client in background (fire and forget)
+      this.sendClientNotification(dto).catch((error) => {
+        this.logger.error(
+          'Failed to send group booking acknowledgement email to client',
           error instanceof Error ? error.stack : String(error),
           this.context,
           { inquiry: dto },
@@ -284,6 +294,85 @@ export class GroupBookingService {
     }
   }
 
+  /**
+   * Send acknowledgement email to the client who submitted the group booking inquiry
+   */
+  private async sendClientNotification(
+    dto: SubmitGroupBookingInquiryDto,
+  ): Promise<void> {
+    if (!dto.email) {
+      this.logger.warn(
+        'Skipping group booking client acknowledgement email - no email provided',
+        this.context,
+      );
+      return;
+    }
+
+    if (!this.notificationServiceUrl) {
+      this.logger.warn(
+        'Notification service URL not configured; skipping group booking client acknowledgement email',
+        this.context,
+      );
+      return;
+    }
+
+    try {
+      // For clients, use a simpler acknowledgement template without the full admin table
+      const emailContent = this.buildClientEmailContent(dto);
+      const subject = 'We have received your group booking inquiry';
+
+      await axios.post(
+        `${this.notificationServiceUrl}/api/notification/send`,
+        {
+          to: [dto.email],
+          type: 'EMAIL',
+          subject,
+          content: emailContent,
+          keywords: {
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            email: dto.email,
+            phoneNo: dto.phoneNo,
+            eventType: dto.eventType,
+            companyName: dto.companyName,
+          },
+          withGeneralTemplate: true,
+          sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+        },
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      this.logger.log(
+        'Group booking client acknowledgement email sent successfully',
+        this.context,
+        { clientEmail: dto.email, subject },
+      );
+    } catch (error: any) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      const errorResponse = error?.response?.data || error?.response || null;
+      const errorStatus = error?.response?.status || 'N/A';
+
+      this.logger.error(
+        'Failed to send group booking client acknowledgement via notification service',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          clientEmail: dto.email,
+          notificationServiceUrl: this.notificationServiceUrl,
+          error: errorMessage,
+          statusCode: errorStatus,
+          errorResponse: errorResponse,
+        },
+      );
+    }
+  }
+
   /** Remove dedupe keys older than NOTIFICATION_DEDUPE_MS to avoid unbounded growth. */
   private cleanupNotificationSentKeys(): void {
     const cutoff = Date.now() - NOTIFICATION_DEDUPE_MS;
@@ -469,6 +558,65 @@ export class GroupBookingService {
       </p>
     </div>
 
+  </div>
+
+</div>
+    `;
+  }
+
+  /**
+   * Build simpler HTML email content for client group booking acknowledgement
+   */
+  private buildClientEmailContent(
+    dto: SubmitGroupBookingInquiryDto,
+  ): string {
+    const submissionDate = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    const firstName =
+      dto.firstName?.trim() || dto.email?.split('@')[0] || 'Guest';
+
+    const eventLabel =
+      dto.eventType?.trim() || dto.title?.trim() || 'your group event';
+
+    return `
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">Group booking inquiry received</h2>
+  </div>
+
+  <div style="padding:30px;">
+    <p style="font-size:16px; margin:0 0 16px 0;">Hi ${firstName},</p>
+
+    <p style="font-size:16px; margin:0 0 16px 0;">
+      Thank you for reaching out about <strong>${eventLabel}</strong>. Our team has received your inquiry
+      and will review the details to prepare options that best fit your group.
+    </p>
+
+    <p style="font-size:16px; margin:0 0 16px 0;">
+      One of our specialists will contact you shortly using the information you provided to discuss dates,
+      group size, and activities.
+    </p>
+
+    <p style="font-size:16px; margin:24px 0 8px 0;">
+      Best regards,<br />
+      <strong>The AOAP Group Booking Team</strong>
+    </p>
+
+    <div style="margin-top:24px; padding-top:12px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:8px; font-style:italic;">
+        <strong>Note:</strong> This email confirms that we received your group booking inquiry.
+      </p>
+    </div>
   </div>
 
 </div>

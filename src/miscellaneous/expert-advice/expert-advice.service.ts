@@ -82,6 +82,16 @@ export class ExpertAdviceService {
         );
       });
 
+      // Send acknowledgement email to client in background (fire and forget)
+      this.sendClientNotification(dto).catch((error) => {
+        this.logger.error(
+          'Failed to send expert advice acknowledgement email to client',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { expertAdvice: dto },
+        );
+      });
+
       // Sync expert advice to connector (GoHighLevel) in background; on success set is_sync=true, on failure log only
       this.syncExpertAdviceToConnector(request).catch((error) => {
         this.logger.error(
@@ -286,6 +296,86 @@ export class ExpertAdviceService {
   }
 
   /**
+   * Send acknowledgement email to the client who requested expert advice
+   */
+  private async sendClientNotification(
+    dto: SubmitExpertAdviceDto,
+  ): Promise<void> {
+    if (!dto.email) {
+      this.logger.warn(
+        'Skipping expert advice client acknowledgement email - no email provided',
+        this.context,
+      );
+      return;
+    }
+
+    if (!this.notificationServiceUrl) {
+      this.logger.warn(
+        'Notification service URL not configured; skipping expert advice client acknowledgement email',
+        this.context,
+      );
+      return;
+    }
+
+    try {
+      // For clients, use a simpler acknowledgement template without the full admin table
+      const emailContent = this.buildClientEmailContent(dto);
+      const subject = 'We have received your expert advice request';
+
+      await axios.post(
+        `${this.notificationServiceUrl}/api/notification/send`,
+        {
+          to: [dto.email],
+          type: 'EMAIL',
+          subject,
+          content: emailContent,
+          keywords: {
+            name: dto.name,
+            email: dto.email,
+            phone: dto.phone || 'Not provided',
+            groupSize: dto.groupSize,
+            tripType: dto.tripType,
+            sxsExperience: dto.sxsExperience,
+            priority: dto.priority,
+          },
+          withGeneralTemplate: true,
+          sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+        },
+        {
+          timeout: 10000,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+        },
+      );
+
+      this.logger.log(
+        'Expert advice client acknowledgement email sent successfully',
+        this.context,
+        { clientEmail: dto.email, subject },
+      );
+    } catch (error: any) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      const errorResponse = error?.response?.data || error?.response || null;
+      const errorStatus = error?.response?.status || 'N/A';
+
+      this.logger.error(
+        'Failed to send expert advice client acknowledgement via notification service',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          clientEmail: dto.email,
+          notificationServiceUrl: this.notificationServiceUrl,
+          error: errorMessage,
+          statusCode: errorStatus,
+          errorResponse: errorResponse,
+        },
+      );
+    }
+  }
+
+  /**
    * Fallback method to log email content (if notification service is not available)
    */
   private logDirectEmail(dto: SubmitExpertAdviceDto): void {
@@ -398,6 +488,58 @@ export class ExpertAdviceService {
       </p>
     </div>
 
+  </div>
+
+</div>
+    `;
+  }
+
+  /**
+   * Build simpler HTML email content for client expert advice acknowledgement
+   */
+  private buildClientEmailContent(dto: SubmitExpertAdviceDto): string {
+    const submissionDate = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    const name = dto.name?.trim() || dto.email?.split('@')[0] || 'Guest';
+
+    return `
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">We’ve received your expert advice request</h2>
+  </div>
+
+  <div style="padding:30px;">
+    <p style="font-size:16px; margin:0 0 16px 0;">Hi ${name},</p>
+
+    <p style="font-size:16px; margin:0 0 16px 0;">
+      Thank you for reaching out for expert advice. Our team will review your answers and one of our specialists
+      will contact you shortly to help plan the right Side-by-Side (SxS) experience for your group.
+    </p>
+
+    <p style="font-size:16px; margin:0 0 16px 0;">
+      If you need to share additional details before we call, you can simply reply to this email.
+    </p>
+
+    <p style="font-size:16px; margin:24px 0 8px 0;">
+      Best regards,<br />
+      <strong>The AOAP Expert Advice Team</strong>
+    </p>
+
+    <div style="margin-top:24px; padding-top:12px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:8px; font-style:italic;">
+        <strong>Note:</strong> This email confirms that we received your expert advice request.
+      </p>
+    </div>
   </div>
 
 </div>

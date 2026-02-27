@@ -58,6 +58,16 @@ export class CareerService {
       );
     });
 
+    // Send acknowledgement email to candidate in background (fire and forget)
+    this.sendClientNotification(dto).catch((error) => {
+      this.logger.error(
+        'Failed to send career application acknowledgement email to candidate',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { application: dto },
+      );
+    });
+
     this.syncCareerToConnector(entity).catch((error) => {
       this.logger.error(
         'Career application connector sync failed (is_sync not updated)',
@@ -180,6 +190,137 @@ export class CareerService {
   }
 
   /**
+   * Send acknowledgement email to the candidate who submitted the career application
+   */
+  private async sendClientNotification(
+    dto: SubmitCareerApplicationDto,
+  ): Promise<void> {
+    if (!dto.email) {
+      this.logger.warn(
+        'Skipping career client acknowledgement email - no email provided',
+        this.context,
+      );
+      return;
+    }
+
+    if (!this.notificationServiceUrl) {
+      this.logger.warn(
+        'Notification service URL not configured; skipping career client acknowledgement email',
+        this.context,
+      );
+      return;
+    }
+
+    try {
+      const html = this.buildClientAcknowledgementEmail(dto);
+      const subject = 'We have received your career application';
+
+      await axios.post(
+        `${this.notificationServiceUrl}/api/notification/send`,
+        {
+          to: [dto.email],
+          type: 'EMAIL',
+          subject,
+          content: html,
+          keywords: {
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            email: dto.email,
+          },
+          withGeneralTemplate: true,
+          sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+        },
+        {
+          timeout: 10000,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      );
+
+      this.logger.log(
+        'Career application client acknowledgement email sent successfully',
+        this.context,
+        { clientEmail: dto.email, subject },
+      );
+    } catch (error: any) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      const errorResponse = error?.response?.data || error?.response || null;
+      const errorStatus = error?.response?.status || 'N/A';
+
+      this.logger.error(
+        'Failed to send career client acknowledgement via notification service',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          clientEmail: dto.email,
+          notificationServiceUrl: this.notificationServiceUrl,
+          error: errorMessage,
+          statusCode: errorStatus,
+          errorResponse: errorResponse,
+        },
+      );
+    }
+  }
+
+  /**
+   * Build HTML email content for client acknowledgement.
+   * This is intentionally simple and does not include the full form data table.
+   */
+  private buildClientAcknowledgementEmail(
+    dto: SubmitCareerApplicationDto,
+  ): string {
+    const submissionDate = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    });
+
+    const firstName = dto.firstName || 'Candidate';
+
+    return `
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <!-- Header -->
+  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">Thank you for your application</h2>
+  </div>
+
+  <!-- Content -->
+  <div style="padding:30px; font-size:15px;">
+    <p style="margin:0 0 15px 0;">Dear ${firstName},</p>
+
+    <p style="margin:0 0 10px 0;">
+      Thank you for submitting your career application through our website.
+    </p>
+
+    <p style="margin:0 0 10px 0;">
+      We have received your details and our team will review your application shortly.
+      If your profile matches our current requirements, we will contact you using the information you provided.
+    </p>
+
+    <p style="margin:0 0 20px 0;">
+      If you have any urgent queries, please reach out to us through the official contact details listed on our website.
+    </p>
+
+    <!-- Footer -->
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: ${submissionDate}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated acknowledgement confirming we have received your career application.
+      </p>
+    </div>
+
+  </div>
+
+</div>
+    `;
+  }
+
+  /**
    * Sync career application to connector service (GoHighLevel). Called in background after successful save.
    * On success: updates career_applications is_sync = true. On failure: logs only, does not update is_sync.
    */
@@ -190,6 +331,11 @@ export class CareerService {
     email: string;
     phoneCountryCode: string;
     phoneNumber: string;
+    areaOfExpertise: string;
+    totalExperienceYears: number;
+    skillsDescription: string;
+    resumeUrl: string;
+    privacyConsent: boolean;
   }): Promise<void> {
     if (!this.connectorServiceUrl) {
       this.logger.warn(
@@ -210,7 +356,7 @@ export class CareerService {
       mobile: mobile || undefined,
       isActive: true,
       source: 'Career Application',
-      tags: ['career-application'],
+      tags: ['career_application_request'],
       profile: {
         firstName: submission.firstName,
         lastName: submission.lastName,

@@ -12,6 +12,7 @@ import { BookingTestimonialService } from '@/booking/booking-testimonial.service
 import { AdminBookingController } from './admin-booking/admin-booking.controller';
 import { AdminBookingService } from './admin-booking/admin-booking.service';
 import { AdminBookingGuestModule } from './admin-booking-guest/admin-booking-guest.module';
+import { AdminDashboardController } from './admin-dashboard/admin-dashboard.controller';
 import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booking-payments.module';
 
 @Module({
@@ -27,6 +28,7 @@ import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booki
     BookingTestimonialController,
     BookingController,
     AdminBookingController,
+    AdminDashboardController,
   ],
   providers: [BookingService, BookingTestimonialService, AdminBookingService],
   exports: [BookingService, BookingTestimonialService, AdminBookingService],
