@@ -7,11 +7,15 @@ import {
   AdminUpdateBookingDto,
   Booking,
   BookingsRepo,
+  BookingStatusEnum,
   CancelBookingDto,
+  CreateBookingHistoryDto,
   Guest,
   GuestProfile,
   GuestsRepo,
   NotificationSendTypeEnum,
+  PaymentStatusEnum,
+  SendBookingDetailsDto,
   UserBookingSummaryDto,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
@@ -22,6 +26,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  NotImplementedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -114,11 +119,15 @@ export class AdminBookingService {
         );
         pastBookings = bookingList.past ?? [];
         activeBookings = bookingList.active ?? [];
-        this.logger.log('Fetched guest bookings for check-guest', this.context, {
-          guestId: guest.guestId,
-          pastCount: pastBookings.length,
-          activeCount: activeBookings.length,
-        });
+        this.logger.log(
+          'Fetched guest bookings for check-guest',
+          this.context,
+          {
+            guestId: guest.guestId,
+            pastCount: pastBookings.length,
+            activeCount: activeBookings.length,
+          },
+        );
       } catch (err) {
         this.logger.warn(
           'Failed to fetch guest bookings for check-guest',
@@ -367,12 +376,10 @@ export class AdminBookingService {
     wasUpdated: boolean,
   ): Promise<void> {
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_URL') ||
-      'http://localhost:9595';
+      this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
     const adminEmail =
-      this.config.get<string>('ADMIN_EMAIL') ||
-      'sudhir@odyssey-resorts.com';
+      this.config.get<string>('ADMIN_EMAIL') || 'sudhir@odyssey-resorts.com';
 
     const guestEmail = guest.email || '';
     const guestName =
@@ -428,7 +435,10 @@ export class AdminBookingService {
     // Admin notification payload
     const adminNotificationPayload = {
       to: [adminEmail],
-      bcc: [this.config.get<string>('NOTIFICATION_BCC') || 'it-admin@odyssey-resorts.com'],
+      bcc: [
+        this.config.get<string>('NOTIFICATION_BCC') ||
+          'it-admin@odyssey-resorts.com',
+      ],
       type: 'EMAIL',
       subject: `${actionTitle} - ${guestName}`,
       content: this.buildAdminGuestEmailContent(
@@ -444,8 +454,8 @@ export class AdminBookingService {
         mobile: guest.mobile || 'N/A',
         action: action,
       },
-    withGeneralTemplate: true,
-    sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+      withGeneralTemplate: true,
+      sendNotificationTo: NotificationSendTypeEnum.ADMIN,
     };
 
     // Send guest notification
@@ -1081,13 +1091,17 @@ export class AdminBookingService {
       );
     }
 
-    this.logger.log('Updating booking via admin - will hard delete all existing units and guests, then insert new data', this.context, {
-      bookingId: dto.bookingId,
-      guestId: dto.guestId,
-      unitsCount: dto.units.length,
-      totalAmount: dto.totalAmount,
-      staffId,
-    });
+    this.logger.log(
+      'Updating booking via admin - will hard delete all existing units and guests, then insert new data',
+      this.context,
+      {
+        bookingId: dto.bookingId,
+        guestId: dto.guestId,
+        unitsCount: dto.units.length,
+        totalAmount: dto.totalAmount,
+        staffId,
+      },
+    );
 
     // Validate guest exists
     const guestProfile = await this.guestsRepo.findGuestProfileByGuestId(
@@ -1201,8 +1215,7 @@ export class AdminBookingService {
     guest: Guest,
   ): Promise<void> {
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_URL') ||
-      'http://localhost:9595';
+      this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
     const adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || 'sudhri@odyssey-resorts.com';
@@ -1282,13 +1295,12 @@ export class AdminBookingService {
         const firstImageUrl =
           unit.productImages?.[0]?.url ??
           (Array.isArray(unit.product?.images)
-            ? (typeof unit.product.images[0] === 'string'
-                ? unit.product.images[0]
-                : unit.product.images[0]?.url)
+            ? typeof unit.product.images[0] === 'string'
+              ? unit.product.images[0]
+              : unit.product.images[0]?.url
             : null);
-        const imageHtml =
-          firstImageUrl ?
-            `<img src="${firstImageUrl}" alt="${productName}" style="width: 100%; max-width: 320px; height: auto; border-radius: 8px; margin-bottom: 15px; display: block; object-fit: cover;" />`
+        const imageHtml = firstImageUrl
+          ? `<img src="${firstImageUrl}" alt="${productName}" style="width: 100%; max-width: 320px; height: auto; border-radius: 8px; margin-bottom: 15px; display: block; object-fit: cover;" />`
           : '';
 
         unitsHtml += `
@@ -1449,8 +1461,7 @@ export class AdminBookingService {
     bookingCode?: string,
   ): Promise<void> {
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_URL') ||
-      'http://localhost:9595';
+      this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
     const adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || 'sudhir@odyssey-resorts.com';
@@ -1461,7 +1472,10 @@ export class AdminBookingService {
     const mobile = guest.mobile || '';
     const firstName = profile?.firstName || '';
     const lastName = profile?.lastName || '';
-    const fullName = [firstName, lastName].filter(Boolean).join(' ') || email?.split('@')[0] || 'Guest';
+    const fullName =
+      [firstName, lastName].filter(Boolean).join(' ') ||
+      email?.split('@')[0] ||
+      'Guest';
 
     // Format timestamp
     const timestamp = new Date().toLocaleString('en-US', {
@@ -1785,8 +1799,7 @@ export class AdminBookingService {
       } catch (error: any) {
         const errorMessage =
           error instanceof Error ? error.message : String(error);
-        const errorResponse =
-          error?.response?.data || error?.response || null;
+        const errorResponse = error?.response?.data || error?.response || null;
         const errorStatus = error?.response?.status || 'N/A';
 
         this.logger.error(
@@ -1825,10 +1838,7 @@ export class AdminBookingService {
   /**
    * Fallback method to log booking email content (if notification service is not available)
    */
-  private logDirectAdminBookingEmail(
-    bookingDetail: any,
-    guest: Guest,
-  ): void {
+  private logDirectAdminBookingEmail(bookingDetail: any, guest: Guest): void {
     const emailContent = this.buildAdminBookingEmailContent(
       bookingDetail,
       guest,
@@ -2094,5 +2104,76 @@ export class AdminBookingService {
 
 </div>
     `;
+  }
+
+  /**
+   * update booking status
+   */
+  async updateBookingStatus(dto: CreateBookingHistoryDto) {
+    this.logger.log('Creating booking history record...', this.context, {
+      bookingId: dto.bookingId,
+      notes: dto.notes,
+      bookingStatus: dto.bookingStatus,
+    });
+
+    // update booking status
+    await this.bookingsRepo.updateBookingStatus({
+      bookingId: dto.bookingId,
+      bookingStatus: dto.bookingStatus,
+      notes: dto.notes,
+    });
+
+    // Create booking history record
+    await this.bookingsRepo.createBookingHistory({
+      bookingId: dto.bookingId,
+      bookingStatus: dto.bookingStatus,
+      notes: dto.notes,
+    });
+
+    this.logger.log('Booking history record created', this.context, {
+      bookingId: dto.bookingId,
+      bookingStatus: dto.bookingStatus,
+      notes: dto.notes,
+    });
+
+    return {
+      success: true,
+      message: 'Booking history record created',
+    };
+  }
+
+  /**
+   * Send email notification to customer with booking details
+   */
+  async sendBookingDetails(dto: SendBookingDetailsDto) {
+    this.logger.log(
+      'Started sending booking details to guest...',
+      this.context,
+    );
+
+    this.logger.log('Fetching booking details...', this.context);
+    const booking = await this.bookingsRepo.getBookingDetail(dto.bookingId);
+    this.logger.log('Booking details found', this.context, { booking });
+
+    if (!booking.guestId) {
+      throw new BadRequestException('No guest data present in booking');
+    }
+
+    this.logger.log('Finding guest details...', this.context);
+    const guest = await this.guestsRepo.validateUserById(booking.guestId);
+    this.logger.log('Guest details found', this.context, { guest });
+
+    if (guest === null) {
+      throw new NotFoundException('Guest not found');
+    }
+
+    this.logger.log('Sending booking details...', this.context);
+    await this.sendBookingNotifications(booking, guest);
+    this.logger.log('Booking details sent successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Booking details send successfully',
+    };
   }
 }

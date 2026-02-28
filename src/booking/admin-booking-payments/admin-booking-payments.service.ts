@@ -4,9 +4,9 @@ import {
   WinstonLogger,
   ExportRequestDto,
   ExportRepo,
+  FindAllBookingPaymentsDto,
 } from '@aoap/aoap-data-layer';
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { FindAllBookingPaymentsDto } from './dto/find-all-booking-payments.dto';
 
 @Injectable()
 export class AdminBookingPaymentsService {
@@ -21,29 +21,21 @@ export class AdminBookingPaymentsService {
   async getBookingPaymentsList(dto: FindAllBookingPaymentsDto) {
     this.logger.log('Fetching booking payments data...', this.context, {});
 
-    if (!dto.bookingId) {
-      throw new BadRequestException('bookingId is required');
-    }
-
-    const payments = await this.adminBookingPaymentsRepo.getBookingPayments(
-      dto.bookingId,
-    );
+    const bookingPayments =
+      await this.adminBookingPaymentsRepo.getAllBookingPayments(dto);
 
     this.logger.log(
       'Fetched booking payments data successfully',
       this.context,
       {
-        bookingPayments: payments.length,
+        bookingPayments: bookingPayments.total,
       },
     );
 
     return {
       success: true,
       message: 'Booking payments retrieved successfully',
-      data: payments,
-      total: payments.length,
-      page: dto.page ?? 1,
-      limit: dto.limit ?? payments.length,
+      ...bookingPayments,
     };
   }
 
@@ -72,16 +64,11 @@ export class AdminBookingPaymentsService {
   async export(query: FindAllBookingPaymentsDto, body: ExportRequestDto) {
     const opts = this.getBookingPaymentsExportProfile();
 
-    if (!query.bookingId) {
-      throw new BadRequestException('bookingId is required');
-    }
-
     const payload = await this.exportService.exportUsingProfile({
       opts,
       fileType: body?.fileType,
       title: body?.title,
-      fetchFn: () =>
-        this.adminBookingPaymentsRepo.getBookingPayments(query.bookingId),
+      fetchFn: () => this.adminBookingPaymentsRepo.getAllBookingPayments(query),
     });
 
     return payload;

@@ -6,6 +6,8 @@ import {
   AdminUpdateBookingDto,
   Booking,
   CancelBookingDto,
+  CreateBookingHistoryDto,
+  SendBookingDetailsDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -730,7 +732,8 @@ export class AdminBookingController {
     examples: {
       'Cancel with Reason': {
         summary: 'Cancel booking with reason',
-        description: 'Example of cancelling a booking with a cancellation reason',
+        description:
+          'Example of cancelling a booking with a cancellation reason',
         value: {
           bookingId: '123456789',
           cancellationReason:
@@ -739,7 +742,8 @@ export class AdminBookingController {
       },
       'Cancel without Reason': {
         summary: 'Cancel booking without reason',
-        description: 'Example of cancelling a booking without providing a reason',
+        description:
+          'Example of cancelling a booking without providing a reason',
         value: {
           bookingId: '123456789',
         },
@@ -821,5 +825,23 @@ export class AdminBookingController {
     const staffId = undefined; // TODO: Get from JWT token when auth is enabled
 
     return await this.adminBookingService.cancelBooking(dto, staffId);
+  }
+
+  @Post('update-booking-status')
+  @ApiOperation({
+    summary: 'Create booking history record',
+    description: 'Creates a new booking history record',
+  })
+  async createBookingHistory(@Body() dto: CreateBookingHistoryDto) {
+    return await this.adminBookingService.updateBookingStatus(dto);
+  }
+
+  @Post('send-booking-details')
+  @ApiOperation({
+    summary: 'Send booking details to customer',
+    description: 'Sends booking details to customer',
+  })
+  async sendBookingDetails(@Body() dto: SendBookingDetailsDto) {
+    return await this.adminBookingService.sendBookingDetails(dto);
   }
 }
