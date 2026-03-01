@@ -7,15 +7,13 @@ import {
   AdminUpdateBookingDto,
   Booking,
   BookingsRepo,
-  BookingStatusEnum,
   CancelBookingDto,
-  CreateBookingHistoryDto,
   Guest,
   GuestProfile,
   GuestsRepo,
   NotificationSendTypeEnum,
-  PaymentStatusEnum,
   SendBookingDetailsDto,
+  UpdateBookingStatusDto,
   UserBookingSummaryDto,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
@@ -2109,7 +2107,7 @@ export class AdminBookingService {
   /**
    * update booking status
    */
-  async updateBookingStatus(dto: CreateBookingHistoryDto) {
+  async updateBookingStatus(dto: UpdateBookingStatusDto) {
     this.logger.log('Creating booking history record...', this.context, {
       bookingId: dto.bookingId,
       notes: dto.notes,
