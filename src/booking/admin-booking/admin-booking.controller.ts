@@ -6,8 +6,8 @@ import {
   AdminUpdateBookingDto,
   Booking,
   CancelBookingDto,
-  CreateBookingHistoryDto,
   SendBookingDetailsDto,
+  UpdateBookingStatusDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -832,7 +832,7 @@ export class AdminBookingController {
     summary: 'Create booking history record',
     description: 'Creates a new booking history record',
   })
-  async createBookingHistory(@Body() dto: CreateBookingHistoryDto) {
+  async updateBookingStatus(@Body() dto: UpdateBookingStatusDto) {
     return await this.adminBookingService.updateBookingStatus(dto);
   }
 
