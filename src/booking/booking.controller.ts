@@ -6,7 +6,9 @@ import {
   CreateBookingDto,
   PaymentResponseDto,
   ProcessPaymentDto,
+  UserBookingFilter,
   UserBookingListDto,
+  UserBookingListFilterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
@@ -172,9 +174,31 @@ export class BookingController {
 
   @Get('my-bookings')
   @ApiOperation({
-    summary: 'Get current user booking history',
+    summary: 'Get my all bookings (with filter)',
     description:
-      'Returns active and past bookings for the authenticated user, including financial breakdown and product details.',
+      'Returns bookings for the authenticated user. Use filter: past (checkOut < today), active (current date within stay), upcoming (checkIn > today), or all (default). Optional pagination with page and limit.',
+  })
+  @ApiQuery({
+    name: 'filter',
+    required: false,
+    enum: UserBookingFilter,
+    description:
+      'Filter by booking period: past = before current date, active = current date within stay, upcoming = from current date onward, all = return all three',
+    example: 'all',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number when filter is past, active, or upcoming',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Records per page when filter is past, active, or upcoming',
+    example: 20,
   })
   @ApiResponse({
     status: 200,
@@ -292,7 +316,12 @@ export class BookingController {
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
-  async getMyBookings(@Req() req: Request) {
+  async getMyBookings(
+    @Req() req: Request,
+    @Query('filter') filter?: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
     const guestId = req.headers['x-aoap-sub'];
 
     if (!guestId) {
@@ -305,7 +334,22 @@ export class BookingController {
       throw new UnauthorizedException('User not identified in headers');
     }
 
-    return this.bookingService.getUserBookings(guestId as string);
+    const validFilter =
+      filter &&
+      Object.values(UserBookingFilter).includes(filter as UserBookingFilter)
+        ? (filter as UserBookingFilter)
+        : UserBookingFilter.ALL;
+
+    const filters: UserBookingListFilterDto | undefined =
+      filter || page != null || limit != null
+        ? {
+            filter: validFilter,
+            page: page != null ? Number(page) : undefined,
+            limit: limit != null ? Number(limit) : undefined,
+          }
+        : undefined;
+
+    return this.bookingService.getUserBookings(guestId as string, filters);
   }
 
   @Post('add-booking')

@@ -8,6 +8,7 @@ import {
   PaymentResponseDto,
   ProcessPaymentDto,
   UserBookingListDto,
+  UserBookingListFilterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -30,9 +31,12 @@ export class BookingService {
     return this.bookingsRepo.getBookingList(filters);
   }
 
-  async getUserBookings(guestId: number | string): Promise<UserBookingListDto> {
-    this.logger.log('Fetching user bookings', this.context, { guestId });
-    return this.bookingsRepo.getUserBookings(guestId);
+  async getUserBookings(
+    guestId: number | string,
+    filters?: UserBookingListFilterDto,
+  ): Promise<UserBookingListDto> {
+    this.logger.log('Fetching user bookings', this.context, { guestId, filters });
+    return this.bookingsRepo.getUserBookings(guestId, filters);
   }
 
   async createBooking(
