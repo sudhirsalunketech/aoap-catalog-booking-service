@@ -322,11 +322,59 @@ export class BookingController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    const guestId = (req.user?.sub ?? req.user?.userId)?.toString();
+    // Debug logging to verify headers and user context
+    this.logger.log('getMyBookings called', 'BookingController', {
+      user: req.user,
+      headers: req.headers,
+    });
+
+    const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
+
+    const rawGuestIdHeader =
+      req.headers['x-aoap-sub'] ?? req.headers['x-guest-id'] ?? req.headers['x-guestid'];
+    const guestIdFromHeader = Array.isArray(rawGuestIdHeader)
+      ? rawGuestIdHeader[0]
+      : rawGuestIdHeader;
+
+    let guestId =
+      guestIdFromUser ??
+      guestIdFromHeader?.toString();
+
+    // Fallback: try to extract guestId from JWT Authorization header when no user/header found
+    if (!guestId) {
+      const authHeader = req.headers['authorization'];
+      const bearerToken =
+        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
+
+      if (bearerToken.startsWith('Bearer ')) {
+        const token = bearerToken.slice(7);
+        try {
+          const payloadPart = token.split('.')[1];
+          if (payloadPart) {
+            const decodedPayload = Buffer.from(payloadPart, 'base64').toString('utf-8');
+            const payload = JSON.parse(decodedPayload) as {
+              sub?: string | number;
+              userId?: string | number;
+              guestId?: string | number;
+            };
+            guestId =
+              payload.guestId?.toString() ??
+              payload.sub?.toString() ??
+              payload.userId?.toString();
+          }
+        } catch (e) {
+          this.logger.error(
+            'Failed to decode JWT for guestId',
+            e instanceof Error ? e.stack : undefined,
+            'BookingController',
+          );
+        }
+      }
+    }
 
     if (!guestId) {
       this.logger.error(
-        'Authenticated user not found on request',
+        'Authenticated user or guestId not found on request',
         new Error('User missing').stack,
         'BookingController',
         { headers: req.headers },
