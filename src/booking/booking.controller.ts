@@ -317,21 +317,21 @@ export class BookingController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async getMyBookings(
-    @Req() req: Request,
+    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
     @Query('filter') filter?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    const guestId = req.headers['x-aoap-sub'];
+    const guestId = (req.user?.sub ?? req.user?.userId) as string | number | undefined;
 
     if (!guestId) {
       this.logger.error(
-        'User ID not found in request headers',
-        new Error('User ID missing').stack,
+        'Authenticated user not found on request',
+        new Error('User missing').stack,
         'BookingController',
         { headers: req.headers },
       );
-      throw new UnauthorizedException('User not identified in headers');
+      throw new UnauthorizedException('User not authenticated');
     }
 
     const validFilter =
@@ -653,18 +653,18 @@ export class BookingController {
   })
   async createBooking(
     @Body() dto: CreateBookingDto,
-    @Req() req: Request,
+    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
   ): Promise<Booking> {
-    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+    const guestId = (req.user?.sub ?? req.user?.userId) as string | number | undefined;
 
     if (!guestId) {
       this.logger.error(
-        'User ID not found in request headers',
-        new Error('User ID missing').stack,
+        'Authenticated user not found on request',
+        new Error('User missing').stack,
         'BookingController',
         { headers: req.headers },
       );
-      throw new UnauthorizedException('User not identified in headers');
+      throw new UnauthorizedException('User not authenticated');
     }
 
     // //Override guestId from JWT if not provided in DTO
@@ -776,18 +776,18 @@ export class BookingController {
   })
   async processPayment(
     @Body() dto: ProcessPaymentDto,
-    @Req() req: Request,
+    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
   ): Promise<PaymentResponseDto> {
-    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+    const guestId = (req.user?.sub ?? req.user?.userId) as string | number | undefined;
 
     if (!guestId) {
       this.logger.error(
-        'User ID not found in request headers',
-        new Error('User ID missing').stack,
+        'Authenticated user not found on request',
+        new Error('User missing').stack,
         'BookingController',
         { headers: req.headers },
       );
-      throw new UnauthorizedException('User not identified in headers');
+      throw new UnauthorizedException('User not authenticated');
     }
 
     return this.bookingService.processPayment(dto, guestId);
