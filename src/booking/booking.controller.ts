@@ -322,7 +322,7 @@ export class BookingController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    const guestId = (req.user?.sub ?? req.user?.userId) as string | number | undefined;
+    const guestId = (req.user?.sub ?? req.user?.userId)?.toString();
 
     if (!guestId) {
       this.logger.error(
@@ -655,7 +655,7 @@ export class BookingController {
     @Body() dto: CreateBookingDto,
     @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
   ): Promise<Booking> {
-    const guestId = (req.user?.sub ?? req.user?.userId) as string | number | undefined;
+    const guestId = (req.user?.sub ?? req.user?.userId)?.toString();
 
     if (!guestId) {
       this.logger.error(
@@ -778,7 +778,7 @@ export class BookingController {
     @Body() dto: ProcessPaymentDto,
     @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
   ): Promise<PaymentResponseDto> {
-    const guestId = (req.user?.sub ?? req.user?.userId) as string | number | undefined;
+    const guestId = (req.user?.sub ?? req.user?.userId)?.toString();
 
     if (!guestId) {
       this.logger.error(
