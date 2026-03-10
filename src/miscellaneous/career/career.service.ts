@@ -357,6 +357,11 @@ export class CareerService {
       isActive: true,
       source: 'Career Application',
       tags: ['career_application_request'],
+      // Career-specific custom fields expected by connector → GHL
+      describe_your_skills: submission.skillsDescription,
+      total_work_experience: String(submission.totalExperienceYears),
+      area_of_expertise: submission.areaOfExpertise,
+      terms_and_conditions_accepted: submission.privacyConsent ? 'Yes' : 'No',
       profile: {
         firstName: submission.firstName,
         lastName: submission.lastName,
