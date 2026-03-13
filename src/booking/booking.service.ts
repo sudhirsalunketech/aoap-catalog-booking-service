@@ -365,4 +365,14 @@ export class BookingService {
     });
     return this.bookingsRepo.getBookingDetailByCode(bookingCode);
   }
+
+  async generateLockCodeForBooking(bookingCode: string): Promise<{
+    bookingCode: string;
+    units: { bookingUnitId: string; lockCode: string }[];
+  }> {
+    this.logger.log('Generating lock code for booking', this.context, {
+      bookingCode,
+    });
+    return (this.bookingsRepo as any).generateLockCodeForBooking(bookingCode);
+  }
 }
