@@ -357,7 +357,7 @@ export class CareerService {
       mobile: mobile || undefined,
       isActive: true,
       source: 'Career Application',
-      tags: ['career_application_request'],
+      tags: ['aoap-portal','career_application_request'],   
       // Career-specific custom fields expected by connector → GHL
       describe_your_skills: submission.skillsDescription,
       total_work_experience: String(submission.totalExperienceYears),

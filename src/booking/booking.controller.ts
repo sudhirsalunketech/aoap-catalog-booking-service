@@ -30,6 +30,18 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString } from 'class-validator';
+
+class GenerateLockCodeRequestDto {
+  @ApiProperty({
+    example: 'BK123456',
+    description: 'Booking code for which to generate a new lock code',
+  })
+  @IsString()
+  @IsNotEmpty()
+  bookingCode: string;
+}
 
 @ApiTags('Booking')
 @Controller('/booking')
@@ -1060,6 +1072,59 @@ export class BookingController {
   })
   async getBookingDetailByCartId(@Param('cartId') cartId: string) {
     return this.bookingService.getBookingDetailByCartId(cartId);
+  }
+
+  @Post('generate-lock-code')
+  @ApiOperation({
+    summary: 'Generate a new unique lock code for a booking',
+    description:
+      'Generates a new secure, unique lock code for all active units of a booking identified by booking_code. Ensures the lock code is different from the booking code and unique across active bookings.',
+  })
+  @ApiBody({
+    type: GenerateLockCodeRequestDto,
+    description: 'Booking code payload',
+    examples: {
+      default: {
+        summary: 'Generate lock code for booking',
+        value: {
+          bookingCode: 'BK123456',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Lock code generated successfully',
+    schema: {
+      example: {
+        status: 'success',
+        booking_code: 'BK123456',
+        units: [
+          { booking_unit_id: '101', lock_code: '123456' },
+          { booking_unit_id: '102', lock_code: '987654' },
+        ],
+      },
+    },
+  })
+  async generateLockCode(
+    @Body() body: GenerateLockCodeRequestDto,
+  ): Promise<{
+    status: 'success';
+    booking_code: string;
+    units: { booking_unit_id: string; lock_code: string }[];
+  }> {
+    const result = await this.bookingService.generateLockCodeForBooking(
+      body.bookingCode,
+    );
+
+    return {
+      status: 'success',
+      booking_code: result.bookingCode,
+      units: result.units.map((u) => ({
+        booking_unit_id: u.bookingUnitId,
+        lock_code: u.lockCode,
+      })),
+    };
   }
 
   @Get(':identifier')
