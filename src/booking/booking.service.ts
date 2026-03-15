@@ -375,4 +375,36 @@ export class BookingService {
     });
     return (this.bookingsRepo as any).generateLockCodeForBooking(bookingCode);
   }
+
+  async updateBookingSpecialRequests(
+    dto: { bookingCode: string; specialRequests: Record<string, any> },
+    actor?: string,
+  ): Promise<Booking> {
+    this.logger.log('Updating booking special requests', this.context, {
+      bookingCode: dto.bookingCode,
+    });
+    return this.bookingsRepo.updateSpecialRequestsByBookingCode(dto, actor);
+  }
+
+  async getBookingSpecialRequests(bookingCode: string): Promise<{
+    bookingId: string;
+    bookingCode: string;
+    specialRequests: Record<string, any> | null;
+  }> {
+    this.logger.log('Fetching booking special requests', this.context, {
+      bookingCode,
+    });
+    return this.bookingsRepo.getSpecialRequestsByBookingCode(bookingCode);
+  }
+
+  async getSpecialRequestsByGuestId(query: {
+    guestId: string;
+    page?: number;
+    limit?: number;
+  }) {
+    this.logger.log('Fetching special requests by guest', this.context, {
+      guestId: query.guestId,
+    });
+    return this.bookingsRepo.getSpecialRequestsByGuestId(query);
+  }
 }

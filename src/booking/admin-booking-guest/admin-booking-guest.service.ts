@@ -1,4 +1,5 @@
 import {
+  BookingsRepo,
   BookingGuestsRepo,
   CreateBookingGuestDto,
   UpdateBookingGuestDto,
@@ -13,6 +14,7 @@ export class AdminBookingGuestService {
 
   constructor(
     private readonly bookingGuestsRepo: BookingGuestsRepo,
+    private readonly bookingsRepo: BookingsRepo,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -195,5 +197,69 @@ export class AdminBookingGuestService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Get guests grouped by booking unit for a booking (by booking code).
+   * Returns bookingId, bookingCode, and list of units each with bookingUnitName,
+   * bookedForGuests (capacity), and guests array. Response shape matches UI:
+   * e.g. 4 guests booked → bookedForGuests: 4; 5 guests → bookedForGuests: 5.
+   */
+  async getGuestsByBookingCode(bookingCode: string): Promise<{
+    bookingId: string;
+    bookingCode: string;
+    units: Array<{
+      bookingUnitId: string;
+      bookingUnitName: string;
+      bookedForGuests: number;
+      startDate?: string | null;
+      endDate?: string | null;
+      guests: BookingGuest[];
+    }>;
+  }> {
+    this.logger.log('Getting guests by booking code', this.context, {
+      bookingCode,
+    });
+
+    const booking = await (
+      this.bookingsRepo as any
+    ).findOneByCodeWithUnitsAndGuests(bookingCode);
+
+    if (!booking) {
+      throw new NotFoundException(
+        `Booking with code ${bookingCode} not found`,
+      );
+    }
+
+    const units = (booking.units || []).map((u: any) => {
+      const productName = u.product?.name ?? '';
+      const unitName = u.unit?.name ?? u.unit?.unitCode ?? '';
+      const bookingUnitName =
+        productName && unitName
+          ? `${productName} - ${unitName}`
+          : productName || unitName || 'Unit';
+      const quantity = Number(u.quantity) ?? 1;
+      const guestsCount = Number(u.guestsCount) ?? 1;
+      const bookedForGuests = Math.max(1, Math.round(quantity * guestsCount));
+
+      return {
+        bookingUnitId: String(u.bookingUnitId),
+        bookingUnitName,
+        bookedForGuests,
+        startDate: u.startDate
+          ? new Date(u.startDate).toISOString().split('T')[0]
+          : null,
+        endDate: u.endDate
+          ? new Date(u.endDate).toISOString().split('T')[0]
+          : null,
+        guests: (u.guests || []).filter((g: any) => g.isActive !== false),
+      };
+    });
+
+    return {
+      bookingId: String(booking.bookingId),
+      bookingCode: booking.bookingCode,
+      units,
+    };
   }
 }
