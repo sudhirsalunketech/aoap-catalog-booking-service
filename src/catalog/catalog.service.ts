@@ -164,6 +164,43 @@ export class ProductCatalogService {
     }
   }
 
+  /**
+   * Lightweight list of active products with only productId, productCode and productName.
+   * Intended for dropdowns / selectors where full catalog payload is not required.
+   */
+  async getProductCodeNameList() {
+    this.logger.log(
+      'Fetching product code-name list from basic info',
+      this.context,
+    );
+
+    try {
+      const result = await this.productCatalogRepo.findAllActiveProducts(
+        undefined,
+        undefined,
+      );
+
+      const items = result.data.map((product) => ({
+        productId: product.productId,
+        productCode: product.productCode,
+        productName: product.name,
+      }));
+
+      this.logger.log('Product code-name list fetched', this.context, {
+        count: items.length,
+      });
+
+      return items;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch product code-name list',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+      );
+      throw error;
+    }
+  }
+
   async getProductDetail(productId: number) {
     this.logger.log('Fetching product detail', this.context, { productId });
     const product = await this.productCatalogRepo.findProductDetails(productId);
@@ -513,6 +550,52 @@ export class ProductCatalogService {
         error.stack,
         this.context,
         { message: error.message },
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Returns flat list of units with product context.
+   * Optional filters: productId, unitCode, unitName (contains, case-insensitive).
+   */
+  async getProductUnits(
+    productId?: number,
+    unitCode?: string,
+    unitName?: string,
+  ) {
+    this.logger.log('Fetching product units list', this.context, {
+      productId,
+      unitCode,
+      unitName,
+    });
+
+    try {
+      const unitsFromRepo = await this.productCatalogRepo.getUnits({
+        productId,
+        unitCode,
+        unitName,
+      });
+
+      const units = unitsFromRepo.map((u) => ({
+        productId: u.productId,
+        productName: u.product?.name ?? null,
+        unitId: u.unitId,
+        unitCode: u.unitCode,
+        unitName: u.name ?? null,
+        unitStatus: u.status ?? null,
+      }));
+
+      this.logger.log('Product units list fetched', this.context, {
+        count: units.length,
+      });
+
+      return units;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch product units list',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
       );
       throw error;
     }
