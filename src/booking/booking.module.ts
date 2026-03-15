@@ -15,6 +15,9 @@ import { AdminBookingGuestModule } from './admin-booking-guest/admin-booking-gue
 import { AdminDashboardController } from './admin-dashboard/admin-dashboard.controller';
 import { BookingUnitGuestController } from './booking-unit-guest.controller';
 import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booking-payments.module';
+import { AdminDashboardService } from './admin-dashboard/admin-dashboard.service';
+import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
+import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upcoming-bookings.module';
 
 @Module({
   imports: [
@@ -22,6 +25,8 @@ import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booki
     GuestsModule,
     AdminBookingGuestModule,
     AdminBookingPaymentsModule,
+    AdminDashboardModule,
+    AdminUpcomingBookingsModule,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // StaffUsersModule,
   ],
@@ -32,7 +37,7 @@ import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booki
     AdminDashboardController,
     BookingUnitGuestController,
   ],
-  providers: [BookingService, BookingTestimonialService, AdminBookingService],
+  providers: [BookingService, BookingTestimonialService, AdminBookingService, AdminDashboardService],
   exports: [BookingService, BookingTestimonialService, AdminBookingService],
 })
 export class BookingModule {}

@@ -184,10 +184,98 @@ export class ProductCatalogController {
     return await this.catalogService.productBasicInfo(limit, offset);
   }
 
+  @Get('products/code-name')
+  @ApiOperation({
+    summary: 'Get list of products (code and name only)',
+    description:
+      'Returns active products with only productId, productCode and productName. Intended for dropdowns and selectors.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'List of products with code and name',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'number', example: 101 },
+          productCode: {
+            type: 'string',
+            example: 'STAY_CABINS_BLUE_DUPLEX_D',
+          },
+          productName: {
+            type: 'string',
+            example: 'Blue Duplex Cabin',
+          },
+        },
+      },
+    },
+  })
+  async getProductCodeNameList() {
+    return this.catalogService.getProductCodeNameList();
+  }
+
   @Get('detail/:id')
   @ApiOperation({ summary: 'Get catalog product details' })
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
+  }
+
+  @Get('units')
+  @ApiOperation({
+    summary: 'Get list of units with optional filters',
+    description:
+      'Returns flat list of units (unitCode, unitName) with productId and productName. Supports optional filters by productId, unitCode and unitName.',
+  })
+  @ApiQuery({
+    name: 'productId',
+    required: false,
+    type: Number,
+    description: 'Filter by productId',
+    example: 101,
+  })
+  @ApiQuery({
+    name: 'unitCode',
+    required: false,
+    type: String,
+    description: 'Filter by exact unitCode (case-insensitive)',
+    example: 'A3',
+  })
+  @ApiQuery({
+    name: 'unitName',
+    required: false,
+    type: String,
+    description: 'Filter by unitName (contains, case-insensitive)',
+    example: 'Deluxe',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'List of units with product mapping',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'number', example: 3 },
+          productName: { type: 'string', example: 'Trackside Bunk House' },
+          unitId: { type: 'number', example: 12 },
+          unitCode: { type: 'string', example: 'A3' },
+          unitName: { type: 'string', example: 'Unit A3' },
+          unitStatus: { type: 'string', example: 'available' },
+        },
+      },
+    },
+  })
+  async getUnits(
+    @Query('productId') productId?: number,
+    @Query('unitCode') unitCode?: string,
+    @Query('unitName') unitName?: string,
+  ) {
+    return this.catalogService.getProductUnits(
+      productId ? Number(productId) : undefined,
+      unitCode,
+      unitName,
+    );
   }
 
   @Post('basic-info')

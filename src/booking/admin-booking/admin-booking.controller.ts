@@ -17,6 +17,7 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Put,
   Query,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // Req,
@@ -715,6 +716,122 @@ export class AdminBookingController {
     const staffId = undefined; // TODO: Get from JWT token when auth is enabled
 
     return await this.adminBookingService.createOrUpdateBooking(dto, staffId);
+  }
+
+  @Post('generate-lock-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Generate 6-digit lock codes for a booking (admin)',
+    description:
+      'Generates a new unique 6-digit lock code for each active unit of the booking. Use from admin panel to create lock codes. Booking must be CONFIRMED or CHECKED_IN with at least one successful payment.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['bookingCode'],
+      properties: {
+        bookingCode: {
+          type: 'string',
+          example: 'A1B2C3',
+          description: 'Booking code (6-character)',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Lock codes generated',
+    schema: {
+      example: {
+        status: 'success',
+        booking_code: 'A1B2C3',
+        units: [
+          { booking_unit_id: '101', lock_code: '123456' },
+          { booking_unit_id: '102', lock_code: '987654' },
+        ],
+      },
+    },
+  })
+  async generateLockCode(
+    @Body() body: { bookingCode: string },
+  ): Promise<{
+    status: string;
+    booking_code: string;
+    units: { booking_unit_id: string; lock_code: string }[];
+  }> {
+    const result = await this.adminBookingService.generateLockCodeForBooking(
+      body.bookingCode,
+    );
+    return {
+      status: 'success',
+      booking_code: result.bookingCode,
+      units: result.units.map((u) => ({
+        booking_unit_id: u.bookingUnitId,
+        lock_code: u.lockCode,
+      })),
+    };
+  }
+
+  @Put('lock-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set or edit lock code for a booking (admin)',
+    description:
+      'Validates booking code and lock code (exactly 6 digits, unique across other bookings), then updates lock code for all active units of that booking.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['bookingCode', 'lockCode'],
+      properties: {
+        bookingCode: {
+          type: 'string',
+          example: 'A1B2C3',
+          description: 'Booking code (6-character)',
+        },
+        lockCode: {
+          type: 'string',
+          example: '123456',
+          description: 'Exactly 6 digits',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Lock code updated for all active units of the booking',
+    schema: {
+      example: {
+        booking_code: 'A1B2C3',
+        lock_code: '123456',
+        units: [{ booking_unit_id: '101' }, { booking_unit_id: '102' }],
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid booking code, or lock code (must be 6 digits), or lock code already in use by another booking',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found',
+  })
+  async setLockCode(
+    @Body() body: { bookingCode: string; lockCode: string },
+  ): Promise<{
+    booking_code: string;
+    lock_code: string;
+    units: { booking_unit_id: string }[];
+  }> {
+    const result = await this.adminBookingService.setLockCodeByBookingCode(
+      body.bookingCode,
+      body.lockCode,
+    );
+    return {
+      booking_code: result.bookingCode,
+      lock_code: result.lockCode,
+      units: result.units.map((u) => ({ booking_unit_id: u.bookingUnitId })),
+    };
   }
 
   @Post('cancel-booking')

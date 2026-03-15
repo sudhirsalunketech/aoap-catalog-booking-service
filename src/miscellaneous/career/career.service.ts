@@ -331,6 +331,7 @@ export class CareerService {
     email: string;
     phoneCountryCode: string;
     phoneNumber: string;
+    currentLocation: string;
     areaOfExpertise: string;
     totalExperienceYears: number;
     skillsDescription: string;
@@ -356,17 +357,27 @@ export class CareerService {
       mobile: mobile || undefined,
       isActive: true,
       source: 'Career Application',
-      tags: ['career_application_request'],
+      tags: ['aoap-portal','career_application_request'],   
       // Career-specific custom fields expected by connector → GHL
       describe_your_skills: submission.skillsDescription,
       total_work_experience: String(submission.totalExperienceYears),
       area_of_expertise: submission.areaOfExpertise,
       terms_and_conditions_accepted: submission.privacyConsent ? 'Yes' : 'No',
+      // Resume URL sent so connector can map it into GHL custom field
+      resume_url: submission.resumeUrl,
       profile: {
         firstName: submission.firstName,
         lastName: submission.lastName,
+        // Map "Current Location" from career application to GHL contact city
+        city: submission.currentLocation,
       },
     };
+
+    this.logger.log('Career connector payload (before POST)', this.context, {
+      applicationId: submission.applicationId,
+      connectorUrl: url,
+      payload,
+    });
 
     try {
       const response = await axios.post(url, payload, {

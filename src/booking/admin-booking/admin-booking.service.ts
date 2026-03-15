@@ -1705,6 +1705,37 @@ export class AdminBookingService {
   }
 
   /**
+   * Generate 6-digit lock codes for all active units of a booking (admin). Uses system config length (default 6).
+   */
+  async generateLockCodeForBooking(bookingCode: string): Promise<{
+    bookingCode: string;
+    units: { bookingUnitId: string; lockCode: string }[];
+  }> {
+    this.logger.log('Generating lock codes for booking via admin', this.context, {
+      bookingCode,
+    });
+    return this.bookingsRepo.generateLockCodeForBooking(bookingCode);
+  }
+
+  /**
+   * Set or edit lock code by booking code (admin). Validates bookingCode and lockCode (6 digits, unique), then updates all active units of that booking.
+   */
+  async setLockCodeByBookingCode(
+    bookingCode: string,
+    lockCode: string,
+  ): Promise<{
+    bookingCode: string;
+    lockCode: string;
+    units: { bookingUnitId: string }[];
+  }> {
+    this.logger.log('Setting lock code by booking code via admin', this.context, {
+      bookingCode,
+      lockCode: lockCode ? '******' : '',
+    });
+    return this.bookingsRepo.setLockCodeByBookingCode(bookingCode, lockCode);
+  }
+
+  /**
    * Cancel a booking by admin
    * @param dto - CancelBookingDto containing bookingId and optional cancellationReason
    * @param staffId - Optional staff ID who cancelled the booking
