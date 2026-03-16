@@ -1,4 +1,11 @@
 import {
+  CreatePropertyMasterDto,
+  ExportRequestDto,
+  FindAllPropertyMastersDto,
+  StatusEnum,
+  UpdatePropertyMasterDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,14 +16,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
-import {
-  CreatePropertyMasterDto,
-  UpdatePropertyMasterDto,
-} from '@aoap/aoap-data-layer';
-import { PropertyMasterService } from './property-master.service';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiConsumes,
   ApiOperation,
@@ -24,7 +28,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { FilesInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { PropertyMasterService } from './property-master.service';
 
 @ApiTags('Catalog property master')
 @Controller('master/catalog/property-masters')
@@ -34,18 +39,13 @@ export class PropertyMasterController {
   @Post()
   @HttpCode(201)
   @ApiOperation({ summary: 'Create a new property master' })
-  @ApiConsumes('multipart/form-data')
   @ApiResponse({
     status: 201,
     description: 'Property master created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  @UseInterceptors(FilesInterceptor('images'))
-  async createPropertyMaster(
-    @UploadedFiles() files: Express.Multer.File[],
-    @Body() dto: CreatePropertyMasterDto,
-  ) {
-    return await this.propertyMasterService.createPropertyMaster(files, dto);
+  async createPropertyMaster(@Body() dto: CreatePropertyMasterDto) {
+    return await this.propertyMasterService.createPropertyMaster(dto);
   }
 
   @Get()
@@ -65,6 +65,11 @@ export class PropertyMasterController {
     example: 10,
     description: 'Number of records per page',
   })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    example: StatusEnum.ACTIVE,
+  })
   @ApiResponse({
     status: 200,
     description: 'Property masters retrieved successfully',
@@ -73,31 +78,58 @@ export class PropertyMasterController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.propertyMasterService.findAllPropertyMasters({
       search,
       page,
       limit,
+      status,
     });
   }
 
+  @Get(':id')
+  async findPropertyMasterById(@Param('id', ParseIntPipe) id: number) {
+    return await this.propertyMasterService.findPropertyMasterById(id);
+  }
+
   @Put(':id')
-  @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FilesInterceptor('images'))
   async updatePropertyMasterById(
     @Param('id', ParseIntPipe) id: number,
-    @UploadedFiles() files: Express.Multer.File[],
     @Body() dto: UpdatePropertyMasterDto,
   ) {
-    return await this.propertyMasterService.updatePropertyMaster(
-      id,
-      files,
-      dto,
-    );
+    return await this.propertyMasterService.updatePropertyMaster(id, dto);
   }
 
   @Delete(':id')
   async deletePropertyMasterById(@Param('id', ParseIntPipe) id: number) {
     return await this.propertyMasterService.deletePropertyMaster(id);
+  }
+
+  @Post('/upload/images')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
+  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return await this.propertyMasterService.uploadImages(files);
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export property masters using same filters as list API',
+  })
+  async export(
+    @Query() query: FindAllPropertyMastersDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.propertyMasterService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

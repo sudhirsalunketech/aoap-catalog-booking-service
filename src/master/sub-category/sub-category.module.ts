@@ -1,10 +1,10 @@
+import { ExportModule, ProductCatalogModule } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
-import { SubCategoryService } from './sub-category.service';
 import { SubCategoryController } from './sub-category.controller';
-import { ProductCatalogModule } from '@aoap/aoap-data-layer';
+import { SubCategoryService } from './sub-category.service';
 
 @Module({
-  imports: [ProductCatalogModule],
+  imports: [ProductCatalogModule, ExportModule],
   providers: [SubCategoryService],
   controllers: [SubCategoryController],
 })

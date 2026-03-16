@@ -2,29 +2,38 @@ import {
   CatalogPropertyMasterRepo,
   CatalogSubCategoryRepo,
   CreateProductDto,
+  GetProductAmenitiesResponseDto,
   ProductCatalogMaster,
   ProductCatalogRepo,
   S3Service,
   UpdateProductDto,
+  WinstonLogger,
+  CatalogProductBundleMapRepo,
+  ProductMasterAdditionalDataDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
-  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+
 @Injectable()
 export class ProductCatalogService {
+  private readonly context = ProductCatalogService.name;
+
   constructor(
     private readonly productCatalogRepo: ProductCatalogRepo,
     private readonly s3: S3Service,
     private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
     private readonly subCategoryRepo: CatalogSubCategoryRepo,
+    private readonly catalogBundleMapRepo: CatalogProductBundleMapRepo,
+    private readonly logger: WinstonLogger,
   ) {}
 
   async getFilteredCatalog(
     category?: string,
     subCategory?: string,
+    productCode?: string,
     search?: string,
     limit = 10,
     page?: number,
@@ -36,50 +45,176 @@ export class ProductCatalogService {
       | 'createdAt'
       | 'updatedAt'
       | 'productId'
+      | 'productCode'
       | 'category'
       | 'subCategory'
       | 'date' = 'date',
     sortOrder: 'ASC' | 'DESC' = 'DESC',
   ) {
-    const safeLimit = Math.max(1, Number(limit) || 10);
-
-    // 🧮 Calculate offset
-    let safeOffset: number;
-    if (offset !== undefined && !isNaN(Number(offset))) {
-      safeOffset = Math.max(0, Number(offset));
-    } else {
-      const safePage = Math.max(1, Number(page) || 1);
-      safeOffset = (safePage - 1) * safeLimit;
-    }
-
-    const result = await this.productCatalogRepo.findFiltered(
+    this.logger.log('Fetching filtered catalog', this.context, {
       category,
       subCategory,
+      productCode,
       search,
-      safeLimit,
-      safeOffset,
+      limit,
+      page,
+      offset,
       sortBy,
       sortOrder,
-    );
+    });
 
-    const cleanedData = this.cleanProductOutput(result.data);
+    try {
+      const safeLimit = Math.max(1, Number(limit) || 10);
 
-    return {
-      pagination: result.pagination,
-      data: cleanedData,
-    };
+      // Calculate offset
+      let safeOffset: number;
+      if (offset !== undefined && !isNaN(Number(offset))) {
+        safeOffset = Math.max(0, Number(offset));
+      } else {
+        const safePage = Math.max(1, Number(page) || 1);
+        safeOffset = (safePage - 1) * safeLimit;
+      }
+
+      this.logger.log(
+        'Fetching filtered products from repository',
+        this.context,
+        {
+          safeLimit,
+          safeOffset,
+        },
+      );
+
+      const result = await this.productCatalogRepo.findFiltered(
+        category,
+        subCategory,
+        productCode,
+        search,
+        safeLimit,
+        safeOffset,
+        sortBy,
+        sortOrder,
+      );
+
+      const cleanedData = this.cleanProductOutput(result.data);
+
+      // Calculate total unit count across all products
+      const totalUnitCount = cleanedData.reduce(
+        (sum, product) => sum + (product.unitCount || 0),
+        0,
+      );
+
+      this.logger.log('Filtered catalog fetched successfully', this.context, {
+        dataCount: cleanedData.length,
+        totalUnitCount,
+        pagination: result.pagination,
+      });
+
+      return {
+        pagination: result.pagination,
+        data: cleanedData,
+        totalUnitCount,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch filtered catalog',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        {
+          category,
+          subCategory,
+          productCode,
+          search,
+          limit,
+          page,
+          offset,
+        },
+      );
+      throw error;
+    }
   }
 
   async productBasicInfo(limit?: number, offset?: number) {
-    return await this.productCatalogRepo.findAllActiveProducts(limit, offset);
+    this.logger.log('Fetching basic product info', this.context, {
+      limit,
+      offset,
+    });
+
+    try {
+      const result = await this.productCatalogRepo.findAllActiveProducts(
+        limit,
+        offset,
+      );
+
+      this.logger.log('Basic product info fetched successfully', this.context, {
+        dataCount: result.data.length,
+        total: result.total,
+        limit,
+        offset,
+      });
+
+      return result;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch basic product info',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { limit, offset },
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Lightweight list of active products with only productId, productCode and productName.
+   * Intended for dropdowns / selectors where full catalog payload is not required.
+   */
+  async getProductCodeNameList() {
+    this.logger.log(
+      'Fetching product code-name list from basic info',
+      this.context,
+    );
+
+    try {
+      const result = await this.productCatalogRepo.findAllActiveProducts(
+        undefined,
+        undefined,
+      );
+
+      const items = result.data.map((product) => ({
+        productId: product.productId,
+        productCode: product.productCode,
+        productName: product.name,
+      }));
+
+      this.logger.log('Product code-name list fetched', this.context, {
+        count: items.length,
+      });
+
+      return items;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch product code-name list',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+      );
+      throw error;
+    }
   }
 
   async getProductDetail(productId: number) {
+    this.logger.log('Fetching product detail', this.context, { productId });
     const product = await this.productCatalogRepo.findProductDetails(productId);
-    if (!product) return null;
-
-    const cleaned = this.cleanProductOutput([product]); // 👈 wrap it
-    return cleaned[0]; // return the single cleaned product
+    if (!product) {
+      this.logger.warn(`Product ${productId} not found`, this.context);
+      return null;
+    }
+    const cleaned = this.cleanProductOutput([product])[0];
+    this.logger.log(
+      'Product detail fetched successfully',
+      this.context,
+      cleaned,
+    );
+    return cleaned;
   }
 
   /** Create product
@@ -87,7 +222,9 @@ export class ProductCatalogService {
    * - constructs payload and passes to repository
    */
   async createProduct(dto: CreateProductDto) {
-    let uploaded: string[] = dto.images ?? [];
+    this.logger.log('Creating new product', this.context, dto);
+
+    // 1️⃣ Check if property exists
     const property = await this.propertyMasterRepo.findPropertyMasterById(
       dto.propertyId,
     );
@@ -95,19 +232,29 @@ export class ProductCatalogService {
       throw new NotFoundException(`Property ${dto.propertyId} not found`);
     }
 
+    // 2️⃣ Check if subcategory exists
     const subCategory = await this.subCategoryRepo.findSubCategoryById(
       dto.subCategoryId,
     );
-
     if (!subCategory) {
       throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
+    }
+
+    // 3️⃣ Check if product code already exists
+    const existingProduct = await this.productCatalogRepo.findByProductCode(
+      dto.productCode,
+    );
+    if (existingProduct) {
+      throw new BadRequestException(
+        `Product code "${dto.productCode}" is already in use.`,
+      );
     }
 
     const payload: Partial<ProductCatalogMaster> = {
       name: dto.name,
       description: dto.description,
       attributes: dto.attributes ?? {},
-      images: uploaded,
+      productCode: dto.productCode,
       title: dto.title,
       overview: dto.overview,
       isActive: true,
@@ -117,8 +264,69 @@ export class ProductCatalogService {
     };
 
     const created = await this.productCatalogRepo.createProduct(payload);
-    // 2️⃣ Return cleaned output
-    return this.cleanProductOutput([created])[0]; // wrap in array to reuse mapper
+    const cleaned = this.cleanProductOutput([created])[0];
+    this.logger.log('Product created successfully', this.context, cleaned);
+    return cleaned;
+  }
+
+  async updateProductBasicInfo(id: number, dto: UpdateProductDto) {
+    this.logger.log('Updating product basic info', this.context, { id, dto });
+
+    const existing = await this.productCatalogRepo.findById(id);
+    if (!existing) {
+      throw new NotFoundException(`Product with ID ${id} not found`);
+    }
+
+    const property = dto.propertyId
+      ? await this.propertyMasterRepo.findPropertyMasterById(dto.propertyId)
+      : null;
+    if (!property) {
+      throw new NotFoundException(`Property ${dto.propertyId} not found`);
+    }
+
+    const subCategory = dto.subCategoryId
+      ? await this.subCategoryRepo.findSubCategoryById(dto.subCategoryId)
+      : null;
+    if (!subCategory) {
+      throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
+    }
+
+    if (dto.productCode) {
+      const existingProduct = await this.productCatalogRepo.findByProductCode(
+        dto.productCode,
+      );
+      // ⚠️ Allow same product to keep its own code
+      if (existingProduct && existingProduct.productId !== id) {
+        throw new BadRequestException(
+          `Product code "${dto.productCode}" is already in use by another product.`,
+        );
+      }
+    }
+    const payload: Partial<ProductCatalogMaster> = {
+      name: dto.name ?? existing.name,
+      title: dto.title ?? existing.title,
+      description: dto.description ?? existing.description,
+      overview: dto.overview ?? existing.overview,
+      attributes: dto.attributes ?? existing.attributes,
+      productCode: dto.productCode ?? existing.productCode,
+      property: property,
+      subCategory: subCategory,
+    };
+
+    const updated = await this.productCatalogRepo.updateProductBasicInfo(
+      id,
+      payload,
+    );
+
+    if (!updated) {
+      throw new NotFoundException(
+        `Product with ID ${id} not found after update`,
+      );
+    }
+
+    const cleaned = this.cleanProductOutput([updated])[0];
+    this.logger.log('Product updated successfully', this.context, cleaned);
+    return cleaned;
   }
 
   async addProductImages(
@@ -126,6 +334,11 @@ export class ProductCatalogService {
     imageUrls: string[],
     updatedBy: string,
   ) {
+    this.logger.log('Adding product images', this.context, {
+      productId,
+      imageUrls,
+    });
+
     // 1️⃣ Check product
     const product = await this.getById(productId);
 
@@ -144,6 +357,12 @@ export class ProductCatalogService {
       updatedAt,
     );
 
+    this.logger.log(
+      'Product images added successfully',
+      this.context,
+      uniqueImages,
+    );
+
     return { ...product, images: uniqueImages };
   }
 
@@ -153,6 +372,11 @@ export class ProductCatalogService {
     updatedBy?: string,
     updatedAt?: string,
   ) {
+    this.logger.log('Deleting product image', this.context, {
+      productId,
+      imageUrl,
+    });
+
     // 1️⃣ Validate product existence
     const product = await this.getById(productId);
     if (!product) throw new NotFoundException('Product not found');
@@ -162,8 +386,9 @@ export class ProductCatalogService {
     // 2️⃣ Check if imageUrl exists in DB
     const imageExists = existingImages.includes(imageUrl);
     if (!imageExists) {
-      console.warn(
-        `Image not found in DB for product ${productId}: ${imageUrl}`,
+      this.logger.warn(
+        `Image not found in DB for product ${productId}`,
+        this.context,
       );
       return { success: false, message: 'Image not found in DB' };
     }
@@ -183,6 +408,10 @@ export class ProductCatalogService {
     const key = imageUrl.split('.amazonaws.com/')[1];
     if (key) await this.s3.deleteObject(key, bucket);
 
+    this.logger.log('Image deleted successfully', this.context, {
+      productId,
+      imageUrl,
+    });
     // 6️⃣ Return response
     return {
       success: true,
@@ -192,122 +421,184 @@ export class ProductCatalogService {
 
   // 🧹 Mapper to clean and camelCase output
   private cleanProductOutput(data: ProductCatalogMaster[]) {
-    return data.map((product) => ({
-      catalog: {
-        productId: product.productId,
-        productName: product.name,
-        productTitle: product.title,
-        productDescription: product.description,
-        productOverview: product.overview,
-        attributes: product.attributes,
-        productImages: product.images,
-        productIsActive: product.isActive,
-        productIsPublished: product.isPublished,
-        productCreatedBy: product.createdBy,
-        productCreatedAt: product.createdAt,
-        productUpdatedBy: product.updatedBy,
-        productUpdatedAt: product.updatedAt,
-      },
-      mediaImages: product.media?.map((m) => m.url) ?? [],
-      category: product.subCategory.category
-        ? {
-            categoryId: product.subCategory.category.categoryId,
-            categoryName: product.subCategory.category.name,
-            categoryCode: product.subCategory.category.code,
-            categoryDescription: product.subCategory.category.description,
-          }
-        : null,
-      subCategory: product.subCategory
-        ? {
-            subCategoryId: product.subCategory.subCategoryId,
-            subCategoryName: product.subCategory.name,
-            subCategoryCode: product.subCategory.code,
-            subCategoryDescription: product.subCategory.description,
-          }
-        : null,
-      units:
+    return data.map((product) => {
+      const units =
         product.units?.map((u) => ({
           unitId: u.unitId,
           unitCode: u.unitCode,
           unitName: u.name,
           unitStatus: u.status,
-        })) ?? [],
-      amenities:
+        })) ?? [];
+
+      const amenities =
         product.amenities?.map((a) => ({
           amenityId: a.amenityId,
-          amenityName: a.propertyAmenity?.name,
-          propertyAmenityType: a.propertyAmenity?.type,
-          propertyAmenityImages: a.propertyAmenity?.images,
-        })) ?? [],
-      // 💰 base rate
-      productBaseRate:
-        product.baseRates?.map((r) => ({
-          baseRateId: r.baseRateId,
-          baseRate: r.baseRate,
-          extraGuestFee: r.extraGuestFee,
-          minUnits: r.minUnits,
-          maxUnits: r.maxUnits,
-          durationUnit: r.durationUnit,
-          weekendMultiplier: r.weekendMultiplier,
-          includedItems: r.includedItems,
-        })) ?? [],
+          amenityName: a.subCategory.name,
+          propertyAmenityCode: a.subCategory.code,
+          propertyAmenityDescription: a.subCategory.description,
+        })) ?? [];
 
-      productRateOverrid:
-        product.rateOverrides?.map((o) => ({
-          overrideId: o.overrideId,
-          overrideType: o.overrideType,
-          overrideName: o.overrideName,
-          overrideRate: o.overrideRate,
-          overrideExtraGuestFee: o.overrideExtraGuestFee,
-          overrideStartDate: o.overrideStartDate,
-          overrideEndDate: o.overrideEndDate,
-        })) ?? [],
-
-      productPolicies:
-        product.policies?.map((o) => ({
-          policyId: o.policyId,
-          checkInTime: o.checkInTime,
-          checkOutTime: o.checkOutTime,
-          petsAllowed: o.petsAllowed,
-          smokingAllowed: o.smokingAllowed,
-          cancellationPolicy: o.cancellationPolicy,
-        })) ?? [],
-    }));
-  }
-
-  /** Update product
-   * - fetch existing
-   * - upload new files (if any) and append or replace depending on business rule
-   * - call repository.updateProduct
-   */
-  async updateProduct(
-    productId: number,
-    dto: UpdateProductDto,
-  ): Promise<ProductCatalogMaster> {
-    const existing = await this.getById(productId);
-    if (!existing) throw new NotFoundException('Product not found');
-
-    const patch: Partial<UpdateProductDto> = {
-      ...existing,
-      ...dto,
-      updatedAt: dto.updatedAt ?? new Date(),
-      updatedBy: dto.updatedBy ?? 'system',
-    };
-
-    await this.productCatalogRepo.updateProduct(productId, patch);
-    return this.getById(productId);
+      return {
+        catalog: {
+          productId: product.productId,
+          productName: product.name,
+          productTitle: product.title,
+          productCode: product.productCode,
+          productDescription: product.description,
+          productOverview: product.overview,
+          attributes: product.attributes,
+          productImages: product.images,
+          productIsActive: product.isActive,
+          productIsPublished: product.isPublished,
+          productCreatedBy: product.createdBy,
+          productCreatedAt: product.createdAt,
+          productUpdatedBy: product.updatedBy,
+          productUpdatedAt: product.updatedAt,
+        },
+        mediaImages: product.media?.map((m) => m.url) ?? [],
+        category: product.subCategory.category
+          ? {
+              categoryId: product.subCategory.category.categoryId,
+              categoryName: product.subCategory.category.name,
+              categoryCode: product.subCategory.category.code,
+              categoryDescription: product.subCategory.category.description,
+            }
+          : null,
+        subCategory: product.subCategory
+          ? {
+              subCategoryId: product.subCategory.subCategoryId,
+              subCategoryName: product.subCategory.name,
+              subCategoryCode: product.subCategory.code,
+              subCategoryDescription: product.subCategory.description,
+            }
+          : null,
+        units: units,
+        unitCount: units.length,
+        amenities: amenities,
+        amenityCount: amenities.length,
+        productPolicies: product.policy
+          ? [
+              {
+                policyId: product.policy.policyId,
+                checkInTime: product.policy.checkInTime,
+                checkOutTime: product.policy.checkOutTime,
+                petsAllowed: product.policy.petsAllowed,
+                wheelchairAccessible: product.policy.wheelchairAccessible,
+                smokingAllowed: product.policy.smokingAllowed,
+                cancellationPolicy: product.policy.cancellationPolicy,
+              },
+            ]
+          : [],
+      };
+    });
   }
 
   async getById(productId: number) {
-    const p = await this.productCatalogRepo.findById(productId);
-    if (!p) throw new NotFoundException('Product not found');
-    return p;
+    this.logger.log('Fetching product by ID', this.context, { productId });
+
+    try {
+      const product = await this.productCatalogRepo.findById(productId);
+
+      if (!product) {
+        this.logger.warn('Product not found', this.context, { productId });
+        throw new NotFoundException('Product not found');
+      }
+
+      this.logger.log('Product fetched successfully', this.context, {
+        productId,
+      });
+      return product;
+    } catch (error) {
+      this.logger.error(
+        `Error fetching product by ID: ${productId}`,
+        error.stack,
+        this.context,
+        { message: error.message },
+      );
+      throw error;
+    }
   }
 
   async getProductById(productId: number) {
-    const product = await this.productCatalogRepo.findById(productId);
-    if (!product) throw new NotFoundException('Product not found');
-    return this.cleanProductOutput([product])[0]; // clean single product
+    this.logger.log('Fetching product details by ID', this.context, {
+      productId,
+    });
+
+    try {
+      const product = await this.productCatalogRepo.findById(productId);
+
+      if (!product) {
+        this.logger.warn('Product not found', this.context, { productId });
+        throw new NotFoundException('Product not found');
+      }
+
+      const cleaned = this.cleanProductOutput([product])[0];
+
+      this.logger.log(
+        'Product details fetched and cleaned successfully',
+        this.context,
+        {
+          productId,
+          cleanedKeys: Object.keys(cleaned),
+        },
+      );
+
+      return cleaned;
+    } catch (error) {
+      this.logger.error(
+        `Error fetching or cleaning product by ID: ${productId}`,
+        error.stack,
+        this.context,
+        { message: error.message },
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Returns flat list of units with product context.
+   * Optional filters: productId, unitCode, unitName (contains, case-insensitive).
+   */
+  async getProductUnits(
+    productId?: number,
+    unitCode?: string,
+    unitName?: string,
+  ) {
+    this.logger.log('Fetching product units list', this.context, {
+      productId,
+      unitCode,
+      unitName,
+    });
+
+    try {
+      const unitsFromRepo = await this.productCatalogRepo.getUnits({
+        productId,
+        unitCode,
+        unitName,
+      });
+
+      const units = unitsFromRepo.map((u) => ({
+        productId: u.productId,
+        productName: u.product?.name ?? null,
+        unitId: u.unitId,
+        unitCode: u.unitCode,
+        unitName: u.name ?? null,
+        unitStatus: u.status ?? null,
+      }));
+
+      this.logger.log('Product units list fetched', this.context, {
+        count: units.length,
+      });
+
+      return units;
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch product units list',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+      );
+      throw error;
+    }
   }
 
   // Service method to toggle status
@@ -316,6 +607,11 @@ export class ProductCatalogService {
     status: boolean,
     currentUser?: string,
   ) {
+    this.logger.log('Updating product status', this.context, {
+      productId,
+      status,
+    });
+
     // 1️⃣ Fetch product
     const product = await this.getById(productId);
     if (!product) {
@@ -323,6 +619,9 @@ export class ProductCatalogService {
     }
 
     const dto: UpdateProductDto = {
+      propertyId: product.propertyId,
+      name: product.name,
+      productCode: product.productCode,
       isActive: status,
       updatedAt: new Date(), // 👈 Convert here
       updatedBy: currentUser,
@@ -336,6 +635,9 @@ export class ProductCatalogService {
 
     // 4️⃣ Return response
     const action = status ? 'restored' : 'deactivated';
+    this.logger.log(`Product ${action} successfully`, this.context, {
+      productId,
+    });
 
     const cleaned = this.cleanProductOutput([product]); // 👈 wrap it
     return { message: `Product ${action} successfully`, product: cleaned[0] };
@@ -346,10 +648,32 @@ export class ProductCatalogService {
     publish: boolean,
     currentUser?: string,
   ) {
+    this.logger.log('Updating product publish status', this.context, {
+      productId,
+      publish,
+    });
+
     // 1️⃣ Check product exists
     const product = await this.getById(productId);
     if (!product) {
       throw new NotFoundException(`Product ${productId} not found`);
+    }
+
+    // 1️⃣.a Ensure product has at least one image before publishing
+    if (publish) {
+      const images = Array.isArray((product as any).images)
+        ? (product as any).images
+        : [];
+      if (!images.length) {
+        this.logger.warn(
+          'Attempted to publish product without images',
+          this.context,
+          { productId },
+        );
+        throw new BadRequestException(
+          'Product cannot be published without at least one image.',
+        );
+      }
     }
 
     // 2️⃣ Convert boolean -> numeric
@@ -370,12 +694,20 @@ export class ProductCatalogService {
         ? 'Product published successfully'
         : 'Product unpublished successfully';
     const cleaned = this.cleanProductOutput([updatedProduct]); // 👈 wrap it
+    this.logger.log(message, this.context, cleaned);
+
     return { message, product: cleaned[0] };
   }
 
   async upsertProductCatalogAmenities(
     dataArray: { productId: number; amenityId: number }[],
   ) {
+    this.logger.log(
+      'Upserting product catalog amenities',
+      this.context,
+      dataArray,
+    );
+
     if (!Array.isArray(dataArray) || dataArray.length === 0) {
       throw new BadRequestException('Request body must be a non-empty array');
     }
@@ -396,6 +728,10 @@ export class ProductCatalogService {
     // 2️⃣ Process each product
     for (const [productId, amenityIds] of productMap.entries()) {
       try {
+        this.logger.debug?.(
+          `Processing product ${productId} amenities: ${amenityIds}`,
+          this.context,
+        );
         // Check product exists
         const product = await this.productCatalogRepo.findById(productId);
         if (!product) throw new Error(`Product ${productId} not found`);
@@ -441,7 +777,19 @@ export class ProductCatalogService {
           message: 'Product amenities updated successfully',
           data: finalMappings,
         });
+
+        this.logger.log(
+          `Product ${productId} amenities updated successfully`,
+          this.context,
+          { added: toAdd, removed: toDelete, final: finalMappings },
+        );
       } catch (error) {
+        this.logger.error(
+          `Failed to update product ${productId} amenities`,
+          error.stack,
+          this.context,
+          { message: error.message },
+        );
         results.push({
           productId,
           status: 'failed',
@@ -451,15 +799,272 @@ export class ProductCatalogService {
       }
     }
 
-    return {
+    const response = {
       statusCode: 200,
       success: true,
       message: 'All product-amenity mappings updated successfully',
       data: results,
     };
+
+    this.logger.log(
+      'Completed upserting all product amenities',
+      this.context,
+      response,
+    );
+    return response;
+  }
+
+  async upsertProductCatalogUnits(
+    units: {
+      productId: number;
+      unitCode: string;
+      status: string;
+      location?: Record<string, any>;
+      name?: string;
+      isActive?: boolean;
+    }[],
+    actionName?: string,
+  ) {
+    this.logger.log('Upserting product catalog units', this.context, {
+      units,
+      actionName,
+    });
+
+    if (!Array.isArray(units) || units.length === 0) {
+      throw new BadRequestException('Units array must be non-empty');
+    }
+
+    const results: any[] = [];
+
+    for (const unit of units) {
+      try {
+        this.logger.debug?.(
+          `Processing unit ${unit.unitCode}`,
+          this.context,
+          unit,
+        );
+
+        const existingUnit =
+          await this.productCatalogRepo.getUnitByCodeAndProduct(
+            unit.productId,
+            unit.unitCode,
+          );
+
+        if (existingUnit) {
+          // ✅ Update existing
+          await this.productCatalogRepo.updateUnit(existingUnit.unitId, {
+            ...unit,
+            updatedBy: actionName || 'system',
+          });
+
+          results.push({
+            productId: unit.productId,
+            unitCode: unit.unitCode,
+            status: 'updated',
+            message: 'Unit updated successfully',
+          });
+
+          this.logger.log(
+            `Unit ${unit.unitCode} updated successfully for product ${unit.productId}`,
+            this.context,
+          );
+        } else {
+          // ✅ Insert new
+          await this.productCatalogRepo.insertUnit({
+            ...unit,
+            createdBy: actionName || 'system',
+          });
+
+          results.push({
+            productId: unit.productId,
+            unitCode: unit.unitCode,
+            status: 'created',
+            message: 'Unit added successfully',
+          });
+
+          this.logger.log(
+            `Unit ${unit.unitCode} added successfully for product ${unit.productId}`,
+            this.context,
+          );
+        }
+      } catch (error) {
+        this.logger.error(
+          `Error processing unit ${unit.unitCode} for product ${unit.productId}`,
+          error.stack,
+          this.context,
+          { message: error.message },
+        );
+
+        results.push({
+          productId: unit.productId,
+          unitCode: unit.unitCode,
+          status: 'failed',
+          message: error.message,
+        });
+      }
+    }
+
+    const response = {
+      statusCode: 200,
+      success: true,
+      message: 'Units processed successfully',
+      data: results,
+    };
+
+    this.logger.log(
+      'Completed upserting all product units',
+      this.context,
+      response,
+    );
+    return response;
   }
 
   async getAllProductCatalogAmenities() {
-    return this.productCatalogRepo.getAll();
+    this.logger.log('Fetching all product catalog amenities', this.context);
+    const result = await this.productCatalogRepo.getAll();
+    this.logger.log(
+      'Fetched all product catalog amenities successfully',
+      this.context,
+      result,
+    );
+    return result;
+  }
+
+  /**
+   * Get product amenities with subcategory details by product code
+   * Business logic: Validates product code and returns amenities with subcategory information
+   */
+  async getProductAmenitiesByProductCode(productCode: string): Promise<{
+    statusCode: number;
+    success: boolean;
+    message: string;
+    data: GetProductAmenitiesResponseDto | null;
+  }> {
+    this.logger.log(
+      `Fetching product amenities for product code: ${productCode}`,
+      this.context,
+    );
+
+    // Validate product code
+    if (!productCode || productCode.trim() === '') {
+      throw new BadRequestException('Product code is required');
+    }
+
+    // Get product amenities from data layer
+    const result =
+      await this.productCatalogRepo.getProductAmenitiesByProductCode(
+        productCode.trim(),
+      );
+
+    if (!result) {
+      throw new NotFoundException(
+        `Product not found with code: ${productCode}`,
+      );
+    }
+
+    this.logger.log(
+      `Successfully fetched ${result.amenities.length} amenities for product: ${productCode}`,
+      this.context,
+    );
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Product amenities retrieved successfully',
+      data: result,
+    };
+  }
+
+  async getAllCabinViews() {
+    this.logger.log('Fetching all cabin views', this.context);
+
+    const result = await this.subCategoryRepo.findAllSubCategories({
+      categoryCode: 'STAY_ACC_CABIN_VIEWS',
+    });
+
+    this.logger.log('Fetched all cabin views successfully', this.context, {
+      dataCount: result.data.length,
+      total: result.total,
+    });
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Cabin views retrieved successfully',
+      ...result,
+    };
+  }
+
+  async productAdditionalData(body: ProductMasterAdditionalDataDto) {
+    const {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
+    } = body;
+
+    this.logger.log('Updating product additional data', this.context, {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
+    });
+
+    // Validate product exists and is active
+    const product = await this.productCatalogRepo.findById(Number(productId));
+    if (!product) {
+      throw new NotFoundException(`Product ${productId} not found`);
+    }
+
+    const productAttributes = product.attributes;
+
+    if (cabinView) {
+      productAttributes.cabin_view = cabinView;
+    }
+
+    if (noOfBedrooms) {
+      productAttributes.no_of_bedrooms = noOfBedrooms;
+    }
+
+    if (noOfBathrooms) {
+      productAttributes.no_of_bathrooms = noOfBathrooms;
+    }
+
+    if (noOfBeds) {
+      productAttributes.no_of_beds = noOfBeds;
+    }
+
+    if (packagesCodes) {
+      for (const code of packagesCodes) {
+        if (!productAttributes.all_inc_package?.includes(code)) {
+          productAttributes.all_inc_package?.push(code);
+        }
+      }
+    }
+
+    // Update product attributes
+    await this.productCatalogRepo.updateProductBasicInfo(Number(productId), {
+      attributes: productAttributes,
+    });
+
+    this.logger.log('Updated product additional data', this.context, {
+      productId,
+      packagesCodes,
+      cabinView,
+      noOfBedrooms,
+      noOfBathrooms,
+      noOfBeds,
+    });
+
+    return {
+      statusCode: 200,
+      success: true,
+      message: 'Product additional data updated successfully',
+      product,
+    };
   }
 }

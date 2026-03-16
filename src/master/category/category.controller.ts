@@ -1,4 +1,11 @@
 import {
+  CreateCatalogCategoryDto,
+  ExportRequestDto,
+  FindAllCategoriesDto,
+  StatusEnum,
+  UpdateCatalogCategoryDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,13 +16,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { CategoryService } from './category.service';
-import {
-  CreateCatalogCategoryDto,
-  UpdateCatalogCategoryDto,
-} from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog master category')
 @Controller('master/catalog/categories')
@@ -52,10 +57,9 @@ export class CategoryController {
     description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: 10,
-    description: 'To get inactive records or not',
+    example: StatusEnum.ACTIVE,
   })
   @ApiResponse({
     status: 200,
@@ -65,14 +69,19 @@ export class CategoryController {
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.categoryService.findAllCategories({
       search,
       page,
       limit,
-      inactive,
+      status,
     });
+  }
+
+  @Get(':id')
+  async findCategoryById(@Param('id', ParseIntPipe) id: number) {
+    return await this.categoryService.findCategoryById(id);
   }
 
   @Put(':id')
@@ -86,5 +95,22 @@ export class CategoryController {
   @Delete(':id')
   async deleteCategoryById(@Param('id', ParseIntPipe) id: number) {
     return await this.categoryService.deleteCategory(id);
+  }
+
+  @Post('export')
+  async export(
+    @Query() query: FindAllCategoriesDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.categoryService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

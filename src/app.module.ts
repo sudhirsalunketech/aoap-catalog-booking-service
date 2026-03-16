@@ -1,13 +1,26 @@
 import { AppController } from '@/app.controller';
 import { AppService } from '@/app.service';
-import { AwsModule, PostgresConnectionModule } from '@aoap/aoap-data-layer';
+import { BookingModule } from '@/booking/booking.module';
+import { PromoCouponRulesModule } from '@/coupons/promo-coupon-rules/promo-coupon-rules.module';
+import { PromoCouponValidityModule } from '@/coupons/promo-coupon-validity/promo-coupon-validity.module';
+import { PromoCouponsModule } from '@/coupons/promo-coupons/promo-coupons.module';
+import {
+  AwsModule,
+  PostgresConnectionModule,
+  WinstonLoggingModule,
+} from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { CartModule } from './cart/cart.module';
 import { CatalogModule } from './catalog/catalog.module';
-import { CatalogBaseRateModule } from './catalog/product-catalog-base-rate.module';
+import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
+import { CommonModule } from './common/common.module';
+import { MiscellaneousModule } from './miscellaneous/miscellaneous.module';
+import { PromoCouponApplicabilityModule } from './coupons/promo-coupon-applicability/promo-coupon-applicability.module';
+import { PromoRedemptionsModule } from './coupons/promo-redemptions/promo-redemptions.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
-import { JwtStrategy } from './strategies/jwt.strategy';
+
 @Module({
   imports: [
     PostgresConnectionModule.forRoot(),
@@ -17,12 +30,26 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     }),
     PostgresConnectionModule.forRoot(),
     CatalogModule, // ✅ this handles ProductCatalogRepo + Service + Controller
-    CatalogBaseRateModule,
+    MiscellaneousModule, // ✅ Miscellaneous modules (concern, contact, expert-advice, newsletter, group-booking)
     EventsModule,
+    BookingModule,
     MasterModule,
+    CatalogPolicyModule,
+    CartModule, // ✅ Cart service with all APIs
     AwsModule.forRoot(),
+    WinstonLoggingModule.register({ serviceName: 'booking' }),
+    CommonModule,
+    PromoCouponsModule,
+    PromoCouponApplicabilityModule,
+    PromoRedemptionsModule,
+    PromoCouponRulesModule,
+    PromoCouponValidityModule,
+    PromoCouponApplicabilityModule,
+    PromoRedemptionsModule,
+    PromoCouponRulesModule,
+    PromoCouponValidityModule,
   ],
   controllers: [AppController],
-  providers: [AppService, JwtStrategy],
+  providers: [AppService],
 })
 export class AppModule {}

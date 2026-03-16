@@ -1,7 +1,9 @@
 import {
   CreateProductDto,
   ProductCatalogMaster,
+  ProductMasterAdditionalDataDto,
   S3Service,
+  UpdateProductDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -9,29 +11,21 @@ import {
   Controller,
   Delete,
   Get,
-  HttpCode,
   HttpStatus,
-  NotFoundException,
   Param,
   ParseIntPipe,
   Patch,
   Post,
-  Put,
   Query,
-  Req,
   UploadedFiles,
-  UseGuards,
   UseInterceptors,
-  ValidationPipe,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { plainToInstance } from 'class-transformer';
 import { v4 as uuidv4 } from 'uuid';
-import { fileUploadConfig } from '../config/config'; // <-- import the config
+import { fileUploadConfig } from '../config/config';
 
 import {
-  ApiBearerAuth,
   ApiBody,
   ApiConsumes,
   ApiOperation,
@@ -41,13 +35,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { validate } from 'class-validator';
-import { Code } from 'typeorm';
 import { ProductCatalogService } from './catalog.service';
 
 @ApiTags('Product Catalog')
 @Controller('/catalog')
 export class ProductCatalogController {
-  private maxImages: number;
   constructor(
     private readonly catalogService: ProductCatalogService,
     private readonly s3Service: S3Service,
@@ -70,6 +62,12 @@ export class ProductCatalogController {
     required: false,
     type: String,
     description: 'Filter by subcategory name',
+  })
+  @ApiQuery({
+    name: 'productCode',
+    required: false,
+    type: String,
+    description: 'Filter by productCode',
   })
   @ApiQuery({
     name: 'search',
@@ -107,6 +105,7 @@ export class ProductCatalogController {
       'createdAt',
       'updatedAt',
       'productId',
+      'productCode',
       'category',
       'subCategory',
       'date',
@@ -129,6 +128,7 @@ export class ProductCatalogController {
   async getFilteredCatalog(
     @Query('category') category?: string,
     @Query('subCategory') subCategory?: string,
+    @Query('productCode') productCode?: string,
     @Query('search') search?: string,
     @Query('limit') limit = 10,
     @Query('page') page?: number,
@@ -141,6 +141,7 @@ export class ProductCatalogController {
       | 'createdAt'
       | 'updatedAt'
       | 'productId'
+      | 'productCode'
       | 'category'
       | 'subCategory'
       | 'date' = 'date',
@@ -149,6 +150,7 @@ export class ProductCatalogController {
     return this.catalogService.getFilteredCatalog(
       category,
       subCategory,
+      productCode,
       search,
       limit,
       page,
@@ -182,10 +184,98 @@ export class ProductCatalogController {
     return await this.catalogService.productBasicInfo(limit, offset);
   }
 
+  @Get('products/code-name')
+  @ApiOperation({
+    summary: 'Get list of products (code and name only)',
+    description:
+      'Returns active products with only productId, productCode and productName. Intended for dropdowns and selectors.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'List of products with code and name',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'number', example: 101 },
+          productCode: {
+            type: 'string',
+            example: 'STAY_CABINS_BLUE_DUPLEX_D',
+          },
+          productName: {
+            type: 'string',
+            example: 'Blue Duplex Cabin',
+          },
+        },
+      },
+    },
+  })
+  async getProductCodeNameList() {
+    return this.catalogService.getProductCodeNameList();
+  }
+
   @Get('detail/:id')
   @ApiOperation({ summary: 'Get catalog product details' })
   async getProductDetail(@Param('id') id: number) {
     return this.catalogService.getProductDetail(id);
+  }
+
+  @Get('units')
+  @ApiOperation({
+    summary: 'Get list of units with optional filters',
+    description:
+      'Returns flat list of units (unitCode, unitName) with productId and productName. Supports optional filters by productId, unitCode and unitName.',
+  })
+  @ApiQuery({
+    name: 'productId',
+    required: false,
+    type: Number,
+    description: 'Filter by productId',
+    example: 101,
+  })
+  @ApiQuery({
+    name: 'unitCode',
+    required: false,
+    type: String,
+    description: 'Filter by exact unitCode (case-insensitive)',
+    example: 'A3',
+  })
+  @ApiQuery({
+    name: 'unitName',
+    required: false,
+    type: String,
+    description: 'Filter by unitName (contains, case-insensitive)',
+    example: 'Deluxe',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'List of units with product mapping',
+    schema: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          productId: { type: 'number', example: 3 },
+          productName: { type: 'string', example: 'Trackside Bunk House' },
+          unitId: { type: 'number', example: 12 },
+          unitCode: { type: 'string', example: 'A3' },
+          unitName: { type: 'string', example: 'Unit A3' },
+          unitStatus: { type: 'string', example: 'available' },
+        },
+      },
+    },
+  })
+  async getUnits(
+    @Query('productId') productId?: number,
+    @Query('unitCode') unitCode?: string,
+    @Query('unitName') unitName?: string,
+  ) {
+    return this.catalogService.getProductUnits(
+      productId ? Number(productId) : undefined,
+      unitCode,
+      unitName,
+    );
   }
 
   @Post('basic-info')
@@ -196,6 +286,7 @@ export class ProductCatalogController {
       type: 'object',
       properties: {
         name: { type: 'string', example: 'Luxury Villa' },
+        productCode: { type: 'string', example: 'STAY_CABINS_A6' }, // 🆕 Added
         title: { type: 'string', example: 'Luxury Beach Villa' },
         description: {
           type: 'string',
@@ -217,6 +308,7 @@ export class ProductCatalogController {
   async createBasic(@Body() body: any) {
     const dto = plainToInstance(CreateProductDto, {
       ...body,
+      productCode: body.productCode,
       propertyId: Number(body.propertyId),
       subCategoryId: Number(body.subCategoryId),
       images: [],
@@ -236,9 +328,61 @@ export class ProductCatalogController {
     };
   }
 
+  @Patch('basic-info/:id')
+  @ApiOperation({ summary: 'Update basic product information (no images)' })
+  @ApiBody({
+    description: 'Basic product update (no images)',
+    schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', example: 'Updated Luxury Villa' },
+        productCode: { type: 'string', example: 'STAY_CABINS_A6' },
+        title: { type: 'string', example: 'Updated Beach Villa' },
+        description: {
+          type: 'string',
+          example: 'Updated description for the luxury villa',
+        },
+        overview: {
+          type: 'string',
+          example: 'Updated villa overview information',
+        },
+        propertyId: { type: 'number', example: 1 },
+        subCategoryId: { type: 'number', example: 2 },
+        attributes: {
+          type: 'object',
+          example: { size: '2200 sqft', rooms: 4 },
+        },
+      },
+    },
+  })
+  async updateBasicInfo(@Param('id') id: number, @Body() body: any) {
+    const dto = plainToInstance(UpdateProductDto, {
+      ...body,
+      productCode: body.productCode,
+      propertyId: body.propertyId ? Number(body.propertyId) : undefined,
+      subCategoryId: body.subCategoryId
+        ? Number(body.subCategoryId)
+        : undefined,
+    });
+
+    const errors = await validate(dto);
+    if (errors.length > 0) {
+      throw new BadRequestException(errors);
+    }
+
+    const updatedProduct = await this.catalogService.updateProductBasicInfo(
+      id,
+      dto,
+    );
+
+    return {
+      success: true,
+      message: 'Product updated successfully (basic info only)',
+      product: updatedProduct,
+    };
+  }
+
   @Patch('images')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
   @ApiOperation({ summary: 'Upload and append images to existing product' })
   @ApiConsumes('multipart/form-data')
@@ -270,22 +414,13 @@ export class ProductCatalogController {
       throw new BadRequestException('No images uploaded');
     }
 
-    const bucketName = process.env.AWS_S3_BUCKET;
     const uploadedUrls: string[] = [];
 
     // Upload each file to S3
     for (const file of files) {
       const originalName = file.originalname;
       const fileExtension = originalName.split('.').pop(); // get file extension
-
-      // 🧹 Sanitize filename: remove spaces & special chars
-      const baseName = originalName
-        .replace(/\.[^/.]+$/, '') // remove extension
-        .replace(/[^a-zA-Z0-9 ]/g, '') // remove special chars except spaces
-        .replace(/\s+(\w)/g, (_, c) => c.toUpperCase()) // convert spaces to camelCase
-        .replace(/^\w/, (c) => c.toLowerCase()); // lowercase first letter
-
-      const uniqueKey = `public/catalog/${baseName}-${uuidv4()}.${fileExtension}`;
+      const uniqueKey = `public/catalog/${uuidv4()}.${fileExtension}`;
       const s3ImgUrl = await this.s3Service.putObject(uniqueKey, file.buffer);
       uploadedUrls.push(s3ImgUrl.url);
     }
@@ -308,8 +443,6 @@ export class ProductCatalogController {
   // Soft Delete Product (Deactivate)
 
   @Delete('images')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Delete a specific product image' })
   @ApiBody({
     schema: {
@@ -342,8 +475,6 @@ export class ProductCatalogController {
   }
 
   @Post('publish')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Update only the publish status of a product' })
   @ApiBody({
     description: 'Pass productId and publish value (true/false)',
@@ -369,8 +500,6 @@ export class ProductCatalogController {
   }
 
   @Delete(':id')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Soft delete (deactivate) a product' })
   @ApiParam({
     name: 'id',
@@ -395,13 +524,11 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  // @UseGuards(AuthGuard('jwt')) // ✅ enable when JWT is ready
-  // @ApiBearerAuth('JWT-auth')
   async softDelete(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, false, '1'); // TODO: replace 'admin' with actual user
   }
   // 🔄 Restore Product (Activate)
-  @Patch(':id/restore')
+  @Patch('restore/:id')
   @ApiOperation({ summary: 'Restore (activate) a soft-deleted product' })
   @ApiParam({
     name: 'id',
@@ -426,15 +553,11 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   async restore(@Param('id', ParseIntPipe) id: number) {
     return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
   }
 
   @Post('product-amenities')
-  // @UseGuards(AuthGuard('jwt'))
-  // @ApiBearerAuth('JWT-auth')
   @ApiOperation({ summary: 'Create/Update/Delete product-amenity mapping' })
   @ApiBody({
     schema: {
@@ -502,9 +625,187 @@ export class ProductCatalogController {
     };
   }
 
+  @Post('product-units')
+  @ApiOperation({
+    summary: 'Create/Update/Delete product-unit mappings',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        units: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              productId: { type: 'number', example: 10 },
+              unitCode: { type: 'string', example: 'U001' },
+              status: { type: 'string', example: 'maintenance' },
+              location: { type: 'object', example: { floor: '2', wing: 'A' } },
+              name: { type: 'string', example: 'Deluxe Room' },
+              isActive: { type: 'boolean', example: true },
+            },
+            required: ['productId', 'unitCode', 'status'],
+          },
+          example: [
+            {
+              productId: 10,
+              unitCode: 'U001',
+              status: 'maintenance',
+              location: { floor: '2' },
+              name: 'Deluxe Room',
+              isActive: true,
+            },
+          ],
+        },
+        actionName: { type: 'string', example: 'admin' },
+      },
+    },
+  })
+  async upsertProductAmenitiesAndUnits(
+    @Body()
+    body: {
+      amenities?: { productId: number; amenityId: number }[];
+      units?: {
+        productId: number;
+        unitCode: string;
+        status: string;
+        location?: Record<string, any>;
+        name?: string;
+        isActive?: boolean;
+      }[];
+      actionName?: string;
+    },
+  ) {
+    const { units = [], actionName } = body;
+
+    if (!units.length) {
+      throw new BadRequestException(
+        'Request body must include at least amenities or units array',
+      );
+    }
+
+    const responses: any = {};
+
+    if (units.length > 0) {
+      responses.units = await this.catalogService.upsertProductCatalogUnits(
+        units,
+        actionName,
+      );
+    }
+
+    return {
+      statusCode: HttpStatus.OK,
+      success: true,
+      message: 'Product units processed successfully',
+      data: responses,
+    };
+  }
+
   @Get('product-amenities')
   @ApiOperation({ summary: 'Get all product-amenity mappings' })
   async getAllProductAmenities() {
     return await this.catalogService.getAllProductCatalogAmenities();
+  }
+
+  @Get('product-amenities/:productCode')
+  @ApiOperation({
+    summary: 'Get product amenities with subcategory details by product code',
+    description:
+      'Returns product amenities with their subcategory details. Flow: productCode -> productId -> amenities -> amenityId (subCategoryId) -> subCategory details',
+  })
+  @ApiParam({
+    name: 'productCode',
+    description: 'Product code to get amenities for',
+    example: 'STAY_CABINS_BLUE_DUPLEX_D',
+    type: String,
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Product amenities with subcategory details retrieved successfully',
+    schema: {
+      type: 'object',
+      properties: {
+        statusCode: { type: 'number', example: 200 },
+        success: { type: 'boolean', example: true },
+        message: {
+          type: 'string',
+          example: 'Product amenities retrieved successfully',
+        },
+        data: {
+          type: 'object',
+          properties: {
+            productId: { type: 'number', example: 123 },
+            productCode: {
+              type: 'string',
+              example: 'STAY_CABINS_BLUE_DUPLEX_D',
+            },
+            productName: { type: 'string', example: 'Blue Duplex Cabin' },
+            amenities: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  amenityId: { type: 'number', example: 1 },
+                  productId: { type: 'number', example: 123 },
+                  subCategory: {
+                    type: 'object',
+                    properties: {
+                      subCategoryId: { type: 'number', example: 1 },
+                      categoryId: { type: 'number', example: 1 },
+                      code: { type: 'string', example: 'WIFI' },
+                      name: { type: 'string', example: 'WiFi' },
+                      description: {
+                        type: 'string',
+                        example: 'Free WiFi available',
+                        nullable: true,
+                      },
+                      isActive: { type: 'boolean', example: true },
+                      isSystemDefined: { type: 'boolean', example: false },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Product not found',
+    schema: {
+      type: 'object',
+      properties: {
+        statusCode: { type: 'number', example: 404 },
+        message: {
+          type: 'string',
+          example: 'Product not found with code: STAY_CABINS_BLUE_DUPLEX_D',
+        },
+        error: { type: 'string', example: 'Not Found' },
+      },
+    },
+  })
+  async getProductAmenitiesByCode(@Param('productCode') productCode: string) {
+    return await this.catalogService.getProductAmenitiesByProductCode(
+      productCode,
+    );
+  }
+
+  @Get('cabin-views')
+  @ApiOperation({ summary: 'Get all cabin views' })
+  async getCabinViews() {
+    return await this.catalogService.getAllCabinViews();
+  }
+
+  @Post('product-additional-data')
+  @ApiOperation({ summary: 'Create/Update product additional data' })
+  async productAdditionalData(
+    @Body()
+    body: ProductMasterAdditionalDataDto,
+  ) {
+    return await this.catalogService.productAdditionalData(body);
   }
 }

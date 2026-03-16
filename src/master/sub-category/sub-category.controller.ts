@@ -1,4 +1,11 @@
 import {
+  CreateCatalogSubCategoryDto,
+  ExportRequestDto,
+  FindAllSubCategoriesDto,
+  StatusEnum,
+  UpdateCatalogSubCategoryDto,
+} from '@aoap/aoap-data-layer';
+import {
   Body,
   Controller,
   Delete,
@@ -9,13 +16,11 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { SubCategoryService } from './sub-category.service';
-import {
-  CreateCatalogSubCategoryDto,
-  UpdateCatalogSubCategoryDto,
-} from '@aoap/aoap-data-layer';
 
 @ApiTags('Catalog master sub category')
 @Controller('master/catalog/sub-categories')
@@ -57,10 +62,9 @@ export class SubCategoryController {
     description: 'Number of records per page',
   })
   @ApiQuery({
-    name: 'inactive',
+    name: 'status',
     required: false,
-    example: 10,
-    description: 'To get inactive records or not',
+    example: StatusEnum.ACTIVE,
   })
   @ApiResponse({
     status: 200,
@@ -71,15 +75,20 @@ export class SubCategoryController {
     @Query('categoryCode') categoryCode?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
-    @Query('inactive') inactive?: boolean,
+    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
   ) {
     return await this.subCategoryService.findAllSubCategories({
       search,
       categoryCode,
       page,
       limit,
-      inactive,
+      status,
     });
+  }
+
+  @Get(':id')
+  async findSubCategoryById(@Param('id', ParseIntPipe) id: number) {
+    return await this.subCategoryService.findSubCategoryById(id);
   }
 
   @Put(':id')
@@ -93,5 +102,25 @@ export class SubCategoryController {
   @Delete(':id')
   async deleteSubCategoryById(@Param('id', ParseIntPipe) id: number) {
     return await this.subCategoryService.deleteSubCategory(id);
+  }
+
+  @Post('export')
+  @ApiOperation({
+    summary: 'Export catalog sub categories using same filters as list API',
+  })
+  async export(
+    @Query() query: FindAllSubCategoriesDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.subCategoryService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }

@@ -1,0 +1,43 @@
+import { BookingController } from '@/booking/booking.controller';
+import { BookingService } from '@/booking/booking.service';
+import {
+  BookingsModule,
+  GuestsModule,
+  // TODO: Uncomment when createdBy/updatedBy tracking is needed
+  // StaffUsersModule,
+} from '@aoap/aoap-data-layer';
+import { Module } from '@nestjs/common';
+import { BookingTestimonialController } from '@/booking/booking-testimonial.controller';
+import { BookingTestimonialService } from '@/booking/booking-testimonial.service';
+import { AdminBookingController } from './admin-booking/admin-booking.controller';
+import { AdminBookingService } from './admin-booking/admin-booking.service';
+import { AdminBookingGuestModule } from './admin-booking-guest/admin-booking-guest.module';
+import { AdminDashboardController } from './admin-dashboard/admin-dashboard.controller';
+import { BookingUnitGuestController } from './booking-unit-guest.controller';
+import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booking-payments.module';
+import { AdminDashboardService } from './admin-dashboard/admin-dashboard.service';
+import { AdminDashboardModule } from './admin-dashboard/admin-dashboard.module';
+import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upcoming-bookings.module';
+
+@Module({
+  imports: [
+    BookingsModule,
+    GuestsModule,
+    AdminBookingGuestModule,
+    AdminBookingPaymentsModule,
+    AdminDashboardModule,
+    AdminUpcomingBookingsModule,
+    // TODO: Uncomment when createdBy/updatedBy tracking is needed
+    // StaffUsersModule,
+  ],
+  controllers: [
+    BookingTestimonialController,
+    BookingController,
+    AdminBookingController,
+    AdminDashboardController,
+    BookingUnitGuestController,
+  ],
+  providers: [BookingService, BookingTestimonialService, AdminBookingService, AdminDashboardService],
+  exports: [BookingService, BookingTestimonialService, AdminBookingService],
+})
+export class BookingModule {}
