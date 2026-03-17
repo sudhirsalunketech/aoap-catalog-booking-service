@@ -348,18 +348,27 @@ export class AdminBookingService {
       wasUpdated,
     });
 
-    // Send email notifications to guest and admin
-    this.sendGuestNotifications(guest, profile, isExisting, wasUpdated).catch(
-      (error) => {
-        // Log error but don't fail the request
-        this.logger.error(
-          'Failed to send guest notifications',
-          error instanceof Error ? error.stack : String(error),
-          this.context,
-          { guestId: guest.guestId },
-        );
-      },
-    );
+    // Send email notifications to guest and admin only when contact is used for reference (contactUseReference !== false)
+    const shouldSendMail = dto.contactUseReference !== false;
+    if (shouldSendMail) {
+      this.sendGuestNotifications(guest, profile, isExisting, wasUpdated).catch(
+        (error) => {
+          // Log error but don't fail the request
+          this.logger.error(
+            'Failed to send guest notifications',
+            error instanceof Error ? error.stack : String(error),
+            this.context,
+            { guestId: guest.guestId },
+          );
+        },
+      );
+    } else {
+      this.logger.log(
+        'Skipping guest notifications (contactUseReference is false)',
+        this.context,
+        { guestId: guest.guestId },
+      );
+    }
 
     return response;
   }
