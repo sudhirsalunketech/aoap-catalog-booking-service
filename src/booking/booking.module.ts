@@ -1,4 +1,5 @@
 import { BookingController } from '@/booking/booking.controller';
+import { BookingSpecialRequestsController } from '@/booking/booking-special-requests.controller';
 import { BookingService } from '@/booking/booking.service';
 import {
   BookingsModule,
@@ -32,6 +33,7 @@ import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upc
   ],
   controllers: [
     BookingTestimonialController,
+    BookingSpecialRequestsController,
     BookingController,
     AdminBookingController,
     AdminDashboardController,

@@ -4,10 +4,8 @@ import {
   BookingDetailDto,
   BookingListFilterDto,
   CreateBookingDto,
-  CreateOrUpdateSpecialRequestBodyDto,
   PaymentResponseDto,
   ProcessPaymentDto,
-  UpdateBookingSpecialRequestsDto,
   UserBookingFilter,
   UserBookingListDto,
   UserBookingListFilterDto,
@@ -15,7 +13,6 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -70,6 +67,67 @@ export class BookingController {
     private readonly bookingService: BookingService,
     private readonly logger: WinstonLogger,
   ) {}
+
+  /** Guest ID from JWT user, x-aoap-sub / x-guest-id headers, or Bearer token payload. */
+  private resolveGuestIdFromRequest(
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
+  ): string {
+    const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
+    const rawGuestIdHeader =
+      req.headers['x-aoap-sub'] ??
+      req.headers['x-guest-id'] ??
+      req.headers['x-guestid'];
+    const guestIdFromHeader = Array.isArray(rawGuestIdHeader)
+      ? rawGuestIdHeader[0]
+      : rawGuestIdHeader;
+    let guestId =
+      guestIdFromUser ?? guestIdFromHeader?.toString();
+
+    if (!guestId) {
+      const authHeader = req.headers['authorization'];
+      const bearerToken =
+        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
+      if (bearerToken.startsWith('Bearer ')) {
+        const token = bearerToken.slice(7);
+        try {
+          const payloadPart = token.split('.')[1];
+          if (payloadPart) {
+            const decodedPayload = Buffer.from(payloadPart, 'base64').toString(
+              'utf-8',
+            );
+            const payload = JSON.parse(decodedPayload) as {
+              sub?: string | number;
+              userId?: string | number;
+              guestId?: string | number;
+            };
+            guestId =
+              payload.guestId?.toString() ??
+              payload.sub?.toString() ??
+              payload.userId?.toString();
+          }
+        } catch (e) {
+          this.logger.error(
+            'Failed to decode JWT for guestId',
+            e instanceof Error ? e.stack : undefined,
+            'BookingController',
+          );
+        }
+      }
+    }
+
+    if (!guestId) {
+      this.logger.error(
+        'Authenticated user or guestId not found on request',
+        new Error('User missing').stack,
+        'BookingController',
+        { headers: req.headers },
+      );
+      throw new UnauthorizedException('User not authenticated');
+    }
+    return guestId;
+  }
 
   @Get('calendar/bookings')
   @ApiOperation({
@@ -354,65 +412,12 @@ export class BookingController {
     @Query('page') page?: number,
     @Query('limit') limit?: number,
   ) {
-    // Debug logging to verify headers and user context
     this.logger.log('getMyBookings called', 'BookingController', {
       user: req.user,
       headers: req.headers,
     });
 
-    const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
-
-    const rawGuestIdHeader =
-      req.headers['x-aoap-sub'] ?? req.headers['x-guest-id'] ?? req.headers['x-guestid'];
-    const guestIdFromHeader = Array.isArray(rawGuestIdHeader)
-      ? rawGuestIdHeader[0]
-      : rawGuestIdHeader;
-
-    let guestId =
-      guestIdFromUser ??
-      guestIdFromHeader?.toString();
-
-    // Fallback: try to extract guestId from JWT Authorization header when no user/header found
-    if (!guestId) {
-      const authHeader = req.headers['authorization'];
-      const bearerToken =
-        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
-
-      if (bearerToken.startsWith('Bearer ')) {
-        const token = bearerToken.slice(7);
-        try {
-          const payloadPart = token.split('.')[1];
-          if (payloadPart) {
-            const decodedPayload = Buffer.from(payloadPart, 'base64').toString('utf-8');
-            const payload = JSON.parse(decodedPayload) as {
-              sub?: string | number;
-              userId?: string | number;
-              guestId?: string | number;
-            };
-            guestId =
-              payload.guestId?.toString() ??
-              payload.sub?.toString() ??
-              payload.userId?.toString();
-          }
-        } catch (e) {
-          this.logger.error(
-            'Failed to decode JWT for guestId',
-            e instanceof Error ? e.stack : undefined,
-            'BookingController',
-          );
-        }
-      }
-    }
-
-    if (!guestId) {
-      this.logger.error(
-        'Authenticated user or guestId not found on request',
-        new Error('User missing').stack,
-        'BookingController',
-        { headers: req.headers },
-      );
-      throw new UnauthorizedException('User not authenticated');
-    }
+    const guestId = this.resolveGuestIdFromRequest(req);
 
     const validFilter =
       filter &&
@@ -430,6 +435,89 @@ export class BookingController {
         : undefined;
 
     return this.bookingService.getUserBookings(guestId as string, filters);
+  }
+
+  @Get('my-active-upcoming-booking-codes')
+  @ApiOperation({
+    summary: 'Present guest: active and upcoming booking code list',
+    description:
+      'Resolves guest from the same auth as GET /booking/my-bookings (JWT / x-aoap-sub / x-guest-id). Returns guestId plus active and upcoming booking codes.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'guestId + active/upcoming booking codes',
+    schema: {
+      example: {
+        guestId: '26',
+        active: [
+          {
+            bookingId: 1,
+            bookingCode: 'A1B2C3',
+            status: 'CHECKED_IN',
+            checkInDate: '2026-03-10',
+            checkOutDate: '2026-03-20',
+          },
+        ],
+        upcoming: [
+          {
+            bookingId: 2,
+            bookingCode: 'X9Y8Z7',
+            status: 'CONFIRMED',
+            checkInDate: '2026-04-01',
+            checkOutDate: '2026-04-05',
+          },
+        ],
+      },
+    },
+  })
+  @ApiResponse({ status: 401, description: 'User not authenticated' })
+  async getMyActiveUpcomingBookingCodes(
+    @Req() req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
+  ) {
+    const guestId = this.resolveGuestIdFromRequest(req);
+    return this.bookingService.getActiveUpcomingBookingCodesForGuest(guestId);
+  }
+
+  @Get('guest/:guestId/active-upcoming-booking-codes')
+  @ApiOperation({
+    summary: 'Guest ID: active and upcoming booking code list',
+    description:
+      'Same payload as GET /api/booking/my-active-upcoming-booking-codes but for an explicit guestId in the path (e.g. when the client already knows the guest id).',
+  })
+  @ApiParam({ name: 'guestId', description: 'Guest ID', example: '26' })
+  @ApiResponse({
+    status: 200,
+    description: 'guestId + active/upcoming codes',
+    schema: {
+      example: {
+        guestId: '26',
+        active: [
+          {
+            bookingId: 1,
+            bookingCode: 'A1B2C3',
+            status: 'CHECKED_IN',
+            checkInDate: '2026-03-10',
+            checkOutDate: '2026-03-20',
+          },
+        ],
+        upcoming: [
+          {
+            bookingId: 2,
+            bookingCode: 'X9Y8Z7',
+            status: 'CONFIRMED',
+            checkInDate: '2026-04-01',
+            checkOutDate: '2026-04-05',
+          },
+        ],
+      },
+    },
+  })
+  async getActiveUpcomingBookingCodesByGuestId(
+    @Param('guestId') guestId: string,
+  ) {
+    return this.bookingService.getActiveUpcomingBookingCodesForGuest(guestId);
   }
 
   @Get('guest/:guestId/active-upcoming-bookings')
@@ -1154,119 +1242,12 @@ export class BookingController {
     return this.bookingService.getBookingDetailByCartId(cartId);
   }
 
-  @Post('special-requests')
-  @ApiOperation({
-    summary: 'Create or update special request (one API for both)',
-    description:
-      'Send booking code and JSON with subject and message. Creates or updates the special request for that booking. Allowed only when booking is active, status is not CHECKED_IN or CHECKED_OUT, and check-in date has not passed.',
-  })
-  @ApiBody({
-    description:
-      'Either { bookingCode, subject, message } or { bookingCode, specialRequests: { subject, message } }',
-    schema: {
-      oneOf: [
-        {
-          type: 'object',
-          required: ['bookingCode', 'subject', 'message'],
-          properties: {
-            bookingCode: { type: 'string', example: 'BK1234' },
-            subject: { type: 'string', example: 'Early check-in request' },
-            message: {
-              type: 'string',
-              example: 'We would like to check in by 2 PM if possible.',
-            },
-            extra: { type: 'object', description: 'Optional extra fields' },
-          },
-        },
-        {
-          type: 'object',
-          required: ['bookingCode', 'specialRequests'],
-          properties: {
-            bookingCode: { type: 'string', example: 'BK1234' },
-            specialRequests: {
-              type: 'object',
-              required: ['subject', 'message'],
-              properties: {
-                subject: { type: 'string' },
-                message: { type: 'string' },
-              },
-            },
-          },
-        },
-      ],
-    },
-  })
-  @ApiResponse({ status: 200, description: 'Special request saved successfully' })
-  @ApiResponse({
-    status: 400,
-    description:
-      'Bad request – missing subject/message, booking not active, already checked in/out, or check-in date passed',
-  })
-  @ApiResponse({ status: 404, description: 'Booking not found' })
-  async upsertSpecialRequests(
-    @Req() req: Request,
-    @Body()
-    body:
-      | UpdateBookingSpecialRequestsDto
-      | (CreateOrUpdateSpecialRequestBodyDto & { specialRequests?: any }),
-  ) {
-    let dto: UpdateBookingSpecialRequestsDto;
-    if (
-      typeof (body as CreateOrUpdateSpecialRequestBodyDto).subject === 'string' &&
-      typeof (body as CreateOrUpdateSpecialRequestBodyDto).message === 'string'
-    ) {
-      const b = body as CreateOrUpdateSpecialRequestBodyDto;
-      dto = {
-        bookingCode: b.bookingCode,
-        specialRequests: {
-          subject: b.subject,
-          message: b.message,
-          ...(b.extra || {}),
-        },
-      };
-    } else if (
-      (body as UpdateBookingSpecialRequestsDto).specialRequests &&
-      typeof (body as UpdateBookingSpecialRequestsDto).specialRequests ===
-        'object'
-    ) {
-      dto = body as UpdateBookingSpecialRequestsDto;
-      const sr = dto.specialRequests;
-      if (
-        !sr.subject ||
-        !sr.message ||
-        typeof sr.subject !== 'string' ||
-        typeof sr.message !== 'string'
-      ) {
-        throw new BadRequestException(
-          'specialRequests must contain subject and message (non-empty strings)',
-        );
-      }
-    } else {
-      throw new BadRequestException(
-        'Provide either (bookingCode, subject, message) or (bookingCode, specialRequests with subject and message)',
-      );
-    }
-    const actor =
-      (req.headers['x-aoap-sub'] as string) ||
-      (req as any).user?.userId ||
-      (req as any).user?.sub ||
-      'system';
-    const booking = await this.bookingService.updateBookingSpecialRequests(
-      dto,
-      actor,
-    );
-    return {
-      bookingCode: booking.bookingCode,
-      specialRequests: dto.specialRequests,
-      message: 'Special request saved successfully',
-    };
-  }
-
   @Get('booking-requests')
+  @ApiTags('Booking', 'Guest request status')
   @ApiOperation({
     summary: 'Get special requests for a guest (Request Status)',
     description:
-      'Returns paginated list of special requests for the logged-in guest. Use guestId from auth. Supports page and limit query params.',
+      'Guest-facing list of special requests across bookings (pagination). Per-booking create/update: POST /api/booking/booking-special-requests. Query: guestId, page, limit.',
   })
   @ApiQuery({
     name: 'guestId',
@@ -1285,6 +1266,7 @@ export class BookingController {
           {
             bookingId: '123',
             bookingCode: 'A1B2C3',
+            status: 'CONFIRMED',
             bookingDate: '2025-12-07',
             requestedDate: '2025-12-18T10:00:00Z',
             subject: 'Early check-in',
@@ -1305,18 +1287,6 @@ export class BookingController {
       page: Number.isFinite(page) ? page : 1,
       limit: Number.isFinite(limit) ? Math.min(100, Math.max(1, limit)) : 100,
     });
-  }
-
-  @Get('special-requests/:bookingCode')
-  @ApiOperation({
-    summary: 'Get special requests for a booking',
-    description: 'Returns special requests (JSON) for the given booking code.',
-  })
-  @ApiParam({ name: 'bookingCode', description: 'Booking code', example: 'BK1234' })
-  @ApiResponse({ status: 200, description: 'Special requests for the booking' })
-  @ApiResponse({ status: 404, description: 'Booking not found' })
-  async getSpecialRequests(@Param('bookingCode') bookingCode: string) {
-    return this.bookingService.getBookingSpecialRequests(bookingCode);
   }
 
   @Post('generate-lock-code')
