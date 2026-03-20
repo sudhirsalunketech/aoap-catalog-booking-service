@@ -1115,6 +1115,13 @@ export class BookingController {
     example: 'John',
   })
   @ApiQuery({
+    name: 'lock_code',
+    required: false,
+    type: String,
+    description: 'Optional: Filter by unit lock code',
+    example: '123456',
+  })
+  @ApiQuery({
     name: 'status',
     required: false,
     type: String,
@@ -1185,6 +1192,7 @@ export class BookingController {
     @Query('booking_code') bookingCode?: string,
     @Query('booking_id') bookingId?: string,
     @Query('guest_name') guestName?: string,
+    @Query('lock_code') lockCode?: string,
     @Query('status') status?: string,
     @Query('start_date') startDate?: string,
     @Query('end_date') endDate?: string,
@@ -1204,6 +1212,7 @@ export class BookingController {
       bookingId,
       bookingCode,
       guestName,
+      lockCode,
       status,
       startDate,
       endDate,
