@@ -1095,7 +1095,7 @@ export class AdminBookingService {
     const bookingDetail = await this.bookingsRepo.getBookingDetail(
       savedBooking.bookingId,
     );
-    const { invoiceUrl, invoiceFilename, invoiceAttachmentUrl } =
+    const { invoiceFilename, invoiceAttachmentUrl } =
       await this.createAndStoreBookingInvoice(bookingDetail, guest);
 
     // Get guest with profile for notifications
@@ -1119,10 +1119,7 @@ export class AdminBookingService {
       savedBooking.bookingCode,
     );
 
-    return {
-      ...savedBooking,
-      invoiceUrl,
-    } as Booking;
+    return { ...savedBooking } as Booking;
   }
 
   /**
@@ -1281,7 +1278,6 @@ export class AdminBookingService {
     bookingDetail: any,
     guest: Guest,
   ): Promise<{
-    invoiceUrl: string;
     invoiceFilename: string;
     invoiceAttachmentUrl: string;
   }> {
@@ -1299,7 +1295,7 @@ export class AdminBookingService {
     // attachments by HTTP, so we pass a short-lived signed URL.
     const invoiceAttachmentUrl = await this.s3.getSignedUrlForGet(key, 900);
 
-    return { invoiceUrl: uploaded.url, invoiceFilename, invoiceAttachmentUrl };
+    return { invoiceFilename, invoiceAttachmentUrl };
   }
 
   private getInvoiceS3EnvFolder(): string {
