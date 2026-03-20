@@ -1,15 +1,15 @@
 import {
+  CatalogProductBundleMapRepo,
   CatalogPropertyMasterRepo,
   CatalogSubCategoryRepo,
   CreateProductDto,
   GetProductAmenitiesResponseDto,
   ProductCatalogMaster,
   ProductCatalogRepo,
+  ProductMasterAdditionalDataDto,
   S3Service,
   UpdateProductDto,
   WinstonLogger,
-  CatalogProductBundleMapRepo,
-  ProductMasterAdditionalDataDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -1003,6 +1003,7 @@ export class ProductCatalogService {
       noOfBedrooms,
       noOfBathrooms,
       noOfBeds,
+      noOfPeople,
     } = body;
 
     this.logger.log('Updating product additional data', this.context, {
@@ -1036,6 +1037,10 @@ export class ProductCatalogService {
 
     if (noOfBeds) {
       productAttributes.no_of_beds = noOfBeds;
+    }
+
+    if (noOfPeople) {
+      productAttributes.people = noOfPeople;
     }
 
     if (packagesCodes) {
