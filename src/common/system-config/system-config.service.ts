@@ -68,7 +68,11 @@ export class SystemConfigService {
         configKey: result.configKey,
       },
     );
-    return result;
+    return {
+      success: true,
+      message: 'System configuration retrieved successfully',
+      data: result,
+    };
   }
 
   async findByKey(key: string) {
@@ -111,7 +115,11 @@ export class SystemConfigService {
       id,
       configKey: result.configKey,
     });
-    return result;
+    return {
+      success: true,
+      message: 'System configuration updated successfully',
+      data: result,
+    };
   }
 
   async delete(id: string) {

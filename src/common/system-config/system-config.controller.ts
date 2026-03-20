@@ -2,6 +2,9 @@ import {
   CreateSystemConfigDto,
   FindSystemConfigDto,
   StatusEnum,
+  SystemConfig,
+  SystemConfigFindByIdReponseDto,
+  SystemConfigUpdateReponseDto,
   UpdateSystemConfigDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -112,6 +115,7 @@ export class SystemConfigController {
   @ApiOperation({ summary: 'Get system configuration by id' })
   @ApiResponse({
     status: 200,
+    type: SystemConfigFindByIdReponseDto,
     description: 'System configuration retrieved successfully',
   })
   @ApiResponse({ status: 404, description: 'Configuration not found' })
@@ -124,6 +128,7 @@ export class SystemConfigController {
   @ApiResponse({
     status: 200,
     description: 'System configuration updated successfully',
+    type: SystemConfigUpdateReponseDto,
   })
   @ApiResponse({ status: 404, description: 'Configuration not found' })
   @ApiResponse({ status: 409, description: 'Configuration key already exists' })

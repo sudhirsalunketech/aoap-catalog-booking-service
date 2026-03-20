@@ -18,12 +18,15 @@ import {
   HttpStatus,
   Post,
   Put,
+  Res,
   Query,
+  Param,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import type { Response } from 'express';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -523,6 +526,8 @@ export class AdminBookingController {
         totalAmount: 1150.0,
         totalGuests: 4,
         specialRequests: null,
+        invoiceUrl:
+          'https://your-bucket.s3.amazonaws.com/invoices/dev/INV-20260320-A1B2C3.pdf',
         isActive: true,
         createdAt: '2025-11-01T10:30:00Z',
         updatedAt: '2025-11-01T10:30:00Z',
@@ -586,6 +591,13 @@ export class AdminBookingController {
           nullable: true,
           description: 'Special requests or notes',
           example: null,
+        },
+        invoiceUrl: {
+          type: 'string',
+          nullable: true,
+          description: 'Invoice PDF URL stored on S3',
+          example:
+            'https://your-bucket.s3.amazonaws.com/invoices/dev/INV-20260320-A1B2C3.pdf',
         },
         isActive: {
           type: 'boolean',
@@ -960,5 +972,25 @@ export class AdminBookingController {
   })
   async sendBookingDetails(@Body() dto: SendBookingDetailsDto) {
     return await this.adminBookingService.sendBookingDetails(dto);
+  }
+
+  @Get('invoice/:bookingCode')
+  @ApiOperation({
+    summary: 'Download booking invoice PDF',
+    description:
+      'Streams invoice PDF stored on S3. Finds the newest invoice file by bookingCode (no DB invoice_url required).',
+  })
+  async downloadInvoice(
+    @Param('bookingCode') bookingCode: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.downloadBookingInvoiceByCode(bookingCode);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
   }
 }

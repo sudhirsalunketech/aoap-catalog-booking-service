@@ -1,8 +1,10 @@
 import { BookingController } from '@/booking/booking.controller';
+import { BookingSpecialRequestsController } from '@/booking/booking-special-requests.controller';
 import { BookingService } from '@/booking/booking.service';
 import {
   BookingsModule,
   GuestsModule,
+  S3Module,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // StaffUsersModule,
 } from '@aoap/aoap-data-layer';
@@ -23,6 +25,7 @@ import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upc
   imports: [
     BookingsModule,
     GuestsModule,
+    S3Module,
     AdminBookingGuestModule,
     AdminBookingPaymentsModule,
     AdminDashboardModule,
@@ -32,6 +35,7 @@ import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upc
   ],
   controllers: [
     BookingTestimonialController,
+    BookingSpecialRequestsController,
     BookingController,
     AdminBookingController,
     AdminDashboardController,
