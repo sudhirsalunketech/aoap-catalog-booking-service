@@ -6,6 +6,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -50,16 +51,19 @@ export class BookingTestimonialController {
     @Body() dto: CreateBookingTestimonialDto,
     @Req() req: Request,
   ): Promise<BookingTestimonial> {
-    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+    const guestId = req.headers['x-aoap-sub'] as string || dto.guestId;
 
     if (!guestId) {
       throw new UnauthorizedException('User not identified in headers');
     }
 
+    // IMPORTANT:
+    // dto.guestId is booking_guest_id (from booking_guests table), NOT auth guest id.
+    // Do not overwrite it with x-aoap-sub.
     if (!dto.guestId) {
-        dto.guestId = guestId;
-    } else if (dto.guestId !== guestId) {
-
+      throw new BadRequestException(
+        'guestId is required and must be booking_guest_id (not auth guest id).',
+      );
     }
 
     return this.testimonialService.create(dto, guestId);
