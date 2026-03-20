@@ -51,7 +51,7 @@ export class BookingTestimonialController {
     @Body() dto: CreateBookingTestimonialDto,
     @Req() req: Request,
   ): Promise<BookingTestimonial> {
-    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+    const guestId = req.headers['x-aoap-sub'] as string || dto.guestId;
 
     if (!guestId) {
       throw new UnauthorizedException('User not identified in headers');
