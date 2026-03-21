@@ -1967,9 +1967,13 @@ export class AdminBookingService {
     bookingCode: string;
     units: { bookingUnitId: string; lockCode: string }[];
   }> {
-    this.logger.log('Generating lock codes for booking via admin', this.context, {
-      bookingCode,
-    });
+    this.logger.log(
+      'Generating lock codes for booking via admin',
+      this.context,
+      {
+        bookingCode,
+      },
+    );
     return this.bookingsRepo.generateLockCodeForBooking(bookingCode);
   }
 
@@ -1984,11 +1988,73 @@ export class AdminBookingService {
     lockCode: string;
     units: { bookingUnitId: string }[];
   }> {
-    this.logger.log('Setting lock code by booking code via admin', this.context, {
-      bookingCode,
+    this.logger.log(
+      'Setting lock code by booking code via admin',
+      this.context,
+      {
+        bookingCode,
+        lockCode: lockCode ? '******' : '',
+      },
+    );
+    return this.bookingsRepo.setLockCodeByBookingCode(bookingCode, lockCode);
+  }
+
+  /**
+   * Generate lock code for a single booking unit by ID
+   * @param bookingUnitId Booking unit ID to set lock code for
+   * @param lockCode Lock code to set
+   * @returns success message
+   */
+  async generateLockCodeByBookingUnitId(bookingUnitId: string) {
+    this.logger.log(
+      'Generating lock code by booking unit id via admin',
+      this.context,
+      {
+        bookingUnitId,
+      },
+    );
+
+    const result =
+      await this.bookingsRepo.generateLockCodeForBookingUnit(bookingUnitId);
+
+    this.logger.log('Lock code set successfully', this.context, {
+      bookingUnitId,
+    });
+
+    return {
+      success: true,
+      message: 'Lock code set successfully',
+      data: result,
+    };
+  }
+
+  /**
+   * Set lock code for a single booking unit by ID
+   * @param bookingUnitId Booking unit ID to set lock code for
+   * @param lockCode Lock code to set
+   * @returns success message
+   */
+  async setLockCodeByBookingUnitId(bookingUnitId: string, lockCode: string) {
+    this.logger.log(
+      'Setting lock code by booking unit id via admin',
+      this.context,
+      {
+        bookingUnitId,
+        lockCode: lockCode ? '******' : '',
+      },
+    );
+
+    await this.bookingsRepo.setLockCodeForBookingUnit(bookingUnitId, lockCode);
+
+    this.logger.log('Lock code set successfully', this.context, {
+      bookingUnitId,
       lockCode: lockCode ? '******' : '',
     });
-    return this.bookingsRepo.setLockCodeByBookingCode(bookingCode, lockCode);
+
+    return {
+      success: true,
+      message: 'Lock code set successfully',
+    };
   }
 
   /**

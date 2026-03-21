@@ -6,8 +6,10 @@ import {
   AdminUpdateBookingDto,
   Booking,
   CancelBookingDto,
+  GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
+  UpdateBookingUnitLockCodeDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -16,17 +18,16 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Put,
-  Res,
   Query,
-  Param,
+  Res,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // Req,
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
-import type { Response } from 'express';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -35,6 +36,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AdminBookingService } from './admin-booking.service';
 
 @ApiTags('Admin Booking')
@@ -764,9 +766,7 @@ export class AdminBookingController {
       },
     },
   })
-  async generateLockCode(
-    @Body() body: { bookingCode: string },
-  ): Promise<{
+  async generateLockCode(@Body() body: { bookingCode: string }): Promise<{
     status: string;
     booking_code: string;
     units: { booking_unit_id: string; lock_code: string }[];
@@ -822,7 +822,8 @@ export class AdminBookingController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Invalid booking code, or lock code (must be 6 digits), or lock code already in use by another booking',
+    description:
+      'Invalid booking code, or lock code (must be 6 digits), or lock code already in use by another booking',
   })
   @ApiResponse({
     status: 404,
@@ -844,6 +845,33 @@ export class AdminBookingController {
       lock_code: result.lockCode,
       units: result.units.map((u) => ({ booking_unit_id: u.bookingUnitId })),
     };
+  }
+
+  @Post('units/generate-lock-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set lock code for a booking unit (admin)',
+    description:
+      'Validates booking code and lock code (exactly 6 digits, unique across other bookings), then updates lock code for the given unit.',
+  })
+  async generateLockCodeForUnit(@Body() body: GenerateBookingUnitLockCodeDto) {
+    return await this.adminBookingService.generateLockCodeByBookingUnitId(
+      body.bookingUnitId,
+    );
+  }
+
+  @Put('units/lock-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set lock code for a booking unit (admin)',
+    description:
+      'Validates booking code and lock code (exactly 6 digits, unique across other bookings), then updates lock code for the given unit.',
+  })
+  async setLockCodeForUnit(@Body() body: UpdateBookingUnitLockCodeDto) {
+    return await this.adminBookingService.setLockCodeByBookingUnitId(
+      body.bookingUnitId,
+      body.lockCode,
+    );
   }
 
   @Post('cancel-booking')
