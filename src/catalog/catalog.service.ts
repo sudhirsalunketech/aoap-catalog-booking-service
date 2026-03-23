@@ -3,6 +3,7 @@ import {
   CatalogPropertyMasterRepo,
   CatalogSubCategoryRepo,
   CreateProductDto,
+  FindProductUnitsDto,
   GetProductAmenitiesResponseDto,
   ProductCatalogMaster,
   ProductCatalogMasterAddUpdateImagesDto,
@@ -10,6 +11,7 @@ import {
   ProductMasterAdditionalDataDto,
   S3Service,
   UpdateProductDto,
+  UpdateProductUnitsDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
@@ -560,11 +562,9 @@ export class ProductCatalogService {
    * Returns flat list of units with product context.
    * Optional filters: productId, unitCode, unitName (contains, case-insensitive).
    */
-  async getProductUnits(
-    productId?: number,
-    unitCode?: string,
-    unitName?: string,
-  ) {
+  async getProductUnits(dto: FindProductUnitsDto) {
+    const { productId, unitCode, unitName } = dto;
+
     this.logger.log('Fetching product units list', this.context, {
       productId,
       unitCode,
@@ -591,7 +591,11 @@ export class ProductCatalogService {
         count: units.length,
       });
 
-      return units;
+      return {
+        success: true,
+        message: 'Product units list fetched',
+        data: units,
+      };
     } catch (error) {
       this.logger.error(
         'Failed to fetch product units list',
@@ -600,6 +604,29 @@ export class ProductCatalogService {
       );
       throw error;
     }
+  }
+
+  async updateProductCatalogUnits(dto: UpdateProductUnitsDto) {
+    this.logger.log('Attempting to upsert product units...', this.context, dto);
+    const updatedUnits = await this.productCatalogRepo.updateProductUnits(dto);
+
+    const units = updatedUnits.map((u) => ({
+      productId: u.productId,
+      productName: u.product?.name ?? null,
+      unitId: u.unitId,
+      unitCode: u.unitCode,
+      unitName: u.name ?? null,
+      unitStatus: u.status ?? null,
+    }));
+
+    this.logger.log('Product units upserted successfully', this.context, {
+      units: units.length,
+    });
+    return {
+      success: true,
+      message: 'Product units upserted successfully',
+      data: units,
+    };
   }
 
   // Service method to toggle status
