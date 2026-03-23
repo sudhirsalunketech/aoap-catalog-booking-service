@@ -6,8 +6,10 @@ import {
   AdminUpdateBookingDto,
   Booking,
   CancelBookingDto,
+  GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
+  UpdateBookingUnitLockCodeDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -16,9 +18,11 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Put,
   Query,
+  Res,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // Req,
   UseGuards,
@@ -32,6 +36,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { AdminBookingService } from './admin-booking.service';
 
 @ApiTags('Admin Booking')
@@ -523,6 +528,8 @@ export class AdminBookingController {
         totalAmount: 1150.0,
         totalGuests: 4,
         specialRequests: null,
+        invoiceUrl:
+          'https://your-bucket.s3.amazonaws.com/invoices/dev/INV-20260320-A1B2C3.pdf',
         isActive: true,
         createdAt: '2025-11-01T10:30:00Z',
         updatedAt: '2025-11-01T10:30:00Z',
@@ -586,6 +593,13 @@ export class AdminBookingController {
           nullable: true,
           description: 'Special requests or notes',
           example: null,
+        },
+        invoiceUrl: {
+          type: 'string',
+          nullable: true,
+          description: 'Invoice PDF URL stored on S3',
+          example:
+            'https://your-bucket.s3.amazonaws.com/invoices/dev/INV-20260320-A1B2C3.pdf',
         },
         isActive: {
           type: 'boolean',
@@ -752,9 +766,7 @@ export class AdminBookingController {
       },
     },
   })
-  async generateLockCode(
-    @Body() body: { bookingCode: string },
-  ): Promise<{
+  async generateLockCode(@Body() body: { bookingCode: string }): Promise<{
     status: string;
     booking_code: string;
     units: { booking_unit_id: string; lock_code: string }[];
@@ -810,7 +822,8 @@ export class AdminBookingController {
   })
   @ApiResponse({
     status: 400,
-    description: 'Invalid booking code, or lock code (must be 6 digits), or lock code already in use by another booking',
+    description:
+      'Invalid booking code, or lock code (must be 6 digits), or lock code already in use by another booking',
   })
   @ApiResponse({
     status: 404,
@@ -832,6 +845,33 @@ export class AdminBookingController {
       lock_code: result.lockCode,
       units: result.units.map((u) => ({ booking_unit_id: u.bookingUnitId })),
     };
+  }
+
+  @Post('units/generate-lock-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set lock code for a booking unit (admin)',
+    description:
+      'Validates booking code and lock code (exactly 6 digits, unique across other bookings), then updates lock code for the given unit.',
+  })
+  async generateLockCodeForUnit(@Body() body: GenerateBookingUnitLockCodeDto) {
+    return await this.adminBookingService.generateLockCodeByBookingUnitId(
+      body.bookingUnitId,
+    );
+  }
+
+  @Put('units/lock-code')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Set lock code for a booking unit (admin)',
+    description:
+      'Validates booking code and lock code (exactly 6 digits, unique across other bookings), then updates lock code for the given unit.',
+  })
+  async setLockCodeForUnit(@Body() body: UpdateBookingUnitLockCodeDto) {
+    return await this.adminBookingService.setLockCodeByBookingUnitId(
+      body.bookingUnitId,
+      body.lockCode,
+    );
   }
 
   @Post('cancel-booking')
@@ -960,5 +1000,25 @@ export class AdminBookingController {
   })
   async sendBookingDetails(@Body() dto: SendBookingDetailsDto) {
     return await this.adminBookingService.sendBookingDetails(dto);
+  }
+
+  @Get('invoice/:bookingCode')
+  @ApiOperation({
+    summary: 'Download booking invoice PDF',
+    description:
+      'Streams invoice PDF stored on S3. Finds the newest invoice file by bookingCode (no DB invoice_url required).',
+  })
+  async downloadInvoice(
+    @Param('bookingCode') bookingCode: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.downloadBookingInvoiceByCode(bookingCode);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
   }
 }

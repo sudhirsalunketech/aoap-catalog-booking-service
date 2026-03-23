@@ -35,7 +35,10 @@ export class BookingService {
     guestId: number | string,
     filters?: UserBookingListFilterDto,
   ): Promise<UserBookingListDto> {
-    this.logger.log('Fetching user bookings', this.context, { guestId, filters });
+    this.logger.log('Fetching user bookings', this.context, {
+      guestId,
+      filters,
+    });
     return this.bookingsRepo.getUserBookings(guestId, filters);
   }
 
@@ -57,7 +60,11 @@ export class BookingService {
         booking.bookingId,
       );
 
-      if (bookingDetail && bookingDetail.units && bookingDetail.units.length > 0) {
+      if (
+        bookingDetail &&
+        bookingDetail.units &&
+        bookingDetail.units.length > 0
+      ) {
         // Get guest email from cart guest info (most reliable source)
         let guestEmail = '';
         let guestName = 'Guest';
@@ -65,10 +72,11 @@ export class BookingService {
         // Get from cart guest info
         if (bookingDetail.cartId) {
           try {
-            const cartGuestInfo =
-              await this.bookingsRepo['cartGuestInfoRepo']?.findOne({
-                where: { cartId: bookingDetail.cartId, isActive: true },
-              });
+            const cartGuestInfo = await this.bookingsRepo[
+              'cartGuestInfoRepo'
+            ]?.findOne({
+              where: { cartId: bookingDetail.cartId, isActive: true },
+            });
             if (cartGuestInfo) {
               guestEmail = cartGuestInfo.email || '';
               guestName = cartGuestInfo.firstName || guestName;
@@ -293,7 +301,9 @@ export class BookingService {
 
               const errorMessage = isConnectionError
                 ? `Notification service unavailable or timed out at ${notificationServiceUrl}. Please ensure the notification service is running and responsive.`
-                : error.response?.data?.message || error.message || 'Unknown error';
+                : error.response?.data?.message ||
+                  error.message ||
+                  'Unknown error';
 
               this.logger.error(
                 'Booking confirmation notification failed in background',
@@ -406,5 +416,67 @@ export class BookingService {
       guestId: query.guestId,
     });
     return this.bookingsRepo.getSpecialRequestsByGuestId(query);
+  }
+
+  /**
+   * Active + upcoming bookings for a guest — lightweight booking-code list (e.g. special requests).
+   */
+  async getActiveUpcomingBookingCodesForGuest(
+    guestId: number | string,
+  ): Promise<{
+    guestId: string;
+    active: Array<{
+      bookingId: number;
+      bookingCode?: string;
+      status: string;
+      checkInDate: string | null;
+      checkOutDate: string | null;
+    }>;
+    upcoming: Array<{
+      bookingId: number;
+      bookingCode?: string;
+      status: string;
+      checkInDate: string | null;
+      checkOutDate: string | null;
+    }>;
+  }> {
+    const result = await this.bookingsRepo.getUserBookings(guestId, {
+      filter: 'all',
+    });
+    const toYmd = (d: unknown): string | null => {
+      if (d == null || d === '') {
+        return null;
+      }
+      if (d instanceof Date && !Number.isNaN(d.getTime())) {
+        return d.toISOString().split('T')[0];
+      }
+      const s = String(d).trim();
+      const ymd = s.split('T')[0]?.split(' ')[0];
+      if (ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+        return ymd;
+      }
+      const parsed = new Date(s);
+      return Number.isNaN(parsed.getTime())
+        ? null
+        : parsed.toISOString().split('T')[0];
+    };
+    const toEntry = (b: {
+      bookingId: number;
+      bookingCode?: string;
+      status: string;
+      checkInDate: unknown;
+      checkOutDate: unknown;
+    }) => ({
+      bookingId: b.bookingId,
+      bookingCode: b.bookingCode,
+      status: b.status,
+      checkInDate: toYmd(b.checkInDate),
+      checkOutDate: toYmd(b.checkOutDate),
+    });
+    return {
+      guestId: String(guestId),
+      active: (result.active ?? []).map(toEntry),
+      upcoming: (result.upcoming ?? []).map(toEntry),
+    };
   }
 }

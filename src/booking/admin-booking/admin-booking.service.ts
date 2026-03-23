@@ -1,3 +1,4 @@
+import { InvoicePdfHelper } from '@/common/pdf/invoice-pdf.helper';
 import { concernConfig } from '@/config/config';
 import {
   AdminBookingCheckGuestDto,
@@ -12,6 +13,7 @@ import {
   GuestProfile,
   GuestsRepo,
   NotificationSendTypeEnum,
+  S3Service,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
   UserBookingSummaryDto,
@@ -28,6 +30,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import fs from 'fs';
 import { DeepPartial } from 'typeorm';
 
 @Injectable()
@@ -39,6 +42,7 @@ export class AdminBookingService {
   constructor(
     private readonly guestsRepo: GuestsRepo,
     private readonly bookingsRepo: BookingsRepo,
+    private readonly s3: S3Service,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // private readonly staffRepo: UsersServiceRepo,
     private readonly logger: WinstonLogger,
@@ -115,8 +119,12 @@ export class AdminBookingService {
         const bookingList = await this.bookingsRepo.getUserBookings(
           guest.guestId,
         );
-        pastBookings = bookingList.past ?? [];
-        activeBookings = bookingList.active ?? [];
+        pastBookings = (bookingList.past ?? []).map((b) =>
+          this.sanitizeBookingSummaryForCheckGuest(b),
+        );
+        activeBookings = (bookingList.active ?? []).map((b) =>
+          this.sanitizeBookingSummaryForCheckGuest(b),
+        );
         this.logger.log(
           'Fetched guest bookings for check-guest',
           this.context,
@@ -147,6 +155,51 @@ export class AdminBookingService {
       guest,
       pastBookings,
       activeBookings,
+    };
+  }
+
+  /**
+   * check-guest response only:
+   * flatten label-value financial fields to raw values.
+   */
+  private sanitizeBookingSummaryForCheckGuest(
+    booking: UserBookingSummaryDto,
+  ): UserBookingSummaryDto {
+    const extractValue = (obj: unknown): number | string | null => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        return null;
+      }
+      const values = Object.values(obj as Record<string, unknown>);
+      if (!values.length) return null;
+      const first = values[0];
+      if (typeof first === 'number' || typeof first === 'string') {
+        return first;
+      }
+      return null;
+    };
+
+    const f = booking.financials;
+    if (!f) return booking;
+
+    const sanitizedItems = (booking.items || []).map((item) => ({
+      ...item,
+      quantity: Number(item.quantity) || 0,
+    }));
+
+    return {
+      ...booking,
+      financials: {
+        subtotal: extractValue(f.subtotal) ?? 0,
+        taxAmount: extractValue(f.taxAmount) ?? 0,
+        serviceFee: extractValue(f.serviceFee) ?? 0,
+        discountAmount: extractValue(f.discountAmount) ?? 0,
+        loyaltyPoints: extractValue(f.loyaltyPoints) ?? 0,
+        totalAmount: extractValue(f.totalAmount) ?? 0,
+        paidAmount: extractValue(f.paidAmount) ?? 0,
+        balanceDue: extractValue(f.balanceDue) ?? 0,
+        currency: extractValue(f.currency) ?? 'USD',
+      } as unknown as UserBookingSummaryDto['financials'],
+      items: sanitizedItems,
     };
   }
 
@@ -348,18 +401,27 @@ export class AdminBookingService {
       wasUpdated,
     });
 
-    // Send email notifications to guest and admin
-    this.sendGuestNotifications(guest, profile, isExisting, wasUpdated).catch(
-      (error) => {
-        // Log error but don't fail the request
-        this.logger.error(
-          'Failed to send guest notifications',
-          error instanceof Error ? error.stack : String(error),
-          this.context,
-          { guestId: guest.guestId },
-        );
-      },
-    );
+    // Send email notifications to guest and admin only when contact is used for reference (contactUseReference !== false)
+    const shouldSendMail = dto.contactUseReference !== false;
+    if (shouldSendMail) {
+      this.sendGuestNotifications(guest, profile, isExisting, wasUpdated).catch(
+        (error) => {
+          // Log error but don't fail the request
+          this.logger.error(
+            'Failed to send guest notifications',
+            error instanceof Error ? error.stack : String(error),
+            this.context,
+            { guestId: guest.guestId },
+          );
+        },
+      );
+    } else {
+      this.logger.log(
+        'Skipping guest notifications (contactUseReference is false)',
+        this.context,
+        { guestId: guest.guestId },
+      );
+    }
 
     return response;
   }
@@ -1033,6 +1095,8 @@ export class AdminBookingService {
     const bookingDetail = await this.bookingsRepo.getBookingDetail(
       savedBooking.bookingId,
     );
+    const { invoiceFilename, invoiceAttachmentUrl } =
+      await this.createAndStoreBookingInvoice(bookingDetail, guest);
 
     // Get guest with profile for notifications
     const guestWithProfile = await this.guestsRepo.findGuestProfileByGuestId(
@@ -1041,7 +1105,12 @@ export class AdminBookingService {
     const guestForNotification = guestWithProfile?.guest || guest;
 
     // Send email notifications to guest and admin
-    await this.sendBookingNotifications(bookingDetail, guestForNotification);
+    await this.sendBookingNotifications(
+      bookingDetail,
+      guestForNotification,
+      invoiceAttachmentUrl,
+      invoiceFilename,
+    );
 
     // Send add-booking guest profile details notification (with booking code)
     await this.sendGuestProfileAccessNotification(
@@ -1050,7 +1119,7 @@ export class AdminBookingService {
       savedBooking.bookingCode,
     );
 
-    return savedBooking;
+    return { ...savedBooking } as Booking;
   }
 
   /**
@@ -1205,12 +1274,174 @@ export class AdminBookingService {
     return updatedBooking;
   }
 
+  private async createAndStoreBookingInvoice(
+    bookingDetail: any,
+    guest: Guest,
+  ): Promise<{
+    invoiceFilename: string;
+    invoiceAttachmentUrl: string;
+  }> {
+    const pdfBuffer = await this.generateBookingInvoicePdf(
+      bookingDetail,
+      guest,
+    );
+    const safeCode = String(
+      bookingDetail.bookingCode || bookingDetail.bookingId || 'UNKNOWN',
+    ).replace(/[^A-Za-z0-9_-]/g, '');
+    const datePart = this.formatInvoiceDatePart(new Date());
+    const envFolder = this.getInvoiceS3EnvFolder();
+    const invoiceFilename = `INV-${datePart}-${safeCode}.pdf`;
+    const key = `invoices/${envFolder}/${invoiceFilename}`;
+    const uploaded = await this.s3.putObject(key, pdfBuffer);
+
+    // S3 invoice objects are not public. The notification service downloads
+    // attachments by HTTP, so we pass a short-lived signed URL.
+    const invoiceAttachmentUrl = await this.s3.getSignedUrlForGet(key, 900);
+
+    return { invoiceFilename, invoiceAttachmentUrl };
+  }
+
+  private getInvoiceS3EnvFolder(): string {
+    // Invoice S3 folder is controlled only by APP_ENV.
+    // If APP_ENV is not provided, always default to "dev".
+    const envRaw = (this.config.get<string>('APP_ENV') || 'dev')?.toLowerCase();
+
+    if (envRaw === 'production' || envRaw === 'prod') return 'prod';
+    if (envRaw === 'staging' || envRaw === 'stage') return 'stage';
+    return 'dev';
+  }
+
+  private formatInvoiceDatePart(date: Date): string {
+    // Filename token: YYYYMMDD
+    return date.toISOString().slice(0, 10).replace(/-/g, '');
+  }
+
+  /**
+   * Downloads booking invoice PDF from S3 (works even when S3 objects are not public).
+   */
+  async downloadBookingInvoice(bookingId: string): Promise<{
+    buffer: Buffer;
+    filename: string;
+    contentType: string;
+  }> {
+    const bookingDetail = await this.bookingsRepo.getBookingDetail(bookingId);
+    const bookingCode = bookingDetail?.bookingCode || bookingId;
+
+    return this.downloadBookingInvoiceByCode(String(bookingCode));
+  }
+
+  /**
+   * Downloads booking invoice PDF from S3 by `bookingCode` (alphanumeric).
+   * Useful when calling the invoice endpoint with bookingCode instead of bigint bookingId.
+   */
+  async downloadBookingInvoiceByCode(bookingCode: string): Promise<{
+    buffer: Buffer;
+    filename: string;
+    contentType: string;
+  }> {
+    const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
+
+    if (!safeCode) {
+      throw new BadRequestException('Invalid booking code');
+    }
+
+    const envFolder = this.getInvoiceS3EnvFolder();
+    // Keys are like: invoices/<env>/INV-<YYYYMMDD>-<BOOKINGCODE>.pdf
+    const prefix = `invoices/${envFolder}/INV-`;
+
+    const objects = await this.s3.listObjectsWithPrefix(prefix);
+
+    // Expected filename: INV-<YYYYMMDD>-<BOOKINGCODE>.pdf
+    const candidates = objects
+      .filter((o) => o.key.endsWith(`-${safeCode}.pdf`))
+      .filter((o) => o.key.includes('/INV-'));
+
+    if (!candidates.length) {
+      throw new NotFoundException(
+        `Invoice not found in S3 for booking code ${bookingCode}`,
+      );
+    }
+
+    // Pick newest invoice file (handles accidental re-uploads)
+    candidates.sort((a, b) => {
+      const at = a.lastModified ? +a.lastModified : 0;
+      const bt = b.lastModified ? +b.lastModified : 0;
+      return bt - at;
+    });
+
+    const key = candidates[0].key;
+
+    const s3Obj = await this.s3.getObject(key);
+    const body = (s3Obj as any)?.Body;
+    const contentType = (s3Obj as any)?.ContentType || 'application/pdf';
+    const filename = key.split('/').pop() || `INV-${safeCode}.pdf`;
+
+    if (!body) {
+      throw new BadRequestException(`S3 object body empty for key ${key}`);
+    }
+
+    if (typeof body === 'string') {
+      return { buffer: Buffer.from(body), filename, contentType };
+    }
+
+    if (body instanceof Uint8Array) {
+      return { buffer: Buffer.from(body), filename, contentType };
+    }
+
+    if (typeof (body as any)?.transformToByteArray === 'function') {
+      const bytes = await (body as any).transformToByteArray();
+      return { buffer: Buffer.from(bytes), filename, contentType };
+    }
+
+    const chunks: Buffer[] = [];
+    const stream = body as any;
+    if (typeof stream[Symbol.asyncIterator] === 'function') {
+      for await (const chunk of stream) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+      return { buffer: Buffer.concat(chunks), filename, contentType };
+    }
+
+    const buf = await new Promise<Buffer>((resolve, reject) => {
+      const writable: Buffer[] = [];
+      stream.on('data', (chunk: any) => writable.push(Buffer.from(chunk)));
+      stream.on('end', () => resolve(Buffer.concat(writable)));
+      stream.on('error', reject);
+    });
+
+    return { buffer: buf, filename, contentType };
+  }
+
+  private async generateBookingInvoicePdf(
+    bookingDetail: any,
+    guest: Guest,
+  ): Promise<Buffer> {
+    const defaultLogoPath =
+      '/home/sudhir-salunke/.cursor/projects/home-sudhir-salunke-aoap/assets/image-d65ce0dd-3672-4b49-ac6f-27f9d7d8a9f6.png';
+    const logoPath =
+      this.config.get<string>('AOAP_INVOICE_LOGO_PATH') || defaultLogoPath;
+    let logoBuffer: Buffer | null = null;
+    try {
+      logoBuffer = await fs.promises.readFile(logoPath);
+    } catch {
+      logoBuffer = null;
+    }
+
+    return InvoicePdfHelper.createBookingInvoicePdf({
+      bookingDetail,
+      guest,
+      logoBuffer,
+    });
+  }
+
   /**
    * Send email notifications to guest and admin when booking is created
    */
   private async sendBookingNotifications(
     bookingDetail: any,
     guest: Guest,
+    invoiceAttachmentUrl?: string,
+    invoiceFilename?: string,
   ): Promise<void> {
     const notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
@@ -1220,8 +1451,7 @@ export class AdminBookingService {
 
     // Get guest email and name
     const guestEmail = guest.email || '';
-    const guestName =
-      guest.profile?.firstName || guest.email?.split('@')[0] || 'Guest';
+    const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
 
     if (!guestEmail) {
       this.logger.warn(
@@ -1389,6 +1619,19 @@ export class AdminBookingService {
         currency: bookingDetail.pricing?.currency || 'USD',
         totalGuests: bookingDetail.totalGuests || 0,
       },
+      withGeneralTemplate: true,
+      sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+      attachments: invoiceAttachmentUrl
+        ? [
+            {
+              filename:
+                invoiceFilename ||
+                `INV-${bookingDetail.bookingCode || bookingDetail.bookingId}.pdf`,
+              url: invoiceAttachmentUrl,
+              contentType: 'application/pdf',
+            },
+          ]
+        : [],
     };
 
     // Send guest notification
@@ -1434,7 +1677,12 @@ export class AdminBookingService {
       });
 
     // Send admin notification using shared booking email template (same pattern as contact/newsletter services)
-    this.sendAdminBookingNotification(bookingDetail, guest).catch((error) => {
+    this.sendAdminBookingNotification(
+      bookingDetail,
+      guest,
+      invoiceAttachmentUrl,
+      invoiceFilename,
+    ).catch((error) => {
       this.logger.error(
         'Failed to send admin booking notification',
         error instanceof Error ? error.stack : String(error),
@@ -1513,6 +1761,9 @@ export class AdminBookingService {
         timestamp,
         bookingCode: bookingCode || '',
       },
+      // Use general basic wrapper template for this specific mail.
+      withGeneralTemplate: true,
+      sendNotificationTo: NotificationSendTypeEnum.ADMIN,
     };
 
     // Send notification
@@ -1711,9 +1962,13 @@ export class AdminBookingService {
     bookingCode: string;
     units: { bookingUnitId: string; lockCode: string }[];
   }> {
-    this.logger.log('Generating lock codes for booking via admin', this.context, {
-      bookingCode,
-    });
+    this.logger.log(
+      'Generating lock codes for booking via admin',
+      this.context,
+      {
+        bookingCode,
+      },
+    );
     return this.bookingsRepo.generateLockCodeForBooking(bookingCode);
   }
 
@@ -1728,11 +1983,73 @@ export class AdminBookingService {
     lockCode: string;
     units: { bookingUnitId: string }[];
   }> {
-    this.logger.log('Setting lock code by booking code via admin', this.context, {
-      bookingCode,
+    this.logger.log(
+      'Setting lock code by booking code via admin',
+      this.context,
+      {
+        bookingCode,
+        lockCode: lockCode ? '******' : '',
+      },
+    );
+    return this.bookingsRepo.setLockCodeByBookingCode(bookingCode, lockCode);
+  }
+
+  /**
+   * Generate lock code for a single booking unit by ID
+   * @param bookingUnitId Booking unit ID to set lock code for
+   * @param lockCode Lock code to set
+   * @returns success message
+   */
+  async generateLockCodeByBookingUnitId(bookingUnitId: string) {
+    this.logger.log(
+      'Generating lock code by booking unit id via admin',
+      this.context,
+      {
+        bookingUnitId,
+      },
+    );
+
+    const result =
+      await this.bookingsRepo.generateLockCodeForBookingUnit(bookingUnitId);
+
+    this.logger.log('Lock code set successfully', this.context, {
+      bookingUnitId,
+    });
+
+    return {
+      success: true,
+      message: 'Lock code set successfully',
+      data: result,
+    };
+  }
+
+  /**
+   * Set lock code for a single booking unit by ID
+   * @param bookingUnitId Booking unit ID to set lock code for
+   * @param lockCode Lock code to set
+   * @returns success message
+   */
+  async setLockCodeByBookingUnitId(bookingUnitId: string, lockCode: string) {
+    this.logger.log(
+      'Setting lock code by booking unit id via admin',
+      this.context,
+      {
+        bookingUnitId,
+        lockCode: lockCode ? '******' : '',
+      },
+    );
+
+    await this.bookingsRepo.setLockCodeForBookingUnit(bookingUnitId, lockCode);
+
+    this.logger.log('Lock code set successfully', this.context, {
+      bookingUnitId,
       lockCode: lockCode ? '******' : '',
     });
-    return this.bookingsRepo.setLockCodeByBookingCode(bookingCode, lockCode);
+
+    return {
+      success: true,
+      message: 'Lock code set successfully',
+    };
   }
 
   /**
@@ -1773,6 +2090,8 @@ export class AdminBookingService {
   private async sendAdminBookingNotification(
     bookingDetail: any,
     guest: Guest,
+    invoiceAttachmentUrl?: string,
+    invoiceFilename?: string,
   ): Promise<void> {
     if (this.notificationServiceUrl) {
       try {
@@ -1795,18 +2114,24 @@ export class AdminBookingService {
             keywords: {
               bookingCode:
                 bookingDetail.bookingCode || bookingDetail.bookingId || '',
-              guestName:
-                guest.profile?.firstName && guest.profile?.lastName
-                  ? `${guest.profile.firstName} ${guest.profile.lastName}`
-                  : guest.profile?.firstName ||
-                    guest.email?.split('@')[0] ||
-                    'Guest',
+              guestName: this.resolveGuestDisplayName(bookingDetail, guest),
               email: guest.email || '',
               mobile: guest.mobile || '',
               status: bookingDetail.status || 'CONFIRMED',
             },
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+            attachments: invoiceAttachmentUrl
+              ? [
+                  {
+                    filename:
+                      invoiceFilename ||
+                      `INV-${bookingDetail.bookingCode || bookingDetail.bookingId}.pdf`,
+                    url: invoiceAttachmentUrl,
+                    contentType: 'application/pdf',
+                  },
+                ]
+              : [],
           },
           {
             timeout: 10000,
@@ -1905,10 +2230,7 @@ export class AdminBookingService {
       hour12: true,
     });
 
-    const guestName =
-      guest.profile?.firstName && guest.profile?.lastName
-        ? `${guest.profile.firstName} ${guest.profile.lastName}`
-        : guest.profile?.firstName || guest.email?.split('@')[0] || 'Guest';
+    const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
 
     const checkInDate = bookingDetail.checkInDate
       ? new Date(bookingDetail.checkInDate).toLocaleDateString('en-US', {
@@ -2133,6 +2455,26 @@ export class AdminBookingService {
 
 </div>
     `;
+  }
+
+  private resolveGuestDisplayName(bookingDetail: any, guest: Guest): string {
+    const candidates: Array<{ first?: string | null; last?: string | null }> = [
+      { first: guest?.profile?.firstName, last: guest?.profile?.lastName },
+      {
+        first: bookingDetail?.guest?.firstName,
+        last: bookingDetail?.guest?.lastName,
+      },
+      {
+        first: bookingDetail?.units?.[0]?.guests?.[0]?.firstName,
+        last: bookingDetail?.units?.[0]?.guests?.[0]?.lastName,
+      },
+    ];
+
+    for (const c of candidates) {
+      const fullName = `${c.first || ''} ${c.last || ''}`.trim();
+      if (fullName) return fullName;
+    }
+    return guest?.email?.split('@')[0] || 'Guest';
   }
 
   /**
