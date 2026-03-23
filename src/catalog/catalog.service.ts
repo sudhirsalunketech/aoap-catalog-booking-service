@@ -5,6 +5,7 @@ import {
   CreateProductDto,
   GetProductAmenitiesResponseDto,
   ProductCatalogMaster,
+  ProductCatalogMasterAddUpdateImagesDto,
   ProductCatalogRepo,
   ProductMasterAdditionalDataDto,
   S3Service,
@@ -16,6 +17,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class ProductCatalogService {
@@ -26,7 +28,6 @@ export class ProductCatalogService {
     private readonly s3: S3Service,
     private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
     private readonly subCategoryRepo: CatalogSubCategoryRepo,
-    private readonly catalogBundleMapRepo: CatalogProductBundleMapRepo,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -1044,6 +1045,10 @@ export class ProductCatalogService {
     }
 
     if (packagesCodes) {
+      if (!productAttributes.all_inc_package) {
+        productAttributes.all_inc_package = [];
+      }
+
       for (const code of packagesCodes) {
         if (!productAttributes.all_inc_package?.includes(code)) {
           productAttributes.all_inc_package?.push(code);
@@ -1070,6 +1075,115 @@ export class ProductCatalogService {
       success: true,
       message: 'Product additional data updated successfully',
       product,
+    };
+  }
+
+  async uploadImages(files: Express.Multer.File[]) {
+    this.logger.log('Attempting to upload images...', this.context, {
+      fileCount: files?.length,
+    });
+
+    const uploadedUrls: string[] = [];
+
+    if (Array.isArray(files) && files.length > 0) {
+      for (const file of files) {
+        const fileData = file.originalname?.split('.');
+        const fileExtension = fileData[fileData.length - 1];
+        const uniqueKey = `public/catalog/product-masters/${uuidv4()}.${fileExtension}`;
+
+        this.logger.log(
+          'Attempting to upload the image file...',
+          this.context,
+          { file: uniqueKey },
+        );
+        const response = await this.s3.putObject(uniqueKey, file.buffer);
+        const fileUrl = response.url;
+        this.logger.log('Uploaded the image file successfully', this.context, {
+          file: fileUrl,
+        });
+
+        uploadedUrls.push(fileUrl);
+      }
+    }
+
+    this.logger.log('Images uploaded successfully', this.context, {
+      uploadedUrls,
+    });
+    return {
+      success: true,
+      message: 'Images uploaded successfully',
+      data: {
+        uploadedUrls,
+      },
+    };
+  }
+
+  async updateProductImages(dto: ProductCatalogMasterAddUpdateImagesDto) {
+    this.logger.log(
+      'Attempting to update product master images...',
+      this.context,
+      { dto },
+    );
+
+    // Validate product exists and is active
+    const product = await this.getById(Number(dto.productId));
+
+    // Merge old + new images (remove duplicates)
+    const existingImages = product.images || [];
+    const newImages = dto.images || [];
+    const deletedImages = dto.deletedImages || [];
+
+    // Create unique image list
+    let uniqueImages = [...new Set([...existingImages, ...newImages])];
+
+    // Delete images from S3 (parallel)
+    if (deletedImages.length > 0) {
+      await Promise.allSettled(
+        deletedImages.map(async (imageUrl) => {
+          try {
+            const key = imageUrl.split('.amazonaws.com/')[1];
+
+            if (!key) {
+              this.logger.warn('Invalid S3 URL format', this.context, {
+                imageUrl,
+              });
+              return;
+            }
+
+            this.logger.log('Deleting image from S3...', this.context, { key });
+
+            await this.s3.deleteObject(key);
+
+            this.logger.log('Deleted image successfully', this.context, {
+              key,
+            });
+          } catch (error) {
+            this.logger.log('Failed to delete image', this.context, {
+              imageUrl,
+              error: error.message,
+            });
+          }
+        }),
+      );
+    }
+
+    // Remove deleted images from final list
+    if (deletedImages.length > 0) {
+      const deletedSet = new Set(deletedImages);
+      uniqueImages = uniqueImages.filter((url) => !deletedSet.has(url));
+    }
+
+    await this.productCatalogRepo.updateProductImages(
+      Number(dto.productId),
+      uniqueImages,
+    );
+
+    return {
+      success: true,
+      message: 'Updated product master images successfully',
+      data: {
+        productImages: uniqueImages,
+      },
     };
   }
 }

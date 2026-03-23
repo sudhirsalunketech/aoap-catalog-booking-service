@@ -1,6 +1,7 @@
 import {
   CreateProductDto,
   ProductCatalogMaster,
+  ProductCatalogMasterAddUpdateImagesDto,
   ProductMasterAdditionalDataDto,
   S3Service,
   UpdateProductDto,
@@ -16,6 +17,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFiles,
   UseInterceptors,
@@ -438,6 +440,36 @@ export class ProductCatalogController {
       totalImages: updatedProduct.images.length,
       images: updatedProduct.images,
     };
+  }
+
+  // Upload Images and return the URLs
+  @Post('upload/images')
+  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
+  @ApiOperation({ summary: 'Upload images to s3 bucket' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        images: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiResponse({ status: 200, description: 'Images uploaded successfully' })
+  async uploadProductImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return await this.catalogService.uploadImages(files);
+  }
+
+  // Update product images - delete and update new images
+  @Put('images')
+  @ApiOperation({ summary: 'Update product images' })
+  async updateProductImages(
+    @Body() dto: ProductCatalogMasterAddUpdateImagesDto,
+  ) {
+    return await this.catalogService.updateProductImages(dto);
   }
 
   // Soft Delete Product (Deactivate)
