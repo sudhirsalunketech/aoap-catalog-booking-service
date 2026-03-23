@@ -26,8 +26,8 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { BookingTestimonialService } from './booking-testimonial.service';
 import type { Request } from 'express';
+import { BookingTestimonialService } from './booking-testimonial.service';
 
 @ApiTags('Booking Testimonials')
 @Controller('/booking/testimonial')
@@ -38,7 +38,7 @@ export class BookingTestimonialController {
   ) {}
 
   @Post()
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Create a new testimonial',
     description: 'Creates a new testimonial for a booking.',
   })
@@ -51,7 +51,7 @@ export class BookingTestimonialController {
     @Body() dto: CreateBookingTestimonialDto,
     @Req() req: Request,
   ): Promise<BookingTestimonial> {
-    const guestId = req.headers['x-aoap-sub'] as string || dto.guestId;
+    const guestId = (req.headers['x-aoap-sub'] as string) || dto.guestId;
 
     if (!guestId) {
       throw new UnauthorizedException('User not identified in headers');
