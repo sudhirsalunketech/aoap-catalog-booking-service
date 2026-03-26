@@ -1002,6 +1002,60 @@ export class AdminBookingController {
     return await this.adminBookingService.sendBookingDetails(dto);
   }
 
+  @Post('invoice-test/:bookingCode')
+  @ApiOperation({
+    summary: 'Download test invoice PDF by booking code',
+    description:
+      'Generates invoice on-the-fly for testing and streams it directly. Does not store invoice in S3.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Test invoice PDF stream (no S3 storage)',
+  })
+  async generateInvoiceTest(
+    @Param('bookingCode') bookingCode: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.generateBookingInvoiceTempByCode(
+        bookingCode,
+      );
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
+  }
+
+  @Get('invoice-temp/:bookingCode')
+  @ApiOperation({
+    summary: 'Download temporary invoice PDF by booking code',
+    description:
+      'Generates invoice on-the-fly and streams it directly. Does not store invoice in S3.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Temporary invoice PDF stream',
+  })
+  async downloadTempInvoice(
+    @Param('bookingCode') bookingCode: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.generateBookingInvoiceTempByCode(
+        bookingCode,
+      );
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
+  }
+
+
+
   @Get('invoice/:bookingCode')
   @ApiOperation({
     summary: 'Download booking invoice PDF',

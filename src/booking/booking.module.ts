@@ -3,6 +3,7 @@ import { BookingSpecialRequestsController } from '@/booking/booking-special-requ
 import { BookingService } from '@/booking/booking.service';
 import {
   BookingsModule,
+  CartModule,
   GuestsModule,
   S3Module,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
@@ -13,6 +14,7 @@ import { BookingTestimonialController } from '@/booking/booking-testimonial.cont
 import { BookingTestimonialService } from '@/booking/booking-testimonial.service';
 import { AdminBookingController } from './admin-booking/admin-booking.controller';
 import { AdminBookingService } from './admin-booking/admin-booking.service';
+import { SystemConfigModule } from '@/common/system-config/system-config.module';
 import { AdminBookingGuestModule } from './admin-booking-guest/admin-booking-guest.module';
 import { AdminDashboardController } from './admin-dashboard/admin-dashboard.controller';
 import { BookingUnitGuestController } from './booking-unit-guest.controller';
@@ -24,8 +26,10 @@ import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upc
 @Module({
   imports: [
     BookingsModule,
+    CartModule,
     GuestsModule,
     S3Module,
+    SystemConfigModule,
     AdminBookingGuestModule,
     AdminBookingPaymentsModule,
     AdminDashboardModule,

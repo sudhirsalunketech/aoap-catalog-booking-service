@@ -1,6 +1,8 @@
 import { BookingService } from '@/booking/booking.service';
 import {
   CreateOrUpdateSpecialRequestBodyDto,
+  GuestsRepo,
+  NotificationSendTypeEnum,
   UpdateBookingSpecialRequestsDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -11,10 +13,12 @@ import {
   Get,
   Param,
   Post,
+  Put,
   Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ApiBody,
   ApiOperation,
@@ -24,6 +28,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
+import axios from 'axios';
 
 /**
  * Booking special requests: list (logged-in guest), create/update, fetch by booking code.
@@ -31,10 +36,19 @@ import type { Request } from 'express';
 @ApiTags('Booking special requests')
 @Controller('booking/booking-special-requests')
 export class BookingSpecialRequestsController {
+  private readonly notificationServiceUrl: string;
+  private readonly adminEmail: string;
+
   constructor(
     private readonly bookingService: BookingService,
+    private readonly guestsRepo: GuestsRepo,
+    private readonly configService: ConfigService,
     private readonly logger: WinstonLogger,
-  ) {}
+  ) {
+    this.notificationServiceUrl =
+      this.configService.get<string>('NOTIFICATION_URL') || '';
+    this.adminEmail = this.configService.get<string>('ADMIN_EMAIL') || '';
+  }
 
   /** Same guest resolution as GET /api/booking/my-bookings. */
   private resolveGuestIdFromRequest(
@@ -43,15 +57,7 @@ export class BookingSpecialRequestsController {
     },
   ): string {
     const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
-    const rawGuestIdHeader =
-      req.headers['x-aoap-sub'] ??
-      req.headers['x-guest-id'] ??
-      req.headers['x-guestid'];
-    const guestIdFromHeader = Array.isArray(rawGuestIdHeader)
-      ? rawGuestIdHeader[0]
-      : rawGuestIdHeader;
-    let guestId =
-      guestIdFromUser ?? guestIdFromHeader?.toString();
+    let guestId = guestIdFromUser;
 
     if (!guestId) {
       const authHeader = req.headers['authorization'];
@@ -246,6 +252,76 @@ export class BookingSpecialRequestsController {
       | UpdateBookingSpecialRequestsDto
       | (CreateOrUpdateSpecialRequestBodyDto & { specialRequests?: unknown }),
   ) {
+    return this.handleUpsertSpecialRequests(req, body);
+  }
+
+  @Put()
+  @ApiOperation({
+    summary: 'Create or update special request (PUT)',
+    description:
+      'Same behavior as POST. Send booking code and subject/message. Allowed only when booking is active, not CHECKED_IN/CHECKED_OUT, and check-in date has not passed.',
+  })
+  @ApiBody({
+    description:
+      'Either { bookingCode, subject, message } or { bookingCode, specialRequests: { subject, message } }',
+    schema: {
+      oneOf: [
+        {
+          type: 'object',
+          required: ['bookingCode', 'subject', 'message'],
+          properties: {
+            bookingCode: { type: 'string', example: 'BK1234' },
+            subject: { type: 'string', example: 'Early check-in request' },
+            message: {
+              type: 'string',
+              example: 'We would like to check in by 2 PM if possible.',
+            },
+          },
+        },
+        {
+          type: 'object',
+          required: ['bookingCode', 'specialRequests'],
+          properties: {
+            bookingCode: { type: 'string', example: 'BK1234' },
+            specialRequests: {
+              type: 'object',
+              required: ['subject', 'message'],
+              properties: {
+                subject: { type: 'string' },
+                message: { type: 'string' },
+              },
+            },
+          },
+        },
+      ],
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Special request saved successfully' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Bad request – invalid/missing subject or message, disallowed patterns, invalid bookingCode, or booking not eligible',
+  })
+  @ApiResponse({ status: 404, description: 'Booking not found' })
+  async upsertSpecialRequestsPut(
+    @Req() req: Request,
+    @Body()
+    body:
+      | UpdateBookingSpecialRequestsDto
+      | (CreateOrUpdateSpecialRequestBodyDto & { specialRequests?: unknown }),
+  ) {
+    return this.handleUpsertSpecialRequests(req, body);
+  }
+
+  private async handleUpsertSpecialRequests(
+    req: Request,
+    body:
+      | UpdateBookingSpecialRequestsDto
+      | (CreateOrUpdateSpecialRequestBodyDto & { specialRequests?: unknown }),
+  ) {
+    const requesterGuestId = this.resolveGuestIdFromRequest(
+      req as Request & { user?: { sub?: string | number; userId?: string | number } },
+    );
     let dto: UpdateBookingSpecialRequestsDto;
     if (
       typeof (body as CreateOrUpdateSpecialRequestBodyDto).subject ===
@@ -258,6 +334,7 @@ export class BookingSpecialRequestsController {
         specialRequests: {
           subject: b.subject,
           message: b.message,
+          status: 'PENDING',
         },
       };
     } else if (
@@ -282,6 +359,7 @@ export class BookingSpecialRequestsController {
         specialRequests: {
           subject: sr.subject,
           message: sr.message,
+          status: 'PENDING',
         },
       };
     } else {
@@ -296,12 +374,11 @@ export class BookingSpecialRequestsController {
     );
     dto = {
       bookingCode,
-      specialRequests: { subject, message },
+      specialRequests: { subject, message, status: 'PENDING' },
     };
     const actor =
-      (req.headers['x-aoap-sub'] as string) ||
-      (req as { user?: { userId?: string; sub?: string } }).user?.userId ||
       (req as { user?: { userId?: string; sub?: string } }).user?.sub ||
+      (req as { user?: { userId?: string; sub?: string } }).user?.userId ||
       'system';
     const booking = await this.bookingService.updateBookingSpecialRequests(
       dto,
@@ -310,11 +387,127 @@ export class BookingSpecialRequestsController {
     this.logger.log('Booking special request saved', 'BookingSpecialRequests', {
       bookingCode: booking.bookingCode,
     });
+
+    // fire-and-forget notifications (admin + client)
+    this.sendSpecialRequestNotifications(
+      booking.bookingCode,
+      dto.specialRequests.subject,
+      dto.specialRequests.message,
+      requesterGuestId,
+    ).catch((error) => {
+      this.logger.error(
+        'Failed to send special-request notifications',
+        error instanceof Error ? error.stack : undefined,
+        'BookingSpecialRequests',
+      );
+    });
+
     return {
       bookingCode: booking.bookingCode,
       specialRequests: dto.specialRequests,
       message: 'Special request saved successfully',
     };
+  }
+
+  private async sendSpecialRequestNotifications(
+    bookingCode: string,
+    subject: string,
+    message: string,
+    requesterGuestId?: string,
+  ): Promise<void> {
+    if (!this.notificationServiceUrl) return;
+    const bookingDetail = await this.bookingService.getBookingDetailByCode(bookingCode);
+    const requestGuestId = String(requesterGuestId || '').trim();
+    const bookingGuestId = String(bookingDetail?.guestId || '').trim();
+    const guestIdForMail = requestGuestId || bookingGuestId;
+    const guest = guestIdForMail
+      ? await this.guestsRepo.validateUserById(guestIdForMail)
+      : null;
+    const guestEmail = String((guest as any)?.email || '').trim();
+    const firstName = String((guest as any)?.profile?.firstName || '').trim();
+    const lastName = String((guest as any)?.profile?.lastName || '').trim();
+    const guestName =
+      [firstName, lastName].filter(Boolean).join(' ').trim() ||
+      String((guest as any)?.name || '').trim() ||
+      'Guest';
+    const guestPhone = String((guest as any)?.mobile || '').trim();
+    const productName =
+      String((bookingDetail as any)?.units?.[0]?.product?.name || '').trim() ||
+      'Booking';
+
+    const adminContent = `
+<div style="max-width:700px; margin:20px auto; background:#fff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,.1); font-family:Arial,sans-serif; color:#333;">
+  <div style="background:#8B4513; color:#fff; padding:24px; text-align:center;">
+    <h2 style="margin:0;">New Special Request Submitted</h2>
+  </div>
+  <div style="padding:24px;">
+    <table style="width:100%; border-collapse:collapse;">
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa; width:210px;"><strong>Booking Code</strong></td><td style="padding:10px; border:1px solid #eee;">${bookingCode}</td></tr>
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Product</strong></td><td style="padding:10px; border:1px solid #eee;">${productName}</td></tr>
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Guest Name</strong></td><td style="padding:10px; border:1px solid #eee;">${guestName}</td></tr>
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Guest Email</strong></td><td style="padding:10px; border:1px solid #eee;">${guestEmail || '-'}</td></tr>
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Guest Contact Number</strong></td><td style="padding:10px; border:1px solid #eee;">${guestPhone || '-'}</td></tr>
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Subject</strong></td><td style="padding:10px; border:1px solid #eee;">${subject}</td></tr>
+      <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Message</strong></td><td style="padding:10px; border:1px solid #eee; white-space:pre-wrap;">${message}</td></tr>
+    </table>
+  </div>
+</div>`;
+
+    const clientContent = `
+<div style="max-width:700px; margin:20px auto; background:#fff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,.1); font-family:Arial,sans-serif; color:#333;">
+  <div style="background:#8B4513; color:#fff; padding:24px; text-align:center;">
+    <h2 style="margin:0;">Thank you for your special request</h2>
+  </div>
+  <div style="padding:24px;">
+    <p>Dear ${guestName},</p>
+    <p>We have received your request successfully. Our team will review and get back to you shortly.</p>
+    <div style="margin-top:12px; border:1px solid #eee; border-radius:8px; overflow:hidden;">
+      <div style="background:#f8f9fa; padding:10px 12px; font-weight:600;">Your Request</div>
+      <table style="width:100%; border-collapse:collapse;">
+        <tr><td style="padding:10px 12px; border-top:1px solid #eee; width:180px;"><strong>Booking Code</strong></td><td style="padding:10px 12px; border-top:1px solid #eee;">${bookingCode}</td></tr>
+        <tr><td style="padding:10px 12px; border-top:1px solid #eee;"><strong>Product</strong></td><td style="padding:10px 12px; border-top:1px solid #eee;">${productName}</td></tr>
+        <tr><td style="padding:10px 12px; border-top:1px solid #eee;"><strong>Subject</strong></td><td style="padding:10px 12px; border-top:1px solid #eee;">${subject}</td></tr>
+        <tr><td style="padding:10px 12px; border-top:1px solid #eee; vertical-align:top;"><strong>Message</strong></td><td style="padding:10px 12px; border-top:1px solid #eee; white-space:pre-wrap;">${message}</td></tr>
+      </table>
+    </div>
+    <p style="margin-top:16px;">Thank you,<br/>AOAP Team</p>
+  </div>
+</div>`;
+
+    const tasks: Promise<any>[] = [];
+    if (this.adminEmail) {
+      tasks.push(
+        axios.post(
+          `${this.notificationServiceUrl}/api/notification/send`,
+          {
+            to: [this.adminEmail],
+            type: 'EMAIL',
+            subject: `Special Request - ${productName} (${bookingCode})`,
+            content: adminContent,
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+          },
+          { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    }
+    if (guestEmail) {
+      tasks.push(
+        axios.post(
+          `${this.notificationServiceUrl}/api/notification/send`,
+          {
+            to: [guestEmail],
+            type: 'EMAIL',
+            subject: `We received your special request (${bookingCode})`,
+            content: clientContent,
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+          },
+          { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    }
+    await Promise.all(tasks);
   }
 
   @Get('active-upcoming')

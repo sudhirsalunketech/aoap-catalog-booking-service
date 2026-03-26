@@ -14,6 +14,7 @@ import {
   UpdateCartShareDto,
   VerifyCartShareDto,
   WinstonLogger,
+  NotificationSendTypeEnum,
 } from '@aoap/aoap-data-layer';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -218,8 +219,14 @@ export class CartService {
   }
 
   async addGuestInfo(dto: CartGuestInfoDto) {
-    // Check if email and phone already exist for this cartId
-    if (dto.cartId && dto.email && dto.phone) {
+     // If guestId is provided, we allow updating without blocking on cart_guest_info duplicates.
+     const guestId = dto.guestId;
+     if (
+       (!guestId || String(guestId).trim().length === 0) &&
+       dto.cartId &&
+       dto.email &&
+       dto.phone
+     ) { 
       try {
         const cart = await this.cartRepo.getCartById(dto.cartId);
 
@@ -242,23 +249,17 @@ export class CartService {
 
           // Return specific error messages
           if (existingEmail && existingPhone) {
-            throw new ConflictException({
-              statusCode: 409,
-              message: 'Email and mobile already exist',
-              error: 'Conflict',
-            });
+            this.logger.warn(
+              `Cart guest info already exists (email+mobile). Reusing and updating cart guest info (cartId=${dto.cartId}).`,
+            );
           } else if (existingEmail) {
-            throw new ConflictException({
-              statusCode: 409,
-              message: 'Email already exists',
-              error: 'Conflict',
-            });
+            this.logger.warn(
+              `Cart guest info already exists for email. Reusing and updating cart guest info (cartId=${dto.cartId}).`,
+            );
           } else if (existingPhone) {
-            throw new ConflictException({
-              statusCode: 409,
-              message: 'Mobile already exists',
-              error: 'Conflict',
-            });
+            this.logger.warn(
+              `Cart guest info already exists for mobile. Reusing and updating cart guest info (cartId=${dto.cartId}).`,
+            );
           }
         }
       } catch (error) {
@@ -275,35 +276,264 @@ export class CartService {
 
     // Send notification to guest confirming their info has been added
     if (dto.email) {
+      let cartSnapshot: any = null;
+      try {
+        cartSnapshot = await this.cartRepo.getCartById(dto.cartId);
+      } catch (error) {
+        this.logger.warn(
+          `Unable to load cart snapshot for guest-info email (cartId=${dto.cartId})`,
+          this.context,
+        );
+      }
       const notificationServiceUrl =
         this.config.get<string>('NOTIFICATION_URL') ||
         'http://localhost:9595';
+
+        const paymentServiceUrl =
+        this.config.get<string>('PAYMENT_URL') || 'http://localhost:9393';
+      const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
+      const paymentUrl = webBaseUrl
+        ? `${webBaseUrl.replace(/\/$/, '')}/cart/${dto.cartId}`
+        : '';
+      const directionsUrl =
+        this.config.get<string>('AOAP_DIRECTIONS_URL') ||
+        'https://www.google.com/maps/search/?api=1&query=Americas+Outdoor+Adventure+Park+Jay+OK';
+      let stripeCheckoutUrl = paymentUrl;
+      const pricing = cartSnapshot?.pricing?.[0] || {};
+      const cartItems = Array.isArray(cartSnapshot?.items)
+        ? cartSnapshot.items
+        : [];
+      const firstItem = cartItems[0] || {};
+
+      // Use date-only parsing to avoid timezone shift in email rendering.
+      const formatCartDate = (dateValue: unknown): string => {
+        if (!dateValue) return 'TBD';
+        const raw = String(dateValue).trim();
+        const dateOnly = raw.includes('T') ? raw.split('T')[0] : raw;
+        const parts = dateOnly.split('-');
+        if (parts.length === 3) {
+          const year = Number(parts[0]);
+          const monthIndex = Number(parts[1]) - 1;
+          const day = Number(parts[2]);
+          const utcDate = new Date(Date.UTC(year, monthIndex, day));
+          return utcDate.toLocaleDateString('en-US', {
+            month: 'short',
+            day: '2-digit',
+            year: 'numeric',
+            timeZone: 'UTC',
+          });
+        }
+
+        const fallback = new Date(raw);
+        if (Number.isNaN(fallback.getTime())) return 'TBD';
+        return fallback.toLocaleDateString('en-US', {
+          month: 'short',
+          day: '2-digit',
+          year: 'numeric',
+        });
+      };
+
+      const checkInDate = formatCartDate(firstItem?.startDate);
+      const checkOutDate = formatCartDate(firstItem?.endDate);
+      const stayNights = Number(firstItem?.stayNights || 0);
+      const totalGuests = cartItems.reduce(
+        (sum: number, item: any) => sum + Number(item?.guestsCount || 0),
+        0,
+      );
+      const roomCount = cartItems.length || 1;
+      const roomCharges = Number(pricing?.subtotal || 0);
+      const memberDiscount = Number(pricing?.discountAmount || 0);
+      const cleaningFee = Number(pricing?.serviceFee || 0);
+      const rescheduleFee = Number(pricing?.taxAmount || 0);
+      const totalCharged = Number(pricing?.totalAmount || 0);
+      const currency = pricing?.currency || 'USD';
+      const currencySymbol = currency === 'USD' ? '$' : `${currency} `;
+      const accommodationTitle = firstItem?.productName || 'Accommodation';
+      const unitType = firstItem?.unitName || firstItem?.unitCode || 'Unit';
+      const accommodationAddress =
+        firstItem?.productDescription || "America's Outdoor Adventure Park";
+      const accommodationImage =
+        firstItem?.productImage ||
+        'https://dummyimage.com/88x56/e5e7eb/9ca3af.png&text=AOAP';
+      const supportPhone = this.config.get<string>('SUPPORT_PHONE_NO') || '';
+
+      if (cartSnapshot?.sessionToken) {
+        const successUrl = webBaseUrl
+          ? `${webBaseUrl.replace(/\/$/, '')}/booking-confirmation?session_id={CHECKOUT_SESSION_ID}`
+          : undefined;
+        const cancelUrl = webBaseUrl
+          ? `${webBaseUrl.replace(/\/$/, '')}/checkout-page?payment=failed&cart_id=${dto.cartId}`
+          : undefined;
+
+        const checkoutPayload = {
+          cartId: String(dto.cartId),
+          sessionToken: String(cartSnapshot.sessionToken),
+          ...(successUrl ? { successUrl } : {}),
+          ...(cancelUrl ? { cancelUrl } : {}),
+        };
+        const candidateEndpoints = [
+          `${paymentServiceUrl.replace(/\/$/, '')}/api/payment/create-checkout-session`,
+          `${paymentServiceUrl.replace(/\/$/, '')}/create-checkout-session`,
+        ];
+
+        for (const endpoint of candidateEndpoints) {
+          try {
+            const checkoutRes = await axios.post(endpoint, checkoutPayload, {
+              timeout: 10000,
+              headers: { 'Content-Type': 'application/json' },
+            });
+            const checkoutUrl = checkoutRes?.data?.checkoutUrl;
+            if (checkoutUrl) {
+              stripeCheckoutUrl = checkoutUrl;
+              break;
+            }
+          } catch (error: any) {
+            this.logger.warn(
+              `Failed to create Stripe checkout URL via ${endpoint}: ${error?.response?.data?.message || error?.message || 'Unknown error'}`,
+              this.context,
+            );
+          }
+        }
+      } else {
+        this.logger.warn(
+          `Cart session token missing for cart ${dto.cartId}. Falling back to cart URL in email CTA.`,
+          this.context,
+        );
+      }
+
+      const formatMoney = (value: number) =>
+        Number(value || 0).toLocaleString('en-US', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      const roomChargesFmt = formatMoney(roomCharges);
+      const memberDiscountFmt = formatMoney(memberDiscount);
+      const cleaningFeeFmt = formatMoney(cleaningFee);
+      const rescheduleFeeFmt = formatMoney(rescheduleFee);
+      const totalChargedFmt = formatMoney(totalCharged);
+
+      const emailContent = `
+        <html>
+          <body style="font-family: Arial, sans-serif; background-color: #efefef; margin: 0; padding: 16px; color: #2d2d2d;">
+            <div style="max-width: 620px; margin: 0 auto; background: #ffffff; border: 1px solid #e7e7e7;">
+              <div style="padding: 18px 22px;">
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Booking confirmation</p>
+                <h1 style="margin: 0; font-size: 47px; line-height: 1.03; font-weight: 700; color: #2b2b2b;">Your cart<br/>is <span style="color:#f5a623; font-style: italic;">updated.</span></h1>
+                <p style="margin: 11px 0 16px 0; font-size: 12px; color: #7a7a7a; line-height: 1.45;">Hello {{firstName}}, your guest details were added successfully. Please review your cart and complete payment.</p>
+
+                <div style="border: 1px solid #ececec; border-radius: 6px; padding: 11px 12px; margin-bottom: 9px;">
+                  <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                    <tr>
+                      <td style="width: 44%; padding: 0 6px 0 0; vertical-align: top;">
+                        <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Check-in</p>
+                        <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">{{checkInDate}}</p>
+                      </td>
+                      <td style="width: 12%; text-align:center; vertical-align: middle;">
+                        <span style="display:inline-block; background:#f5a623; color:#fff; font-size:10px; font-weight:700; padding:4px 8px; border-radius:999px;">{{stayNights}} nights</span>
+                      </td>
+                      <td style="width: 44%; padding: 0 0 0 6px; text-align: right; vertical-align: top;">
+                        <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Check-out</p>
+                        <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">{{checkOutDate}}</p>
+                      </td>
+                    </tr>
+                  </table>
+                </div>
+
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Your accommodation</p>
+                <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
+                  <tr>
+                    <td style="width: 88px; vertical-align: top;"><img src="{{accommodationImage}}" alt="Accommodation" style="width: 78px; height: 54px; object-fit: cover; border:1px solid #ececec; border-radius: 2px;" /></td>
+                    <td style="vertical-align: top;">
+                      <p style="margin: 0; font-size: 20px; font-weight: 700; color: #2a2a2a; line-height:1.1;">{{accommodationTitle}}</p>
+                      <p style="margin: 3px 0 0 0; font-size: 11px; color: #8b8b8b; line-height:1.35;">{{accommodationAddress}}</p>
+                      <p style="margin: 5px 0 0 0; font-size: 11px; font-weight: 700; color: #f5a623; text-transform: uppercase;">UNIT : {{unitType}}</p>
+                    </td>
+                  </tr>
+                </table>
+
+                <div style="border: 1px solid #ececec; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px;">
+                  <table style="width: 100%; border-collapse: collapse;">
+                    <tr>
+                      <td style="width:33.33%; border-right:1px solid #efefef;">
+                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Guests</p>
+                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{totalGuests}} Total</p>
+                      </td>
+                      <td style="width:33.33%; padding-left:10px; border-right:1px solid #efefef;">
+                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Rooms</p>
+                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{roomCount}} Room(s)</p>
+                      </td>
+                      <td style="width:33.33%; padding-left:10px;">
+                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Guest Contact</p>
+                        <p style="margin:3px 0 0 0; font-size:12px; font-weight:700;">{{phone}}</p>
+                      </td>
+                    </tr>
+                  </table>
+                </div>
+
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Booking summary</p>
+                <table style="width:100%; border-collapse: collapse; margin-bottom: 12px;">
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Room Charge</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{roomCharges}}</td></tr>
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Member Discount</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px; color:#22c55e;">-{{currencySymbol}}{{memberDiscount}}</td></tr>
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Cleaning Fee</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{cleaningFee}}</td></tr>
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Reschedule Fee</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{rescheduleFee}}</td></tr>
+                  <tr><td style="padding:10px 0 0 0; font-size:28px; font-weight:700;">Total Charged</td><td style="padding:10px 0 0 0; text-align:right; font-size:30px; font-weight:700;">{{currencySymbol}}{{totalCharged}}</td></tr>
+                </table>
+
+                <div style="background:#f9f6ef; border-left:4px solid #f5a623; padding:10px 12px; margin: 8px 0 14px 0;">
+                  <table style="width:100%; border-collapse:collapse;">
+                    <tr>
+                      <td style="font-size:13px; color:#5b5b5b;"><strong>Questions about your stay?</strong><br/><span style="font-size:12px;">For early check-in, amenities, or special requests</span></td>
+                    <td style="text-align:right; color:#f5a623; font-size:12px; font-weight:700;">{{supportPhone}}</td>
+                    </tr>
+                  </table>
+                </div>
+
+                <table style="width:100%; border-collapse:collapse;">
+                  <tr>
+                    <td style="padding-right:6px;"><a href="{{stripeCheckoutUrl}}" style="display:block; text-align:center; background:#f5a623; color:#fff; text-decoration:none; font-size:11px; font-weight:700; letter-spacing:.3px; padding:10px 8px;">PAY NOW</a></td>
+                    <td style="padding-left:6px;"><a href="{{directionsUrl}}" style="display:block; text-align:center; background:#f2f2f2; color:#7a7a7a; text-decoration:none; font-size:11px; font-weight:700; letter-spacing:.3px; padding:10px 8px; border:1px solid #e5e5e5;">GET DIRECTIONS</a></td>
+                  </tr>
+                </table>
+              </div>
+            </div>
+          </body>
+        </html>
+      `;
 
       const notificationPayload = {
         to: [dto.email],
         type: 'EMAIL',
         subject: 'Guest Information Added to Cart',
-        content: `
-          <html>
-            <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-              <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-                <h2 style="color: #2c3e50;">Guest Information Confirmed</h2>
-                <p>Hello {{firstName}},</p>
-                <p>Your guest information has been successfully added to your cart.</p>
-                <p><strong>Email:</strong> {{email}}</p>
-                <p><strong>Phone:</strong> {{phone}}</p>
-                <p>You can proceed with your booking. If you need to make any changes, please update your information in the cart.</p>
-                <br>
-                <p>Best regards,<br>The Team</p>
-              </div>
-            </body>
-          </html>
-        `,
+        content: emailContent,
         keywords: {
           firstName: dto.firstName,
+          lastName: dto.lastName,
+          cartId: dto.cartId,
           email: dto.email,
           phone: dto.phone || '',
+          paymentUrl: paymentUrl,
+          stripeCheckoutUrl,
+          directionsUrl,
+          checkInDate,
+          checkOutDate,
+          stayNights: String(stayNights || 0),
+          roomCount: String(roomCount),
+          totalGuests: String(totalGuests || 0),
+          roomCharges: roomChargesFmt,
+          memberDiscount: memberDiscountFmt,
+          cleaningFee: cleaningFeeFmt,
+          rescheduleFee: rescheduleFeeFmt,
+          totalCharged: totalChargedFmt,
+          currency,
+          currencySymbol,
+          accommodationTitle,
+          accommodationAddress,
+          accommodationImage,
+          unitType,
+          supportPhone,
         },
+        withGeneralTemplate: true,
+        sendNotificationTo: NotificationSendTypeEnum.CLIENT,        
       };
 
       this.logger.log(
