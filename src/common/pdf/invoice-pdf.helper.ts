@@ -17,16 +17,118 @@ export class InvoicePdfHelper {
       if (!d) return 'N/A';
       const date = new Date(d);
       if (Number.isNaN(date.getTime())) return 'N/A';
-      return date.toLocaleDateString('en-US');
+      const day = String(date.getDate()).padStart(2, '0');
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const year = String(date.getFullYear());
+      return `${day}/${month}/${year}`;
+    };
+    const fmtShortUpperDate = (d: Date | string | null | undefined) => {
+      if (!d) return 'N/A';
+      const date = new Date(d);
+      if (Number.isNaN(date.getTime())) return 'N/A';
+      const month = date
+        .toLocaleDateString('en-US', { month: 'short' })
+        .toUpperCase();
+      const day = String(date.getDate()).padStart(2, '0');
+      const year = date.getFullYear();
+      return `${month} ${day}, ${year}`;
+    };
+    const fmtTime = (
+      t: Date | string | null | undefined,
+      fallback: string,
+    ): string => {
+      if (!t) return fallback;
+      const date = new Date(t);
+      if (Number.isNaN(date.getTime())) return fallback;
+      return date.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      });
+    };
+    /** Header row dates — matches reference: March 2, 2026 */
+    const fmtHeaderLongDate = (d: Date | string | null | undefined) => {
+      if (!d) return 'N/A';
+      const date = new Date(d);
+      if (Number.isNaN(date.getTime())) return 'N/A';
+      return date.toLocaleDateString('en-US', {
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric',
+      });
+    };
+    const systemGeneratedAtLine = (includeTime: boolean) => {
+      const when = new Date();
+      const datePart = fmtShortUpperDate(when);
+      if (!includeTime) return `System generated on ${datePart}`;
+      const timePart = when.toLocaleString('en-US', {
+        timeZone: 'America/Chicago',
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      });
+      return `System generated on ${datePart} · ${timePart} CST`;
+    };
+    const fmtInvoiceDatePart = (d: Date | string | null | undefined) => {
+      if (!d) return '00000000';
+      const date = new Date(d);
+      if (Number.isNaN(date.getTime())) return '00000000';
+      const year = String(date.getFullYear());
+      const month = String(date.getMonth() + 1).padStart(2, '0');
+      const day = String(date.getDate()).padStart(2, '0');
+      return `${year}${month}${day}`;
+    };
+    const fmtMoney = (value: number, currencyCode?: string) => {
+      if ((currencyCode || '').toUpperCase() === 'USD') return `$ ${value.toFixed(2)}`;
+      const code = currencyCode || '';
+      return `${code} ${value.toFixed(2)}`.trim();
     };
 
     const bookingCode = bookingDetail.bookingCode || bookingDetail.bookingId;
+    const invoiceDatePart = fmtInvoiceDatePart(new Date());
+    const invoiceNumber = `INV-${invoiceDatePart}-${bookingCode}`;
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
     const currency = bookingDetail.pricing?.currency || 'USD';
     const subtotal = Number(bookingDetail.pricing?.subtotal || 0);
     const taxAmount = Number(bookingDetail.pricing?.taxAmount || 0);
     const totalAmount = Number(bookingDetail.totalAmount || 0);
     const invoiceItems = this.extractInvoiceItems(bookingDetail);
+    const taxPercent = subtotal > 0 ? Number(((taxAmount / subtotal) * 100).toFixed(1)) : 0;
+    const isPaid = this.isBookingPaid(bookingDetail);
+    const amountButtonText = isPaid ? 'Paid' : `Pay ${fmtMoney(totalAmount, currency)}`;
+    const paymentUrl = this.resolvePaymentUrl(bookingDetail);
+    const checkInTime = fmtTime(bookingDetail?.checkInDate, '3:00 PM');
+    const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
+    const billedToPhone =
+      bookingDetail?.guest?.mobile ||
+      bookingDetail?.phone ||
+      guest?.mobile ||
+      '';
+    const billedToEmail =
+      bookingDetail?.guest?.email ||
+      bookingDetail?.email ||
+      guest?.email ||
+      '';
+    const addressParts = [
+      bookingDetail?.billingAddress,
+      bookingDetail?.address,
+      bookingDetail?.guest?.address,
+      bookingDetail?.guest?.addressLine1,
+      bookingDetail?.guest?.addressLine2,
+      bookingDetail?.guest?.city,
+      bookingDetail?.guest?.state,
+      bookingDetail?.guest?.postalCode,
+      bookingDetail?.guest?.country,
+    ]
+      .map((v) => String(v || '').trim())
+      .filter(Boolean);
+    const billedToAddress = addressParts.join(', ');
+    const hasGuestProfileDetails =
+      Boolean((guestName || '').trim()) ||
+      Boolean((billedToPhone || '').trim()) ||
+      Boolean((billedToEmail || '').trim()) ||
+      Boolean((billedToAddress || '').trim());
 
     return await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
@@ -44,124 +146,201 @@ export class InvoicePdfHelper {
           .text(`-- ${pageNo} of ${totalPages} --`, 0, 790, { align: 'center' });
       };
 
+      const ACCENT_ORANGE = '#F5A623';
+      const LABEL_GRAY = '#9CA3AF';
+      const BODY_GRAY = '#4B5563';
+      const TOP_BAR_H = 7;
+      doc.rect(0, 0, doc.page.width, TOP_BAR_H).fill(ACCENT_ORANGE);
+
+      const Y0 = 40 + TOP_BAR_H;
+
+      doc.fillColor('#000000').font('Helvetica-Bold').fontSize(32).text('Invoice', 40, Y0);
+      doc.font('Helvetica').fontSize(14).text(`#${invoiceNumber}`, 40, Y0 + 40);
       if (logoBuffer) {
-        // Logo at top-left similar to reference invoice.
-        doc.image(logoBuffer, 60, 30, { fit: [140, 60] });
+        doc.image(logoBuffer, 430, Y0 - 2, { fit: [118, 46], align: 'right' });
       }
-      doc.fontSize(18).text('INVOICE', 430, 45, { align: 'right', width: 120 });
 
-      doc
-        .fontSize(10)
-        .text("America's Outdoor Adventure Park", 40, 92)
-        .text('(888) 660-4620')
-        .text('42162 OK-127')
-        .text('Jay, Oklahoma, 74346')
-        .text('US')
-        .text('www.aoapark.com');
+      const divider1Y = Y0 + 74;
+      doc.moveTo(40, divider1Y).lineTo(555, divider1Y).stroke('#E5E7EB');
 
+      const metaTop = Y0 + 92;
+      const metaVal = Y0 + 108;
+      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica').text('Title', 40, metaTop);
+      doc.fontSize(14).fillColor('#000000').font('Helvetica-Bold').text('Billing Invoice', 40, metaVal);
+
+      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica').text('Issue Date', 332, metaTop);
+      doc.fontSize(11).fillColor('#000000').font('Helvetica-Bold').text(fmtHeaderLongDate(new Date()), 332, metaVal, {
+        width: 114,
+      });
+      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica').text('Due Date', 448, metaTop);
+      doc.fontSize(11).fillColor('#000000').font('Helvetica-Bold').text(
+        fmtHeaderLongDate(bookingDetail.checkInDate || new Date()),
+        448,
+        metaVal,
+        { width: 110 },
+      );
+
+      const fromTop = Y0 + 148;
+      const fromNameY = Y0 + 165;
+      const fromAddrStart = Y0 + 184;
+      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica-Bold').text('FROM', 40, fromTop);
       doc
-        .fontSize(10)
-        .text('Invoice No', 360, 92)
+        .fontSize(14)
+        .fillColor('#000000')
         .font('Helvetica-Bold')
-        .text(`INV-${bookingCode}`, 430, 92)
-        .font('Helvetica')
-        .text('Issue Date', 360, 112)
-        .text(fmtDate(new Date()), 430, 112)
-        .text('Due Date', 360, 132)
-        .text(fmtDate(bookingDetail.checkInDate), 430, 132)
-        .font('Helvetica-Bold')
-        .text(`Pay ${currency} ${totalAmount.toFixed(2)}`, 360, 156, {
-          width: 180,
+        .text("America's Outdoor Adventure Park", 40, fromNameY);
+      doc.font('Helvetica').fontSize(11).fillColor(BODY_GRAY).text('42162 OK-127', 40, fromAddrStart);
+      doc.text('Jay, Oklahoma 74346, US', 40, fromAddrStart + 16);
+      doc.text('(888) 660-4620', 40, fromAddrStart + 32);
+      doc.text('www.aoapark.com', 40, fromAddrStart + 48);
+
+      if (hasGuestProfileDetails) {
+        doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica-Bold').text('FROM', 455, fromTop, {
+          width: 100,
           align: 'right',
-        })
-        .font('Helvetica');
+        });
 
-      doc.moveTo(40, 190).lineTo(555, 190).stroke('#d0d0d0');
-      doc.fontSize(11).font('Helvetica-Bold').text('Billed to', 40, 200);
-      doc.font('Helvetica').fontSize(10);
-      doc.text(guestName, 40, 218);
-      doc.text(guest.mobile || 'N/A');
-      doc.text(guest.email || 'N/A');
+        if ((guestName || '').trim()) {
+          doc
+            .fontSize(14)
+            .fillColor('#000000')
+            .font('Helvetica-Bold')
+            .text(guestName, 355, fromNameY, {
+              width: 200,
+              align: 'right',
+            });
+        }
 
-      let y = 285;
-      const col = { item: 40, price: 320, qty: 390, tax: 445, sub: 500 };
-      doc.fontSize(9).font('Helvetica-Bold');
+        doc.font('Helvetica').fontSize(11).fillColor(BODY_GRAY);
+        let guestY = fromAddrStart;
+        if (billedToPhone) {
+          doc.text(billedToPhone, 355, guestY, { width: 200, align: 'right' });
+          guestY += 16;
+        }
+        if (billedToEmail) {
+          doc.text(billedToEmail, 355, guestY, { width: 200, align: 'right' });
+          guestY += 16;
+        }
+        if (billedToAddress) {
+          doc.text(billedToAddress, 355, guestY, { width: 200, align: 'right' });
+        }
+      }
+
+      const tableDividerY = fromAddrStart + 80;
+      doc.moveTo(40, tableDividerY).lineTo(555, tableDividerY).stroke('#E5E7EB');
+
+      let y = tableDividerY + 22;
+      const col = { item: 50, qty: 330, price: 420, sub: 490 };
+      doc.rect(40, y - 10, 515, 36).fillAndStroke('#fafafa', '#efefef');
+      doc.fillColor('#9ea4b1').fontSize(9).font('Helvetica-Bold');
       doc.text('ITEM NAME', col.item, y);
-      doc.text('PRICE', col.price, y, { width: 60, align: 'right' });
       doc.text('QTY', col.qty, y, { width: 35, align: 'right' });
-      doc.text('TAX', col.tax, y, { width: 45, align: 'right' });
+      doc.text('PRICE', col.price, y, { width: 60, align: 'right' });
       doc.text('SUBTOTAL', col.sub, y, { width: 55, align: 'right' });
-      doc.moveTo(40, y + 14).lineTo(555, y + 14).stroke('#d0d0d0');
-      y += 22;
-      doc.font('Helvetica').fontSize(9);
+      y += 38;
+      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(12);
 
       for (const it of invoiceItems) {
-        doc.text(it.name, col.item, y, { width: 255 });
-        doc.text(`${currency} ${it.price.toFixed(2)}`, col.price, y, {
+        doc.text(it.name, col.item, y, { width: 210 });
+        doc.text(`${it.qty}`, col.qty, y, { width: 35, align: 'right' });
+        doc.text(`${fmtMoney(it.price, currency)}`, col.price, y, {
           width: 60,
           align: 'right',
         });
-        doc.text(`${it.qty}`, col.qty, y, { width: 35, align: 'right' });
-        doc.text(`${it.taxPercent}%`, col.tax, y, { width: 45, align: 'right' });
-        doc.text(`${currency} ${it.subtotal.toFixed(2)}`, col.sub, y, {
+        doc.text(`${fmtMoney(it.subtotal, currency)}`, col.sub, y, {
           width: 55,
           align: 'right',
         });
-        y += 18;
+        y += 28;
       }
 
-      y += 10;
-      doc.moveTo(320, y).lineTo(555, y).stroke('#d0d0d0');
-      y += 8;
-      doc.fontSize(10).text('Subtotal', 360, y);
-      doc.text(`${currency} ${subtotal.toFixed(2)}`, 480, y, {
-        width: 75,
+      doc.moveTo(40, y - 4).lineTo(555, y - 4).stroke('#ececec');
+      doc.font('Helvetica').fontSize(10).fillColor('#6f7583');
+      doc.text('Subtotal', 40, y + 14);
+      doc.text(`${fmtMoney(subtotal, currency)}`, 460, y + 14, {
+        width: 95,
         align: 'right',
       });
-      y += 18;
-      doc.text('Tax', 360, y);
-      doc.text(`${currency} ${taxAmount.toFixed(2)}`, 480, y, {
-        width: 75,
+      doc.font('Helvetica').fontSize(10).fillColor('#6f7583');
+      doc.text(`Oklahoma Sales Tax (${taxPercent}% On ${Math.round(subtotal)})`, 40, y + 44);
+      doc.text(`${fmtMoney(taxAmount, currency)}`, 460, y + 44, {
+        width: 95,
         align: 'right',
       });
-      y += 18;
-      doc.font('Helvetica-Bold').text('Amount Due', 360, y);
-      doc.text(`${currency} ${totalAmount.toFixed(2)}`, 480, y, {
-        width: 75,
+      doc.font('Helvetica-Bold').fontSize(10).fillColor('#21262f');
+      doc.text('Total Amount Due (USD)', 40, y + 76);
+      doc.text(`${fmtMoney(totalAmount, currency)}`, 460, y + 76, {
+        width: 95,
         align: 'right',
       });
-      doc.font('Helvetica');
 
-      y += 34;
-      doc.fontSize(10).font('Helvetica-Bold').text('Terms & Notes:', 40, y);
-      y += 16;
+      const buttonX = 406;
+      const buttonY = y + 116;
+      const buttonW = 149;
+      const buttonH = 40;
+      doc
+        .rect(buttonX, buttonY, buttonW, buttonH)
+        .fill(isPaid ? '#12B76A' : '#E40046');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(11)
+        .fillColor('#ffffff')
+        .text(amountButtonText, buttonX, buttonY + 14, {
+          width: buttonW,
+          align: 'center',
+        });
+      if (!isPaid && paymentUrl) {
+        doc.link(buttonX, buttonY, buttonW, buttonH, paymentUrl);
+      }
+
+      const noteY = buttonY + 58;
+      doc.rect(40, noteY, 515, 82).fill('#FFFBEF');
+      doc.rect(40, noteY, 3, 82).fill('#F6A623');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(12)
+        .fillColor('#202124')
+        .text('Note:', 56, noteY + 14);
       doc
         .font('Helvetica')
         .fontSize(8)
+        .fillColor('#6b7280')
         .text(
-          'Payment is due as per booking terms. Cancellation and property policies apply as defined by AOAP.',
-          40,
-          y,
-          { width: 515 },
+          'There will be a late payment fee of 10% per annum calculated daily for payments made after the due date',
+          56,
+          noteY + 36,
+          { width: 478 },
         );
-      y += 24;
-      doc.text(
-        `Booking: ${bookingCode} | Check-in: ${fmtDate(
-          bookingDetail.checkInDate,
-        )} | Check-out: ${fmtDate(bookingDetail.checkOutDate)} | Guests: ${
-          bookingDetail.totalGuests || 0
-        }`,
-        40,
-        y,
-        { width: 515 },
-      );
+
+      const footerTop = noteY + 104;
+      doc.moveTo(40, footerTop).lineTo(555, footerTop).stroke('#ececec');
+      doc
+        .font('Helvetica-Bold')
+        .fontSize(10)
+        .fillColor('#202124')
+        .text("America's Outdoor Adventure Park", 40, footerTop + 18);
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor('#98a1ad')
+        .text('42162 OK-127 · Jay, Oklahoma 74346 · (888) 660-4620 · aoapark.com', 40, footerTop + 44);
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor('#98a1ad')
+        .text(`Check-in: ${checkInTime}  |  Check-out: ${checkOutTime}`, 40, footerTop + 54);
+      doc
+        .font('Helvetica')
+        .fontSize(8)
+        .fillColor('#98a1ad')
+        .text(systemGeneratedAtLine(false), 40, footerTop + 66);
       drawFooter();
 
       pageNo += 1;
       doc.addPage();
-      doc.font('Helvetica-Bold').fontSize(12).text('Terms & Notes:');
+      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(12).text('Terms & Notes:');
       doc.moveDown(0.6);
-      doc.font('Helvetica').fontSize(9);
+      doc.fillColor('#9aa0a6').font('Helvetica').fontSize(9).lineGap(2);
       doc.text(
         'The following terms and conditions govern the provision of services and/or goods by AOAP OPERATIONS LLC ("the Company") to the recipient of this invoice ("the Client"). By accepting these services and/or goods, the Client agrees to be bound by these terms and conditions in their entirety.',
       );
@@ -171,7 +350,7 @@ export class InvoicePdfHelper {
       );
       doc.moveDown(0.5);
       doc.text(
-        'Late Payment Fee: For any balance not paid within ten (10) days of the applicable due date, a late payment fee of 1% of the total balance per day will be charged, with a maximum cumulative late payment fee of 10% of the total balance.',
+        '   • Late Payment Fee: For any balance not paid within ten (10) days of the applicable due date, a late payment fee of 1% of the total balance per day will be charged, with a maximum cumulative late payment fee of 10% of the total balance.',
       );
       doc.moveDown(0.5);
       doc.text(
@@ -179,19 +358,23 @@ export class InvoicePdfHelper {
       );
       doc.moveDown(0.5);
       doc.text(
-        '3. Cancellation Policy: Cancellation policies vary based on the type of accommodation booked.',
+        '3. Cancellation Policy:',
       );
       doc.moveDown(0.5);
       doc.text(
-        'Dry and Wet Cabins: Cancellation 30 days or more from arrival: Full refund of the initial 25% deposit. Cancellation 29 days or less from arrival: Cabin put back in inventory. If it re-rents, full refund minus a $50 cancellation fee. If it does not re-rent, the full amount is forfeited.',
+        'Cancellation policies vary based on the type of accommodation booked:',
       );
       doc.moveDown(0.5);
       doc.text(
-        'RV Sites: Cancellation 14 days or more from arrival: Full refund of the initial 25% deposit. Cancellation 13 days or less from arrival: Site put back in inventory. If it re-rents, full refund. If it does not re-rent, 75% of the total amount is refundable (25% deposit retained).',
+        '   • Dry and Wet Cabins: Cancellation 30 days or more from arrival: Full refund of the initial 25% deposit. Cancellation 29 days or less from arrival: Cabin put back in inventory. If it re-rents, full refund minus a $50 cancellation fee. If it does not re-rent, the full amount is forfeited.',
       );
       doc.moveDown(0.5);
       doc.text(
-        'Primitive Camp Sites: Can cancel at any time. Reservation Transfers: Reservations for Cabins and RV Sites are transferable if the reservation information is updated and a new credit card is put on file.',
+        '   • RV Sites: Cancellation 14 days or more from arrival: Full refund of the initial 25% deposit. Cancellation 13 days or less from arrival: Site put back in inventory. If it re-rents, full refund. If it does not re-rent, 75% of the total amount is refundable (25% deposit retained).',
+      );
+      doc.moveDown(0.5);
+      doc.text(
+        '   • Primitive Camp Sites: Can cancel at any time. Reservation Transfers: Reservations for Cabins and RV Sites are transferable if the reservation information is updated and a new credit card is put on file.',
       );
       doc.moveDown(0.5);
       doc.text(
@@ -205,9 +388,9 @@ export class InvoicePdfHelper {
 
       pageNo += 1;
       doc.addPage();
-      doc.font('Helvetica-Bold').fontSize(12).text('Additional Conditions');
+      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(12).text('Additional Conditions');
       doc.moveDown(0.6);
-      doc.font('Helvetica').fontSize(9);
+      doc.fillColor('#9aa0a6').font('Helvetica').fontSize(9).lineGap(2);
       doc.text(
         '5. No Chargebacks: The Client irrevocably agrees not to initiate any chargeback or dispute with their credit card company or bank regarding the payments made for the services and/or goods provided by the Company, except in cases of clear and demonstrable fraud directly attributable to the Company. The Client acknowledges that initiating an unwarranted chargeback will result in additional administrative fees and potential legal action to recover the disputed funds and associated costs. By accepting these terms, the Client waives their right to initiate a chargeback for reasons other than the aforementioned fraud.',
       );
@@ -249,9 +432,10 @@ export class InvoicePdfHelper {
       );
       doc.moveDown(1.2);
       doc
-        .font('Helvetica-Oblique')
+        .font('Helvetica')
         .fontSize(8)
-        .text(`Generated on ${new Date().toLocaleString('en-US')} CST`, 40, undefined, {
+        .fillColor('#98a1ad')
+        .text(systemGeneratedAtLine(true), 40, undefined, {
           width: 515,
         });
       drawFooter();
@@ -351,9 +535,9 @@ export class InvoicePdfHelper {
             ? String(preferredUnitName)
             : normalizeUnitDisplay(rawUnitCode);
 
-        // Match your requested display format: product + "Unit: <code>" on next line.
+        // Keep unit on the same line to match invoice style.
         const displayName = unitDisplay
-          ? `${productName}\nUnit: ${unitDisplay}`
+          ? `${productName}  Unit: ${unitDisplay}`
           : productName;
 
         return {
@@ -378,5 +562,62 @@ export class InvoicePdfHelper {
       taxPercent,
       subtotal: Number(perUnit.toFixed(2)),
     }));
+  }
+
+  private static isBookingPaid(bookingDetail: any): boolean {
+    const normalize = (v: unknown) => String(v || '').toUpperCase();
+    const paidStatuses = ['COMPLETED', 'SUCCESS', 'PAID', 'FULLY_PAID'];
+
+    const statusValues: string[] = [
+      normalize(bookingDetail?.status),
+      normalize(bookingDetail?.paymentStatus),
+      normalize(bookingDetail?.bookingStatus),
+    ];
+
+    if (statusValues.some((s) => paidStatuses.includes(s))) return true;
+
+    const payments = Array.isArray(bookingDetail?.payments) ? bookingDetail.payments : [];
+    let totalPaid = 0;
+    for (const p of payments) {
+      if (!p) continue;
+      const isActive = p.isActive == null || Boolean(p.isActive);
+      const ps = normalize((p as any).status || (p as any).paymentStatus);
+      const amount = Number((p as any).amount || 0);
+      if (isActive && paidStatuses.includes(ps)) {
+        if (amount > 0) totalPaid += amount;
+        else return true;
+      }
+    }
+
+    // Fallback: mark paid when completed payment amount covers total.
+    const totalAmount = Number(bookingDetail?.totalAmount || 0);
+    if (totalAmount > 0 && totalPaid >= totalAmount) {
+      return true;
+    }
+
+    return false;
+  }
+
+  private static resolvePaymentUrl(bookingDetail: any): string | undefined {
+    const candidates: unknown[] = [
+      bookingDetail?.stripeCheckoutUrl,
+      bookingDetail?.paymentUrl,
+      bookingDetail?.checkoutUrl,
+      bookingDetail?.paymentLink,
+      bookingDetail?.payments?.[0]?.checkoutUrl,
+      bookingDetail?.payments?.[0]?.paymentUrl,
+      bookingDetail?.payments?.[0]?.paymentLink,
+      bookingDetail?.payment?.checkoutUrl,
+      bookingDetail?.payment?.paymentUrl,
+      bookingDetail?.payment?.paymentLink,
+      bookingDetail?.checkoutSession?.checkoutUrl,
+      bookingDetail?.checkoutSession?.url,
+    ];
+
+    for (const c of candidates) {
+      const raw = String(c || '').trim();
+      if (/^https?:\/\//i.test(raw)) return raw;
+    }
+    return undefined;
   }
 }
