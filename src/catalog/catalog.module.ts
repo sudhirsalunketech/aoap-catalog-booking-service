@@ -4,9 +4,10 @@ import { FiltersModule } from '@/catalog/filters/filters.module';
 import { PricingModule } from '@/catalog/pricing/pricing.module';
 import { ProductCatalogModule, S3Module } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
+import { ProductModule } from './product/product.module';
 
 @Module({
-  imports: [ProductCatalogModule, S3Module, PricingModule, FiltersModule],
+  imports: [ProductCatalogModule, S3Module, PricingModule, FiltersModule, ProductModule],
   controllers: [ProductCatalogController],
   providers: [ProductCatalogService],
   exports: [ProductCatalogService], // optional, only if used in another module
