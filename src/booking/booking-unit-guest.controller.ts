@@ -8,7 +8,6 @@ import {
   Put,
   BadRequestException,
   Query,
-  UseGuards,
   UnauthorizedException,
   Req,
 } from '@nestjs/common';
@@ -18,9 +17,7 @@ import {
   ApiQuery,
   ApiResponse,
   ApiTags,
-  ApiBearerAuth,
 } from '@nestjs/swagger';
-import { AuthGuard } from '@nestjs/passport';
 import type { Request } from 'express';
 import {
   BookingGuest,
@@ -40,10 +37,35 @@ export class BookingUnitGuestController {
     private readonly logger: WinstonLogger,
   ) {}
 
+  private getGuestIdFromBearerToken(req: Request): string | undefined {
+    const authHeader = req.headers.authorization;
+    const bearerToken = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+
+    if (!bearerToken?.startsWith('Bearer ')) {
+      return undefined;
+    }
+
+    const token = bearerToken.slice('Bearer '.length);
+    const payloadPart = token.split('.')[1];
+    if (!payloadPart) {
+      return undefined;
+    }
+
+    try {
+      const normalizedPayload = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+      const paddedPayload =
+        normalizedPayload + '='.repeat((4 - (normalizedPayload.length % 4)) % 4);
+      const decodedPayload = Buffer.from(paddedPayload, 'base64').toString('utf-8');
+      const payload = JSON.parse(decodedPayload) as { sub?: string | number };
+      return payload.sub?.toString();
+    } catch {
+      return undefined;
+    }
+  }
+
   // Single or multiple guests → /api/booking/units/guests (bookingUnitId in body)
   @Post('guests')
   @HttpCode(HttpStatus.CREATED)
-
   @ApiOperation({
     summary: 'Add guest(s) to booking unit',
     description:
@@ -109,7 +131,7 @@ export class BookingUnitGuestController {
     @Req() req: Request,
     @Body() body: CreateBookingGuestDto | CreateBookingGuestDto[],
   ): Promise<BookingGuest | BookingGuest[]> {
-    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+    const guestId = this.getGuestIdFromBearerToken(req);
     if (!guestId) {
       throw new UnauthorizedException('User not identified from token');
     }
@@ -147,9 +169,13 @@ export class BookingUnitGuestController {
     if (!guestId) return 'system';
     try {
       const guest = await this.guestsRepo.validateUserById(guestId);
-      const firstName = (guest as any)?.profile?.firstName;
-      const lastName = (guest as any)?.profile?.lastName;
-      const email = (guest as any)?.email;
+      const guestRecord = guest as {
+        email?: string;
+        profile?: { firstName?: string; lastName?: string };
+      };
+      const firstName = guestRecord.profile?.firstName;
+      const lastName = guestRecord.profile?.lastName;
+      const email = guestRecord.email;
       const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
       if (fullName) return fullName;
       if (email) return email;
@@ -190,7 +216,7 @@ export class BookingUnitGuestController {
     @Req() req: Request,
     @Body() dto: UpdateBookingGuestDto,
   ): Promise<BookingGuest> {
-    const guestId = req.headers['x-aoap-sub'] as string | undefined;
+    const guestId = this.getGuestIdFromBearerToken(req);
     if (!dto.updatedBy) {
       dto.updatedBy = await this.resolveActorDisplay(guestId);
     }
