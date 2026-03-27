@@ -1,10 +1,10 @@
+import { BookingsModule, ExportModule } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
-import { AdminUpcomingBookingsService } from './admin-upcoming-bookings.service';
 import { AdminUpcomingBookingsController } from './admin-upcoming-bookings.controller';
-import { BookingsModule } from '@aoap/aoap-data-layer';
+import { AdminUpcomingBookingsService } from './admin-upcoming-bookings.service';
 
 @Module({
-  imports: [BookingsModule],
+  imports: [BookingsModule, ExportModule],
   providers: [AdminUpcomingBookingsService],
   controllers: [AdminUpcomingBookingsController],
   exports: [AdminUpcomingBookingsService],

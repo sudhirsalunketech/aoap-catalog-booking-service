@@ -1,8 +1,10 @@
 import {
+  CatalogProductMasterRepo,
   CatalogProductUnitRepo,
   ExportRepo,
   ExportRequestDto,
   FindAllProductUnitsDto,
+  GetProductMasterListDto,
   PrepareExportOptions,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -14,9 +16,32 @@ export class ProductService {
 
   constructor(
     private readonly productUnitRepo: CatalogProductUnitRepo,
+    private readonly productMasterRepo: CatalogProductMasterRepo,
     private readonly exportService: ExportRepo,
     private readonly logger: WinstonLogger,
   ) {}
+
+  async getProductMaster(dto: GetProductMasterListDto) {
+    this.logger.log('Attempting to get product master...', this.context, dto);
+
+    const result = await this.productMasterRepo.getProductMasterList(dto);
+
+    this.logger.log(
+      'Product master data retrieved successfully',
+      this.context,
+      {
+        count: result.data.length,
+        total: result.total,
+      },
+    );
+
+    return {
+      success: true,
+      message: 'Product master data retrieved successfully',
+      data: result.data,
+      total: result.total,
+    };
+  }
 
   async getProductUnits(dto: FindAllProductUnitsDto) {
     this.logger.log('Attempting to get product units...', this.context, dto);
