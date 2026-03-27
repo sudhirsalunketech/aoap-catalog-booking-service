@@ -344,7 +344,7 @@ export class CartService {
       const roomCharges = Number(pricing?.subtotal || 0);
       const memberDiscount = Number(pricing?.discountAmount || 0);
       const cleaningFee = Number(pricing?.serviceFee || 0);
-      const rescheduleFee = Number(pricing?.taxAmount || 0);
+      const taxAmount = Number(pricing?.taxAmount || 0);
       const totalCharged = Number(pricing?.totalAmount || 0);
       const currency = pricing?.currency || 'USD';
       const currencySymbol = currency === 'USD' ? '$' : `${currency} `;
@@ -352,9 +352,7 @@ export class CartService {
       const unitType = firstItem?.unitName || firstItem?.unitCode || 'Unit';
       const accommodationAddress =
         firstItem?.productDescription || "America's Outdoor Adventure Park";
-      const accommodationImage =
-        firstItem?.productImage ||
-        'https://dummyimage.com/88x56/e5e7eb/9ca3af.png&text=AOAP';
+      const accommodationImage = firstItem?.productImage || '';
       const supportPhone = this.config.get<string>('SUPPORT_PHONE_NO') || '';
 
       if (cartSnapshot?.sessionToken) {
@@ -409,8 +407,12 @@ export class CartService {
       const roomChargesFmt = formatMoney(roomCharges);
       const memberDiscountFmt = formatMoney(memberDiscount);
       const cleaningFeeFmt = formatMoney(cleaningFee);
-      const rescheduleFeeFmt = formatMoney(rescheduleFee);
+      const taxAmountFmt = formatMoney(taxAmount);
       const totalChargedFmt = formatMoney(totalCharged);
+      const taxPercent =
+        roomCharges > 0
+          ? Number(((taxAmount / roomCharges) * 100).toFixed(1))
+          : 0;
 
       const emailContent = `
         <html>
@@ -475,7 +477,7 @@ export class CartService {
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Room Charge</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{roomCharges}}</td></tr>
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Member Discount</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px; color:#22c55e;">-{{currencySymbol}}{{memberDiscount}}</td></tr>
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Cleaning Fee</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{cleaningFee}}</td></tr>
-                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Reschedule Fee</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{rescheduleFee}}</td></tr>
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Tax ({{taxPercent}}%)</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{taxAmount}}</td></tr>
                   <tr><td style="padding:10px 0 0 0; font-size:28px; font-weight:700;">Total Charged</td><td style="padding:10px 0 0 0; text-align:right; font-size:30px; font-weight:700;">{{currencySymbol}}{{totalCharged}}</td></tr>
                 </table>
 
@@ -522,7 +524,8 @@ export class CartService {
           roomCharges: roomChargesFmt,
           memberDiscount: memberDiscountFmt,
           cleaningFee: cleaningFeeFmt,
-          rescheduleFee: rescheduleFeeFmt,
+          taxAmount: taxAmountFmt,
+          taxPercent: String(taxPercent),
           totalCharged: totalChargedFmt,
           currency,
           currencySymbol,
