@@ -161,8 +161,6 @@ export class BookingUnitGuestController {
 
   @Put('guests')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Update a booking unit guest',
     description:
@@ -200,8 +198,6 @@ export class BookingUnitGuestController {
   }
 
   @Get('guests')
-  @UseGuards(AuthGuard('jwt'))
-  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'List guests by booking code',
     description:
