@@ -1,11 +1,14 @@
 import {
   CatalogProductMasterRepo,
   CatalogProductUnitRepo,
+  CreateProductUnitsDto,
+  DeleteProductUnitDto,
   ExportRepo,
   ExportRequestDto,
   FindAllProductUnitsDto,
   GetProductMasterListDto,
   PrepareExportOptions,
+  UpdateProductUnitDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -40,6 +43,56 @@ export class ProductService {
       message: 'Product master data retrieved successfully',
       data: result.data,
       total: result.total,
+    };
+  }
+
+  async createMultipleProductUnits(dto: CreateProductUnitsDto) {
+    this.logger.log('Attempting to create product units...', this.context, dto);
+
+    const result = await this.productUnitRepo.createProductUnits(dto);
+
+    this.logger.log('Product units created successfully', this.context, {
+      count: result.length,
+    });
+
+    return {
+      success: true,
+      message: 'Product units created successfully',
+      data: result,
+    };
+  }
+
+  async updateProductUnit(unitId: number, dto: UpdateProductUnitDto) {
+    this.logger.log('Attempting to update product units...', this.context, dto);
+
+    const result = await this.productUnitRepo.updateProductUnit(unitId, dto);
+
+    this.logger.log('Product units updated successfully', this.context, {
+      result,
+    });
+
+    return {
+      success: true,
+      message: 'Product units updated successfully',
+      data: result,
+    };
+  }
+
+  async deleteProductUnit(unitId: number) {
+    this.logger.log('Attempting to delete product unit...', this.context, {
+      unitId,
+    });
+
+    const result = await this.productUnitRepo.deleteProductUnit(unitId);
+
+    this.logger.log('Product unit deleted successfully', this.context, {
+      result,
+    });
+
+    return {
+      success: true,
+      message: 'Product unit deleted successfully',
+      data: result,
     };
   }
 
