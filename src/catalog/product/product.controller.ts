@@ -1,9 +1,21 @@
 import {
+  CreateProductUnitsDto,
   ExportRequestDto,
   FindAllProductUnitsDto,
   GetProductMasterListDto,
+  UpdateProductUnitDto,
 } from '@aoap/aoap-data-layer';
-import { Body, Controller, Get, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ProductService } from './product.service';
@@ -13,7 +25,7 @@ import { ProductService } from './product.service';
 export class ProductController {
   constructor(private readonly productService: ProductService) {}
 
-  @Get('masters')
+  @Get('')
   async getProductMaster(@Query() dto: GetProductMasterListDto) {
     return this.productService.getProductMaster(dto);
   }
@@ -21,6 +33,24 @@ export class ProductController {
   @Get('units')
   async getProductUnits(@Query() dto: FindAllProductUnitsDto) {
     return this.productService.getProductUnits(dto);
+  }
+
+  @Post('units/multiple')
+  async createProductUnits(@Body() dto: CreateProductUnitsDto) {
+    return this.productService.createMultipleProductUnits(dto);
+  }
+
+  @Put('units/:unitId')
+  async updateProductUnit(
+    @Param('unitId') unitId: number,
+    @Body() dto: UpdateProductUnitDto,
+  ) {
+    return this.productService.updateProductUnit(unitId, dto);
+  }
+
+  @Delete('units/:unitId')
+  async deleteProductUnit(@Param('unitId') unitId: number) {
+    return this.productService.deleteProductUnit(unitId);
   }
 
   @Post('units/export')
