@@ -82,8 +82,7 @@ export class BookingController {
     const guestIdFromHeader = Array.isArray(rawGuestIdHeader)
       ? rawGuestIdHeader[0]
       : rawGuestIdHeader;
-    let guestId =
-      guestIdFromUser ?? guestIdFromHeader?.toString();
+    let guestId = guestIdFromUser ?? guestIdFromHeader?.toString();
 
     if (!guestId) {
       const authHeader = req.headers['authorization'];
@@ -407,7 +406,10 @@ export class BookingController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async getMyBookings(
-    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
+    @Req()
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
     @Query('filter') filter?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
@@ -472,7 +474,8 @@ export class BookingController {
   })
   @ApiResponse({ status: 401, description: 'User not authenticated' })
   async getMyActiveUpcomingBookingCodes(
-    @Req() req: Request & {
+    @Req()
+    req: Request & {
       user?: { sub?: string | number; userId?: string | number };
     },
   ) {
@@ -570,7 +573,10 @@ export class BookingController {
   @ApiResponse({ status: 404, description: 'Guest not found or no bookings' })
   async getActiveAndUpcomingBookingsByGuestId(
     @Param('guestId') guestId: string,
-  ): Promise<{ active: UserBookingSummaryDto[]; upcoming: UserBookingSummaryDto[] }> {
+  ): Promise<{
+    active: UserBookingSummaryDto[];
+    upcoming: UserBookingSummaryDto[];
+  }> {
     const result = await this.bookingService.getUserBookings(guestId, {
       filter: 'all',
     });
@@ -881,7 +887,10 @@ export class BookingController {
   })
   async createBooking(
     @Body() dto: CreateBookingDto,
-    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
+    @Req()
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
   ): Promise<Booking> {
     const guestId = (req.user?.sub ?? req.user?.userId)?.toString();
 
@@ -1004,7 +1013,10 @@ export class BookingController {
   })
   async processPayment(
     @Body() dto: ProcessPaymentDto,
-    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
+    @Req()
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
   ): Promise<PaymentResponseDto> {
     const guestId = (req.user?.sub ?? req.user?.userId)?.toString();
 
@@ -1268,7 +1280,8 @@ export class BookingController {
   @ApiQuery({ name: 'limit', required: false, type: Number, example: 100 })
   @ApiResponse({
     status: 200,
-    description: 'Paginated list of special requests (data, total, page, limit)',
+    description:
+      'Paginated list of special requests (data, total, page, limit)',
     schema: {
       example: {
         data: [
@@ -1330,9 +1343,7 @@ export class BookingController {
       },
     },
   })
-  async generateLockCode(
-    @Body() body: BookingLockCodeDto,
-  ): Promise<{
+  async generateLockCode(@Body() body: BookingLockCodeDto): Promise<{
     status: 'success';
     booking_code: string;
     units: { booking_unit_id: string; lock_code: string }[];
@@ -1381,9 +1392,7 @@ export class BookingController {
       },
     },
   })
-  async updateLockCode(
-    @Body() body: BookingLockCodeDto,
-  ): Promise<{
+  async updateLockCode(@Body() body: BookingLockCodeDto): Promise<{
     status: 'success';
     booking_code: string;
     units: { booking_unit_id: string; lock_code: string }[];

@@ -11,7 +11,9 @@ export interface InvoicePdfInput {
 }
 
 export class InvoicePdfHelper {
-  static async createBookingInvoicePdf(input: InvoicePdfInput): Promise<Buffer> {
+  static async createBookingInvoicePdf(
+    input: InvoicePdfInput,
+  ): Promise<Buffer> {
     const { bookingDetail, guest, logoBuffer } = input;
     const fmtDate = (d: Date | string | null | undefined) => {
       if (!d) return 'N/A';
@@ -80,7 +82,8 @@ export class InvoicePdfHelper {
       return `${year}${month}${day}`;
     };
     const fmtMoney = (value: number, currencyCode?: string) => {
-      if ((currencyCode || '').toUpperCase() === 'USD') return `$ ${value.toFixed(2)}`;
+      if ((currencyCode || '').toUpperCase() === 'USD')
+        return `$ ${value.toFixed(2)}`;
       const code = currencyCode || '';
       return `${code} ${value.toFixed(2)}`.trim();
     };
@@ -94,9 +97,12 @@ export class InvoicePdfHelper {
     const taxAmount = Number(bookingDetail.pricing?.taxAmount || 0);
     const totalAmount = Number(bookingDetail.totalAmount || 0);
     const invoiceItems = this.extractInvoiceItems(bookingDetail);
-    const taxPercent = subtotal > 0 ? Number(((taxAmount / subtotal) * 100).toFixed(1)) : 0;
+    const taxPercent =
+      subtotal > 0 ? Number(((taxAmount / subtotal) * 100).toFixed(1)) : 0;
     const isPaid = this.isBookingPaid(bookingDetail);
-    const amountButtonText = isPaid ? 'Paid' : `Pay ${fmtMoney(totalAmount, currency)}`;
+    const amountButtonText = isPaid
+      ? 'Paid'
+      : `Pay ${fmtMoney(totalAmount, currency)}`;
     const paymentUrl = this.resolvePaymentUrl(bookingDetail);
     const checkInTime = fmtTime(bookingDetail?.checkInDate, '3:00 PM');
     const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
@@ -106,10 +112,7 @@ export class InvoicePdfHelper {
       guest?.mobile ||
       '';
     const billedToEmail =
-      bookingDetail?.guest?.email ||
-      bookingDetail?.email ||
-      guest?.email ||
-      '';
+      bookingDetail?.guest?.email || bookingDetail?.email || guest?.email || '';
     const addressParts = [
       bookingDetail?.billingAddress,
       bookingDetail?.address,
@@ -143,7 +146,9 @@ export class InvoicePdfHelper {
         doc
           .font('Helvetica')
           .fontSize(9)
-          .text(`-- ${pageNo} of ${totalPages} --`, 0, 790, { align: 'center' });
+          .text(`-- ${pageNo} of ${totalPages} --`, 0, 790, {
+            align: 'center',
+          });
       };
 
       const ACCENT_ORANGE = '#F5A623';
@@ -154,8 +159,15 @@ export class InvoicePdfHelper {
 
       const Y0 = 40 + TOP_BAR_H;
 
-      doc.fillColor('#000000').font('Helvetica-Bold').fontSize(32).text('Invoice', 40, Y0);
-      doc.font('Helvetica').fontSize(14).text(`#${invoiceNumber}`, 40, Y0 + 40);
+      doc
+        .fillColor('#000000')
+        .font('Helvetica-Bold')
+        .fontSize(32)
+        .text('Invoice', 40, Y0);
+      doc
+        .font('Helvetica')
+        .fontSize(14)
+        .text(`#${invoiceNumber}`, 40, Y0 + 40);
       if (logoBuffer) {
         doc.image(logoBuffer, 430, Y0 - 2, { fit: [118, 46], align: 'right' });
       }
@@ -165,40 +177,76 @@ export class InvoicePdfHelper {
 
       const metaTop = Y0 + 92;
       const metaVal = Y0 + 108;
-      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica').text('Title', 40, metaTop);
-      doc.fontSize(14).fillColor('#000000').font('Helvetica-Bold').text('Billing Invoice', 40, metaVal);
+      doc
+        .fontSize(9)
+        .fillColor(LABEL_GRAY)
+        .font('Helvetica')
+        .text('Title', 40, metaTop);
+      doc
+        .fontSize(14)
+        .fillColor('#000000')
+        .font('Helvetica-Bold')
+        .text('Billing Invoice', 40, metaVal);
 
-      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica').text('Issue Date', 332, metaTop);
-      doc.fontSize(11).fillColor('#000000').font('Helvetica-Bold').text(fmtHeaderLongDate(new Date()), 332, metaVal, {
-        width: 114,
-      });
-      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica').text('Due Date', 448, metaTop);
-      doc.fontSize(11).fillColor('#000000').font('Helvetica-Bold').text(
-        fmtHeaderLongDate(bookingDetail.checkInDate || new Date()),
-        448,
-        metaVal,
-        { width: 110 },
-      );
+      doc
+        .fontSize(9)
+        .fillColor(LABEL_GRAY)
+        .font('Helvetica')
+        .text('Issue Date', 332, metaTop);
+      doc
+        .fontSize(11)
+        .fillColor('#000000')
+        .font('Helvetica-Bold')
+        .text(fmtHeaderLongDate(new Date()), 332, metaVal, {
+          width: 114,
+        });
+      doc
+        .fontSize(9)
+        .fillColor(LABEL_GRAY)
+        .font('Helvetica')
+        .text('Due Date', 448, metaTop);
+      doc
+        .fontSize(11)
+        .fillColor('#000000')
+        .font('Helvetica-Bold')
+        .text(
+          fmtHeaderLongDate(bookingDetail.checkInDate || new Date()),
+          448,
+          metaVal,
+          { width: 110 },
+        );
 
       const fromTop = Y0 + 148;
       const fromNameY = Y0 + 165;
       const fromAddrStart = Y0 + 184;
-      doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica-Bold').text('FROM', 40, fromTop);
+      doc
+        .fontSize(9)
+        .fillColor(LABEL_GRAY)
+        .font('Helvetica-Bold')
+        .text('FROM', 40, fromTop);
       doc
         .fontSize(14)
         .fillColor('#000000')
         .font('Helvetica-Bold')
         .text("America's Outdoor Adventure Park", 40, fromNameY);
-      doc.font('Helvetica').fontSize(11).fillColor(BODY_GRAY).text('42162 OK-127', 40, fromAddrStart);
+      doc
+        .font('Helvetica')
+        .fontSize(11)
+        .fillColor(BODY_GRAY)
+        .text('42162 OK-127', 40, fromAddrStart);
       doc.text('Jay, Oklahoma 74346, US', 40, fromAddrStart + 16);
       doc.text('(888) 660-4620', 40, fromAddrStart + 32);
       doc.text('www.aoapark.com', 40, fromAddrStart + 48);
 
       if (hasGuestProfileDetails) {
-        doc.fontSize(9).fillColor(LABEL_GRAY).font('Helvetica-Bold').text('FROM', 455, fromTop, {
-          width: 100,
-          align: 'right',
-        });
+        doc
+          .fontSize(9)
+          .fillColor(LABEL_GRAY)
+          .font('Helvetica-Bold')
+          .text('FROM', 455, fromTop, {
+            width: 100,
+            align: 'right',
+          });
 
         if ((guestName || '').trim()) {
           doc
@@ -222,12 +270,18 @@ export class InvoicePdfHelper {
           guestY += 16;
         }
         if (billedToAddress) {
-          doc.text(billedToAddress, 355, guestY, { width: 200, align: 'right' });
+          doc.text(billedToAddress, 355, guestY, {
+            width: 200,
+            align: 'right',
+          });
         }
       }
 
       const tableDividerY = fromAddrStart + 80;
-      doc.moveTo(40, tableDividerY).lineTo(555, tableDividerY).stroke('#E5E7EB');
+      doc
+        .moveTo(40, tableDividerY)
+        .lineTo(555, tableDividerY)
+        .stroke('#E5E7EB');
 
       let y = tableDividerY + 22;
       const col = { item: 50, qty: 330, price: 420, sub: 490 };
@@ -254,7 +308,10 @@ export class InvoicePdfHelper {
         y += 28;
       }
 
-      doc.moveTo(40, y - 4).lineTo(555, y - 4).stroke('#ececec');
+      doc
+        .moveTo(40, y - 4)
+        .lineTo(555, y - 4)
+        .stroke('#ececec');
       doc.font('Helvetica').fontSize(10).fillColor('#6f7583');
       doc.text('Subtotal', 40, y + 14);
       doc.text(`${fmtMoney(subtotal, currency)}`, 460, y + 14, {
@@ -262,7 +319,11 @@ export class InvoicePdfHelper {
         align: 'right',
       });
       doc.font('Helvetica').fontSize(10).fillColor('#6f7583');
-      doc.text(`Oklahoma Sales Tax (${taxPercent}% On ${Math.round(subtotal)})`, 40, y + 44);
+      doc.text(
+        `Oklahoma Sales Tax (${taxPercent}% On ${Math.round(subtotal)})`,
+        40,
+        y + 44,
+      );
       doc.text(`${fmtMoney(taxAmount, currency)}`, 460, y + 44, {
         width: 95,
         align: 'right',
@@ -323,12 +384,20 @@ export class InvoicePdfHelper {
         .font('Helvetica')
         .fontSize(8)
         .fillColor('#98a1ad')
-        .text('42162 OK-127 · Jay, Oklahoma 74346 · (888) 660-4620 · aoapark.com', 40, footerTop + 44);
+        .text(
+          '42162 OK-127 · Jay, Oklahoma 74346 · (888) 660-4620 · aoapark.com',
+          40,
+          footerTop + 44,
+        );
       doc
         .font('Helvetica')
         .fontSize(8)
         .fillColor('#98a1ad')
-        .text(`Check-in: ${checkInTime}  |  Check-out: ${checkOutTime}`, 40, footerTop + 54);
+        .text(
+          `Check-in: ${checkInTime}  |  Check-out: ${checkOutTime}`,
+          40,
+          footerTop + 54,
+        );
       doc
         .font('Helvetica')
         .fontSize(8)
@@ -338,7 +407,11 @@ export class InvoicePdfHelper {
 
       pageNo += 1;
       doc.addPage();
-      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(12).text('Terms & Notes:');
+      doc
+        .fillColor('#1f2937')
+        .font('Helvetica-Bold')
+        .fontSize(12)
+        .text('Terms & Notes:');
       doc.moveDown(0.6);
       doc.fillColor('#9aa0a6').font('Helvetica').fontSize(9).lineGap(2);
       doc.text(
@@ -357,9 +430,7 @@ export class InvoicePdfHelper {
         "2. Property Access and Waiver: Prior to stepping foot onto any property owned, leased, or controlled by the Company, the Client, and any individuals accompanying the Client, will be required to sign a separate waiver and release of liability. This waiver will outline the inherent risks associated with being on the property and will release the Company from certain liabilities to the fullest extent permitted by law. Access to the property will be denied if the Client or their accompanying individuals fail to sign the required waiver. The Client acknowledges that signing this waiver is a condition precedent to receiving the services and/or goods at the Company's property.",
       );
       doc.moveDown(0.5);
-      doc.text(
-        '3. Cancellation Policy:',
-      );
+      doc.text('3. Cancellation Policy:');
       doc.moveDown(0.5);
       doc.text(
         'Cancellation policies vary based on the type of accommodation booked:',
@@ -388,7 +459,11 @@ export class InvoicePdfHelper {
 
       pageNo += 1;
       doc.addPage();
-      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(12).text('Additional Conditions');
+      doc
+        .fillColor('#1f2937')
+        .font('Helvetica-Bold')
+        .fontSize(12)
+        .text('Additional Conditions');
       doc.moveDown(0.6);
       doc.fillColor('#9aa0a6').font('Helvetica').fontSize(9).lineGap(2);
       doc.text(
@@ -450,7 +525,10 @@ export class InvoicePdfHelper {
   ): string {
     const candidates: Array<{ first?: string | null; last?: string | null }> = [
       { first: guest?.profile?.firstName, last: guest?.profile?.lastName },
-      { first: bookingDetail?.guest?.firstName, last: bookingDetail?.guest?.lastName },
+      {
+        first: bookingDetail?.guest?.firstName,
+        last: bookingDetail?.guest?.lastName,
+      },
       {
         first: bookingDetail?.units?.[0]?.guests?.[0]?.firstName,
         last: bookingDetail?.units?.[0]?.guests?.[0]?.lastName,
@@ -472,17 +550,23 @@ export class InvoicePdfHelper {
     taxPercent: number;
     subtotal: number;
   }> {
-    const pbItems = Array.isArray(bookingDetail?.pricing?.pricingBreakdown?.items)
+    const pbItems = Array.isArray(
+      bookingDetail?.pricing?.pricingBreakdown?.items,
+    )
       ? bookingDetail.pricing.pricingBreakdown.items
       : [];
 
     if (pbItems.length > 0) {
-      const units = Array.isArray(bookingDetail?.units) ? bookingDetail.units : [];
+      const units = Array.isArray(bookingDetail?.units)
+        ? bookingDetail.units
+        : [];
 
       const taxAmount = Number(bookingDetail?.pricing?.taxAmount || 0);
       const subtotalAll = Number(bookingDetail?.pricing?.subtotal || 0);
       const taxPercentAll =
-        subtotalAll > 0 ? Number(((taxAmount / subtotalAll) * 100).toFixed(2)) : 0;
+        subtotalAll > 0
+          ? Number(((taxAmount / subtotalAll) * 100).toFixed(2))
+          : 0;
 
       return pbItems.map((it: any, idx: number) => {
         // Prefer index alignment (validated in booking service).
@@ -492,10 +576,13 @@ export class InvoicePdfHelper {
         const matchedUnit =
           unit ||
           units.find((u: any) => {
-            const pbProductId = it.productId != null ? String(it.productId) : '';
+            const pbProductId =
+              it.productId != null ? String(it.productId) : '';
             const pbUnitId = it.unitId != null ? String(it.unitId) : '';
-            const uProductId = u?.product?.productId != null ? String(u.product.productId) : '';
-            const uUnitId = u?.unit?.unitId != null ? String(u.unit.unitId) : '';
+            const uProductId =
+              u?.product?.productId != null ? String(u.product.productId) : '';
+            const uUnitId =
+              u?.unit?.unitId != null ? String(u.unit.unitId) : '';
             const productOk = pbProductId ? pbProductId === uProductId : true;
             const unitOk = pbUnitId ? pbUnitId === uUnitId : true;
             return productOk && unitOk;
@@ -550,11 +637,16 @@ export class InvoicePdfHelper {
       });
     }
 
-    const units = Array.isArray(bookingDetail?.units) ? bookingDetail.units : [];
-    const total = Number(bookingDetail?.pricing?.subtotal || bookingDetail?.totalAmount || 0);
+    const units = Array.isArray(bookingDetail?.units)
+      ? bookingDetail.units
+      : [];
+    const total = Number(
+      bookingDetail?.pricing?.subtotal || bookingDetail?.totalAmount || 0,
+    );
     const perUnit = units.length > 0 ? total / units.length : total;
     const taxAmount = Number(bookingDetail?.pricing?.taxAmount || 0);
-    const taxPercent = total > 0 ? Number(((taxAmount / total) * 100).toFixed(2)) : 0;
+    const taxPercent =
+      total > 0 ? Number(((taxAmount / total) * 100).toFixed(2)) : 0;
     return units.map((u: any) => ({
       name: `${u.product?.name || 'Booking Item'}${u.unit?.name ? ` - ${u.unit.name}` : ''}`,
       price: Number((perUnit / Number(u.quantity || 1)).toFixed(2)),
@@ -576,7 +668,9 @@ export class InvoicePdfHelper {
 
     if (statusValues.some((s) => paidStatuses.includes(s))) return true;
 
-    const payments = Array.isArray(bookingDetail?.payments) ? bookingDetail.payments : [];
+    const payments = Array.isArray(bookingDetail?.payments)
+      ? bookingDetail.payments
+      : [];
     let totalPaid = 0;
     for (const p of payments) {
       if (!p) continue;

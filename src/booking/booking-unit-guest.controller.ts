@@ -52,10 +52,15 @@ export class BookingUnitGuestController {
     }
 
     try {
-      const normalizedPayload = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+      const normalizedPayload = payloadPart
+        .replace(/-/g, '+')
+        .replace(/_/g, '/');
       const paddedPayload =
-        normalizedPayload + '='.repeat((4 - (normalizedPayload.length % 4)) % 4);
-      const decodedPayload = Buffer.from(paddedPayload, 'base64').toString('utf-8');
+        normalizedPayload +
+        '='.repeat((4 - (normalizedPayload.length % 4)) % 4);
+      const decodedPayload = Buffer.from(paddedPayload, 'base64').toString(
+        'utf-8',
+      );
       const payload = JSON.parse(decodedPayload) as { sub?: string | number };
       return payload.sub?.toString();
     } catch {
@@ -155,7 +160,8 @@ export class BookingUnitGuestController {
       if (!dto.createdBy) {
         dto.createdBy = createdByDisplay;
       }
-      const created = await this.adminBookingGuestService.createBookingGuest(dto);
+      const created =
+        await this.adminBookingGuestService.createBookingGuest(dto);
       results.push(created);
     }
 
@@ -165,7 +171,9 @@ export class BookingUnitGuestController {
   /**
    * Resolve human-readable creator/updater name from JWT guest
    */
-  private async resolveActorDisplay(guestId: string | undefined): Promise<string> {
+  private async resolveActorDisplay(
+    guestId: string | undefined,
+  ): Promise<string> {
     if (!guestId) return 'system';
     try {
       const guest = await this.guestsRepo.validateUserById(guestId);
@@ -209,7 +217,10 @@ export class BookingUnitGuestController {
       },
     },
   })
-  @ApiResponse({ status: 200, description: 'Booking guest updated successfully' })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking guest updated successfully',
+  })
   @ApiResponse({ status: 400, description: 'Bad request – validation failed' })
   @ApiResponse({ status: 404, description: 'Booking guest not found' })
   async updateBookingUnitGuest(
@@ -290,4 +301,3 @@ export class BookingUnitGuestController {
     );
   }
 }
-

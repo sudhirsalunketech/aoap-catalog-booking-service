@@ -79,9 +79,8 @@ export class BookingTestimonialController {
     };
   }
 
-
   @Post()
-  @ApiOperation({ 
+  @ApiOperation({
     summary: 'Create a new testimonial',
     description: 'Creates a new testimonial for a booking.',
   })
@@ -108,12 +107,10 @@ export class BookingTestimonialController {
       },
     },
   })
-
   @ApiResponse({
     status: 201,
     description: 'Testimonial created successfully',
   })
-
   @UseInterceptors(
     FileFieldsInterceptor(
       [
@@ -127,7 +124,6 @@ export class BookingTestimonialController {
       },
     ),
   )
-
   async create(
     @Body() dto: CreateBookingTestimonialDto,
     @Req() req: Request,
@@ -151,51 +147,55 @@ export class BookingTestimonialController {
       }
       dto.guestId = String(guestId);
       const actorName =
-      (req.headers['x-aoap-name'] as string) ||
-      (req.headers['x-user-name'] as string) ||
-      (req.headers['x-aoap-email'] as string) ||
-      (req.headers['x-aoap-sub'] as string) ||
-      'system';
+        (req.headers['x-aoap-name'] as string) ||
+        (req.headers['x-user-name'] as string) ||
+        (req.headers['x-aoap-email'] as string) ||
+        (req.headers['x-aoap-sub'] as string) ||
+        'system';
 
-    // If Swagger/user doesn't send isActive, default to true.
-    dto.isActive = dto.isActive ?? true;
+      // If Swagger/user doesn't send isActive, default to true.
+      dto.isActive = dto.isActive ?? true;
 
-    // `CreateBookingTestimonialDto` already normalizes `imageUrls` into `string[]`,
-    // but keep a small guard for empty arrays.
-    if (dto.imageUrls && dto.imageUrls.length === 0) dto.imageUrls = undefined;
+      // `CreateBookingTestimonialDto` already normalizes `imageUrls` into `string[]`,
+      // but keep a small guard for empty arrays.
+      if (dto.imageUrls && dto.imageUrls.length === 0)
+        dto.imageUrls = undefined;
 
-    const uploadedUrls = await this.validateAndUploadTestimonialImages({
-      dto,
-      files,
-    });
+      const uploadedUrls = await this.validateAndUploadTestimonialImages({
+        dto,
+        files,
+      });
 
-    if (uploadedUrls.length > 0) {
-      const existing = dto.imageUrls || [];
-      dto.imageUrls = [...new Set([...existing, ...uploadedUrls])];
-    } else if (!dto.imageUrls || dto.imageUrls.length === 0) {
-      dto.imageUrls = undefined;
+      if (uploadedUrls.length > 0) {
+        const existing = dto.imageUrls || [];
+        dto.imageUrls = [...new Set([...existing, ...uploadedUrls])];
+      } else if (!dto.imageUrls || dto.imageUrls.length === 0) {
+        dto.imageUrls = undefined;
+      }
+
+      await this.testimonialService.create(dto, actorName);
+      return {
+        statusCode: HttpStatus.CREATED,
+        timestamp: new Date().toISOString(),
+        path,
+        message: 'Testimonial created successfully.',
+      };
+    } catch (error: any) {
+      const statusCode =
+        Number(error?.status) ||
+        Number(error?.statusCode) ||
+        HttpStatus.BAD_REQUEST;
+      const message = String(
+        error?.response?.message ||
+          error?.message ||
+          'Failed to create testimonial.',
+      );
+      throw new HttpException(
+        this.buildApiResponse(statusCode, path, message, ''),
+        statusCode,
+      );
     }
-
-    await this.testimonialService.create(dto, actorName);
-    return {
-      statusCode: HttpStatus.CREATED,
-      timestamp: new Date().toISOString(),
-      path,
-      message: 'Testimonial created successfully.',
-    };
-  } catch (error: any) {
-    const statusCode =
-      Number(error?.status) ||
-      Number(error?.statusCode) ||
-      HttpStatus.BAD_REQUEST;
-    const message =
-      String(error?.response?.message || error?.message || 'Failed to create testimonial.');
-    throw new HttpException(
-      this.buildApiResponse(statusCode, path, message, ''),
-      statusCode,
-    );
   }
-    }
   // (imageUrls normalization happens in CreateBookingTestimonialDto via @Transform)
 
   private async validateAndUploadTestimonialImages({
@@ -247,8 +247,7 @@ export class BookingTestimonialController {
         );
       }
 
-      const ext =
-        file.originalname?.split('.').pop()?.toLowerCase() || '';
+      const ext = file.originalname?.split('.').pop()?.toLowerCase() || '';
       if (!ext || !this.ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {
         throw new BadRequestException(
           `Invalid image extension for "${file.originalname}". Only jpg, jpeg, png, webp are allowed.`,
@@ -293,7 +292,6 @@ export class BookingTestimonialController {
   @ApiQuery({ name: 'rating', required: false, type: Number })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
-
   async findAll(
     @Query('bookingId') bookingId?: string,
     @Query('guestId') guestId?: string,
@@ -324,14 +322,15 @@ export class BookingTestimonialController {
         Number(error?.statusCode) ||
         HttpStatus.BAD_REQUEST;
       const message = String(
-        error?.response?.message || error?.message || 'Failed to fetch testimonials.',
+        error?.response?.message ||
+          error?.message ||
+          'Failed to fetch testimonials.',
       );
       throw new HttpException(
         this.buildApiResponse(statusCode, path, message, ''),
         statusCode,
       );
     }
-    
   }
 
   @Get(':id')
@@ -364,7 +363,9 @@ export class BookingTestimonialController {
         Number(error?.statusCode) ||
         HttpStatus.BAD_REQUEST;
       const message = String(
-        error?.response?.message || error?.message || 'Failed to fetch testimonial.',
+        error?.response?.message ||
+          error?.message ||
+          'Failed to fetch testimonial.',
       );
       throw new HttpException(
         this.buildApiResponse(statusCode, path, message, ''),
@@ -412,7 +413,6 @@ export class BookingTestimonialController {
       },
     ),
   )
-
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateBookingTestimonialDto,
@@ -444,7 +444,8 @@ export class BookingTestimonialController {
         dto.bookingId = existing?.bookingId;
       }
 
-      if (dto.imageUrls && dto.imageUrls.length === 0) dto.imageUrls = undefined;
+      if (dto.imageUrls && dto.imageUrls.length === 0)
+        dto.imageUrls = undefined;
       const uploadedUrls = await this.validateAndUploadTestimonialImages({
         dto: dto as unknown as CreateBookingTestimonialDto,
         files,
@@ -469,14 +470,15 @@ export class BookingTestimonialController {
         Number(error?.statusCode) ||
         HttpStatus.BAD_REQUEST;
       const message = String(
-        error?.response?.message || error?.message || 'Failed to update testimonial.',
+        error?.response?.message ||
+          error?.message ||
+          'Failed to update testimonial.',
       );
       throw new HttpException(
         this.buildApiResponse(statusCode, path, message, ''),
         statusCode,
       );
     }
-    
   }
 
   @Delete(':id')
@@ -510,13 +512,14 @@ export class BookingTestimonialController {
         Number(error?.statusCode) ||
         HttpStatus.BAD_REQUEST;
       const message = String(
-        error?.response?.message || error?.message || 'Failed to delete testimonial.',
+        error?.response?.message ||
+          error?.message ||
+          'Failed to delete testimonial.',
       );
       throw new HttpException(
         this.buildApiResponse(statusCode, path, message, ''),
         statusCode,
       );
     }
-
   }
 }

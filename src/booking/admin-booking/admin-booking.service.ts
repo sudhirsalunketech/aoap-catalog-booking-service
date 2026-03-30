@@ -1322,9 +1322,7 @@ export class AdminBookingService {
   /**
    * Downloads booking invoice PDF from S3 (works even when S3 objects are not public).
    */
-  async downloadBookingInvoice(
-    bookingId: string,
-  ): Promise<{
+  async downloadBookingInvoice(bookingId: string): Promise<{
     buffer: Buffer;
     filename: string;
     contentType: string;
@@ -1339,17 +1337,12 @@ export class AdminBookingService {
    * Downloads booking invoice PDF from S3 by `bookingCode` (alphanumeric).
    * Useful when calling the invoice endpoint with bookingCode instead of bigint bookingId.
    */
-  async downloadBookingInvoiceByCode(
-    bookingCode: string,
-  ): Promise<{
+  async downloadBookingInvoiceByCode(bookingCode: string): Promise<{
     buffer: Buffer;
     filename: string;
     contentType: string;
   }> {
-    const safeCode = String(bookingCode || '').replace(
-      /[^A-Za-z0-9_-]/g,
-      '',
-    );
+    const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
 
     if (!safeCode) {
       throw new BadRequestException('Invalid booking code');
@@ -1427,10 +1420,11 @@ export class AdminBookingService {
     guest: Guest,
   ): Promise<Buffer> {
     const stripeCheckoutUrl =
-    (await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined;
+      (await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined;
     const defaultLogoPath =
       '/home/sudhir-salunke/.cursor/projects/home-sudhir-salunke-aoap/assets/image-d65ce0dd-3672-4b49-ac6f-27f9d7d8a9f6.png';
-    const logoPath = this.config.get<string>('AOAP_INVOICE_LOGO_PATH') || defaultLogoPath;
+    const logoPath =
+      this.config.get<string>('AOAP_INVOICE_LOGO_PATH') || defaultLogoPath;
     let logoBuffer: Buffer | null = null;
     try {
       logoBuffer = await fs.promises.readFile(logoPath);
@@ -1549,7 +1543,6 @@ export class AdminBookingService {
     }
 
     return webCheckoutFallback;
-
   }
 
   /**
@@ -1800,8 +1793,7 @@ export class AdminBookingService {
       guest,
       invoiceAttachmentUrl,
       invoiceFilename,
-    ).catch(
-      (error) => {
+    ).catch((error) => {
       this.logger.error(
         'Failed to send admin booking notification',
         error instanceof Error ? error.stack : String(error),
@@ -1811,8 +1803,7 @@ export class AdminBookingService {
           bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
         },
       );
-      },
-    );
+    });
   }
 
   /**
@@ -2580,7 +2571,10 @@ export class AdminBookingService {
   private resolveGuestDisplayName(bookingDetail: any, guest: Guest): string {
     const candidates: Array<{ first?: string | null; last?: string | null }> = [
       { first: guest?.profile?.firstName, last: guest?.profile?.lastName },
-      { first: bookingDetail?.guest?.firstName, last: bookingDetail?.guest?.lastName },
+      {
+        first: bookingDetail?.guest?.firstName,
+        last: bookingDetail?.guest?.lastName,
+      },
       {
         first: bookingDetail?.units?.[0]?.guests?.[0]?.firstName,
         last: bookingDetail?.units?.[0]?.guests?.[0]?.lastName,
@@ -2665,48 +2659,52 @@ export class AdminBookingService {
     };
   }
 
-    /**
+  /**
    * Generates a fresh invoice PDF for a booking code without storing on S3.
    * Intended for direct download/testing use.
    */
-    async generateBookingInvoiceTempByCode(bookingCode: string): Promise<{
-      buffer: Buffer;
-      filename: string;
-      contentType: string;
-    }> {
-      const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
-      if (!safeCode) {
-        throw new BadRequestException('Invalid booking code');
-      }
-  
-      const bookingDetail = await this.bookingsRepo.getBookingDetailByCode(safeCode);
-      if (!bookingDetail) {
-        throw new NotFoundException(
-          `Booking not found for booking code ${bookingCode}`,
-        );
-      }
-  
-      if (!bookingDetail.guestId) {
-        throw new NotFoundException(
-          `Guest not linked for booking code ${bookingCode}`,
-        );
-      }
-  
-      const guest = await this.guestsRepo.validateUserById(bookingDetail.guestId);
-      if (!guest) {
-        throw new NotFoundException(
-          `Guest not found for booking code ${bookingCode}`,
-        );
-      }
-  
-      const pdfBuffer = await this.generateBookingInvoicePdf(bookingDetail, guest);
-      const datePart = this.formatInvoiceDatePart(new Date());
-      const filename = `INV-${datePart}-${safeCode}.pdf`;
-  
-      return {
-        buffer: pdfBuffer,
-        filename,
-        contentType: 'application/pdf',
-      };
+  async generateBookingInvoiceTempByCode(bookingCode: string): Promise<{
+    buffer: Buffer;
+    filename: string;
+    contentType: string;
+  }> {
+    const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
+    if (!safeCode) {
+      throw new BadRequestException('Invalid booking code');
     }
+
+    const bookingDetail =
+      await this.bookingsRepo.getBookingDetailByCode(safeCode);
+    if (!bookingDetail) {
+      throw new NotFoundException(
+        `Booking not found for booking code ${bookingCode}`,
+      );
+    }
+
+    if (!bookingDetail.guestId) {
+      throw new NotFoundException(
+        `Guest not linked for booking code ${bookingCode}`,
+      );
+    }
+
+    const guest = await this.guestsRepo.validateUserById(bookingDetail.guestId);
+    if (!guest) {
+      throw new NotFoundException(
+        `Guest not found for booking code ${bookingCode}`,
+      );
+    }
+
+    const pdfBuffer = await this.generateBookingInvoicePdf(
+      bookingDetail,
+      guest,
+    );
+    const datePart = this.formatInvoiceDatePart(new Date());
+    const filename = `INV-${datePart}-${safeCode}.pdf`;
+
+    return {
+      buffer: pdfBuffer,
+      filename,
+      contentType: 'application/pdf',
+    };
+  }
 }

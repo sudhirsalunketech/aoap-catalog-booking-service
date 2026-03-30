@@ -52,7 +52,8 @@ export class GroupBookingController {
           childrenGuests: 2,
           eventType: 'Corporate Event',
           interestedActivities: ['Hiking', 'Fishing', 'Camping'],
-          eventDescription: 'We are planning a corporate retreat for our team...',
+          eventDescription:
+            'We are planning a corporate retreat for our team...',
           firstName: 'John',
           lastName: 'Doe',
           phoneNo: '+11234567890',
@@ -90,13 +91,17 @@ export class GroupBookingController {
   async submitGroupBookingInquiry(
     @Body() dto: SubmitGroupBookingInquiryDto,
   ): Promise<SubmitGroupBookingInquiryResponseDto> {
-    this.logger.log('Received group booking inquiry submission request', this.context, {
-      firstName: dto.firstName,
-      lastName: dto.lastName,
-      email: dto.email,
-      phoneNo: dto.phoneNo,
-      eventType: dto.eventType,
-    });
+    this.logger.log(
+      'Received group booking inquiry submission request',
+      this.context,
+      {
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        email: dto.email,
+        phoneNo: dto.phoneNo,
+        eventType: dto.eventType,
+      },
+    );
 
     return await this.groupBookingService.submitGroupBookingInquiry(dto);
   }
@@ -110,7 +115,8 @@ export class GroupBookingController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Paginated list of group booking inquiries with filters applied',
+    description:
+      'Paginated list of group booking inquiries with filters applied',
     schema: {
       type: 'object',
       properties: {
@@ -131,14 +137,26 @@ export class GroupBookingController {
               adultGuests: { type: 'number', example: 4 },
               childrenGuests: { type: 'number', example: 2 },
               eventType: { type: 'string', example: 'Corporate Event' },
-              interestedActivities: { type: 'array', items: { type: 'string' } },
-              eventDescription: { type: 'string', example: 'We are planning...' },
+              interestedActivities: {
+                type: 'array',
+                items: { type: 'string' },
+              },
+              eventDescription: {
+                type: 'string',
+                example: 'We are planning...',
+              },
               requestType: { type: 'string', example: 'GROUP_BOOKING' },
               isSync: { type: 'boolean', example: false },
               status: { type: 'string', example: 'PENDING' },
               isActive: { type: 'boolean', example: true },
-              createdAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
-              updatedAt: { type: 'string', example: '2025-01-15T10:30:00.000Z' },
+              createdAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
+              updatedAt: {
+                type: 'string',
+                example: '2025-01-15T10:30:00.000Z',
+              },
             },
           },
         },
@@ -169,9 +187,13 @@ export class GroupBookingController {
       hasPrevious: boolean;
     };
   }> {
-    this.logger.log('Group booking inquiries requested with filters', this.context, {
-      filters: filterDto,
-    });
+    this.logger.log(
+      'Group booking inquiries requested with filters',
+      this.context,
+      {
+        filters: filterDto,
+      },
+    );
 
     return await this.groupBookingService.getInquiriesWithFilters(filterDto);
   }

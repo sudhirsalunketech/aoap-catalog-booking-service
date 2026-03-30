@@ -420,9 +420,10 @@ export class CartController {
     description: 'Guest information payload',
     type: CartGuestInfoDto,
     examples: {
-           withGuestId: {
+      withGuestId: {
         summary: 'Payload with guestId (update existing auth guest)',
-        description: 'Use this when guestId is already known. Updates auth guest identity and profile.',
+        description:
+          'Use this when guestId is already known. Updates auth guest identity and profile.',
         value: {
           cartId: '6',
           guestId: '123',
@@ -457,7 +458,6 @@ export class CartController {
           state: 'TX',
           country: 'USA',
           postalCode: '73301',
-       
         },
       },
     },

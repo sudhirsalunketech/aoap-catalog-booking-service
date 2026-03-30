@@ -219,14 +219,14 @@ export class CartService {
   }
 
   async addGuestInfo(dto: CartGuestInfoDto) {
-     // If guestId is provided, we allow updating without blocking on cart_guest_info duplicates.
-     const guestId = dto.guestId;
-     if (
-       (!guestId || String(guestId).trim().length === 0) &&
-       dto.cartId &&
-       dto.email &&
-       dto.phone
-     ) { 
+    // If guestId is provided, we allow updating without blocking on cart_guest_info duplicates.
+    const guestId = dto.guestId;
+    if (
+      (!guestId || String(guestId).trim().length === 0) &&
+      dto.cartId &&
+      dto.email &&
+      dto.phone
+    ) {
       try {
         const cart = await this.cartRepo.getCartById(dto.cartId);
 
@@ -286,10 +286,9 @@ export class CartService {
         );
       }
       const notificationServiceUrl =
-        this.config.get<string>('NOTIFICATION_URL') ||
-        'http://localhost:9595';
+        this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
-        const paymentServiceUrl =
+      const paymentServiceUrl =
         this.config.get<string>('PAYMENT_URL') || 'http://localhost:9393';
       const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
       const paymentUrl = webBaseUrl
@@ -536,7 +535,7 @@ export class CartService {
           supportPhone,
         },
         withGeneralTemplate: true,
-        sendNotificationTo: NotificationSendTypeEnum.CLIENT,        
+        sendNotificationTo: NotificationSendTypeEnum.CLIENT,
       };
 
       this.logger.log(
@@ -635,8 +634,7 @@ export class CartService {
 
     // Send notification to invited emails in background
     const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_URL') ||
-      'http://localhost:9595';
+      this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
     // Normalize emails to array
     const emails: string[] = Array.isArray(dto.email) ? dto.email : [dto.email];
@@ -761,8 +759,7 @@ export class CartService {
     // Send notification to the shared email about permission update
     if (result.shared && typeof result.shared === 'string') {
       const notificationServiceUrl =
-        this.config.get<string>('NOTIFICATION_URL') ||
-        'http://localhost:9595';
+        this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
       // Get cart info to get owner details
       // First, get the share record to get cartId, then get cart with guest info
@@ -959,8 +956,7 @@ export class CartService {
     // Send notification to the removed person
     if (removedEmail) {
       const notificationServiceUrl =
-        this.config.get<string>('NOTIFICATION_URL') ||
-        'http://localhost:9595';
+        this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
       const notificationPayload = {
         to: [removedEmail],
