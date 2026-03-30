@@ -45,7 +45,12 @@ import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upc
     AdminDashboardController,
     BookingUnitGuestController,
   ],
-  providers: [BookingService, BookingTestimonialService, AdminBookingService, AdminDashboardService],
+  providers: [
+    BookingService,
+    BookingTestimonialService,
+    AdminBookingService,
+    AdminDashboardService,
+  ],
   exports: [BookingService, BookingTestimonialService, AdminBookingService],
 })
 export class BookingModule {}

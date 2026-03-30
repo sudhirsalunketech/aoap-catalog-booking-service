@@ -29,10 +29,7 @@ import {
   SubmitCareerApplicationDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import {
-  careerConfig,
-  CAREER_RESUME_MAX_SIZE_BYTES,
-} from '@/config/config';
+import { careerConfig, CAREER_RESUME_MAX_SIZE_BYTES } from '@/config/config';
 import { CareerService } from './career.service';
 import type { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
@@ -50,7 +47,11 @@ export class CareerController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('resume', { limits: { fileSize: CAREER_RESUME_MAX_SIZE_BYTES } }))
+  @UseInterceptors(
+    FileInterceptor('resume', {
+      limits: { fileSize: CAREER_RESUME_MAX_SIZE_BYTES },
+    }),
+  )
   @ApiOperation({
     summary: 'Submit a career application',
     description:
@@ -58,7 +59,8 @@ export class CareerController {
   })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
-    description: 'Multipart form: all fields + required file **resume** (PDF, max 5 MB). Swagger "Try it out" shows a file picker for resume.',
+    description:
+      'Multipart form: all fields + required file **resume** (PDF, max 5 MB). Swagger "Try it out" shows a file picker for resume.',
     schema: {
       type: 'object',
       required: [
@@ -75,26 +77,60 @@ export class CareerController {
         'privacyConsent',
       ],
       properties: {
-        firstName: { type: 'string', example: 'John', description: 'First name' },
+        firstName: {
+          type: 'string',
+          example: 'John',
+          description: 'First name',
+        },
         lastName: { type: 'string', example: 'Doe', description: 'Last name' },
-        phoneCountryCode: { type: 'string', example: '+1', description: 'Country code' },
-        phoneNumber: { type: 'string', example: '5807627729', description: 'Phone number' },
-        email: { type: 'string', example: 'john.doe@example.com', description: 'Email' },
-        currentLocation: { type: 'string', example: 'Phoenix, AZ', description: 'Current location' },
+        phoneCountryCode: {
+          type: 'string',
+          example: '+1',
+          description: 'Country code',
+        },
+        phoneNumber: {
+          type: 'string',
+          example: '5807627729',
+          description: 'Phone number',
+        },
+        email: {
+          type: 'string',
+          example: 'john.doe@example.com',
+          description: 'Email',
+        },
+        currentLocation: {
+          type: 'string',
+          example: 'Phoenix, AZ',
+          description: 'Current location',
+        },
         areaOfExpertise: {
           type: 'string',
           enum: [...AREA_OF_EXPERTISE_OPTIONS],
           example: 'Housekeeping',
-          description: 'Area of expertise (required). Dropdown: Housekeeping, Guides & Activities, Food & Beverage, Admin, Finance, HR, General Management, Others.',
+          description:
+            'Area of expertise (required). Dropdown: Housekeeping, Guides & Activities, Food & Beverage, Admin, Finance, HR, General Management, Others.',
         },
-        totalExperienceYears: { type: 'number', example: 5, description: 'Years of experience (0–100, integer only)' },
-        skillsDescription: { type: 'string', example: '5+ years in operations and customer service.', description: 'Skills description' },
+        totalExperienceYears: {
+          type: 'number',
+          example: 5,
+          description: 'Years of experience (0–100, integer only)',
+        },
+        skillsDescription: {
+          type: 'string',
+          example: '5+ years in operations and customer service.',
+          description: 'Skills description',
+        },
         resume: {
           type: 'string',
           format: 'binary',
-          description: 'Resume file (PDF only, max 5 MB). Embedded scripts / unsafe content are rejected.',
+          description:
+            'Resume file (PDF only, max 5 MB). Embedded scripts / unsafe content are rejected.',
         },
-        privacyConsent: { type: 'boolean', example: true, description: 'Privacy consent' },
+        privacyConsent: {
+          type: 'boolean',
+          example: true,
+          description: 'Privacy consent',
+        },
       },
       example: {
         firstName: 'John',
@@ -110,8 +146,15 @@ export class CareerController {
       },
     },
   })
-  @ApiResponse({ status: 200, description: 'Career application submitted successfully' })
-  @ApiResponse({ status: 400, description: 'Bad request - Validation failed, invalid file, or file rejected (e.g. embedded script)' })
+  @ApiResponse({
+    status: 200,
+    description: 'Career application submitted successfully',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Bad request - Validation failed, invalid file, or file rejected (e.g. embedded script)',
+  })
   async submit(
     @Body() dto: SubmitCareerApplicationDto,
     @UploadedFile() file?: Express.Multer.File,
@@ -124,19 +167,28 @@ export class CareerController {
     });
 
     if (!file) {
-      throw new BadRequestException('Resume file is required. Upload a file using the form field "resume".');
+      throw new BadRequestException(
+        'Resume file is required. Upload a file using the form field "resume".',
+      );
     }
     dto.resumeUrl = await this.validateAndUploadResume(file);
-    return this.careerService.submitApplication(dto as SubmitCareerApplicationDto & { resumeUrl: string });
+    return this.careerService.submitApplication(
+      dto as SubmitCareerApplicationDto & { resumeUrl: string },
+    );
   }
 
   /**
    * Validate resume file (extension + MIME + size), reject embedded scripts/unsafe content, then upload to S3.
    */
-  private async validateAndUploadResume(file: Express.Multer.File): Promise<string> {
+  private async validateAndUploadResume(
+    file: Express.Multer.File,
+  ): Promise<string> {
     const ext = file.originalname?.split('.').pop()?.toLowerCase();
     const allowedExtensions = careerConfig.resumeAllowedExtensions;
-    const allowedMimeTypes = careerConfig.resumeAllowedMimeTypes as Record<string, string>;
+    const allowedMimeTypes = careerConfig.resumeAllowedMimeTypes as Record<
+      string,
+      string
+    >;
     const maxSize = careerConfig.resumeMaxSizeBytes;
 
     if (!ext || !allowedExtensions.includes(ext)) {
@@ -159,7 +211,10 @@ export class CareerController {
     this.rejectUnsafeFileContent(file.buffer, ext);
 
     const key = `public/career-resumes/${uuidv4()}.${ext}`;
-    this.logger.log('Uploading resume to S3...', this.context, { key, originalName: file.originalname });
+    this.logger.log('Uploading resume to S3...', this.context, {
+      key,
+      originalName: file.originalname,
+    });
     const { url } = await this.s3Service.putObject(key, file.buffer);
     this.logger.log('Resume uploaded to S3', this.context, { url });
     return url;
@@ -184,7 +239,11 @@ export class CareerController {
 
     for (const { search, name } of dangerous) {
       if (str.includes(search)) {
-        this.logger.warn('Resume file rejected: unsafe content detected', this.context, { pattern: name });
+        this.logger.warn(
+          'Resume file rejected: unsafe content detected',
+          this.context,
+          { pattern: name },
+        );
         throw new BadRequestException(
           'Resume file was rejected: it may contain scripts or unsafe content. Please upload a clean PDF without embedded JavaScript or actions.',
         );
@@ -199,19 +258,75 @@ export class CareerController {
     description:
       'Retrieve career applications with optional filters, pagination, and sorting. Supports filtering by email, name, status, area of expertise, date range, and more.',
   })
-  @ApiQuery({ name: 'search', required: false, description: 'Search in name, email, location' })
-  @ApiQuery({ name: 'email', required: false, description: 'Filter by applicant email' })
-  @ApiQuery({ name: 'firstName', required: false, description: 'Filter by first name' })
-  @ApiQuery({ name: 'lastName', required: false, description: 'Filter by last name' })
-  @ApiQuery({ name: 'areaOfExpertise', required: false, description: 'Filter by area of expertise (exact match)' })
-  @ApiQuery({ name: 'status', required: false, description: 'Filter by status (PENDING, IN_REVIEW, SHORTLISTED, etc.)' })
-  @ApiQuery({ name: 'isActive', required: false, type: Boolean, description: 'Filter by active status' })
-  @ApiQuery({ name: 'createdFrom', required: false, description: 'Created date from (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'createdTo', required: false, description: 'Created date to (YYYY-MM-DD)' })
-  @ApiQuery({ name: 'page', required: false, description: 'Page number (1-based)', type: Number })
-  @ApiQuery({ name: 'limit', required: false, description: 'Page size', type: Number })
-  @ApiQuery({ name: 'sortBy', required: false, description: 'Sort field (e.g. createdAt, email)' })
-  @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort order' })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description: 'Search in name, email, location',
+  })
+  @ApiQuery({
+    name: 'email',
+    required: false,
+    description: 'Filter by applicant email',
+  })
+  @ApiQuery({
+    name: 'firstName',
+    required: false,
+    description: 'Filter by first name',
+  })
+  @ApiQuery({
+    name: 'lastName',
+    required: false,
+    description: 'Filter by last name',
+  })
+  @ApiQuery({
+    name: 'areaOfExpertise',
+    required: false,
+    description: 'Filter by area of expertise (exact match)',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    description: 'Filter by status (PENDING, IN_REVIEW, SHORTLISTED, etc.)',
+  })
+  @ApiQuery({
+    name: 'isActive',
+    required: false,
+    type: Boolean,
+    description: 'Filter by active status',
+  })
+  @ApiQuery({
+    name: 'createdFrom',
+    required: false,
+    description: 'Created date from (YYYY-MM-DD)',
+  })
+  @ApiQuery({
+    name: 'createdTo',
+    required: false,
+    description: 'Created date to (YYYY-MM-DD)',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: 'Page number (1-based)',
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Page size',
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    description: 'Sort field (e.g. createdAt, email)',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    enum: ['ASC', 'DESC'],
+    description: 'Sort order',
+  })
   @ApiResponse({
     status: 200,
     description: 'Paginated list of career applications with filters applied',
@@ -234,7 +349,11 @@ export class CareerController {
     },
   })
   async list(@Query() filter: FilterCareerApplicationDto) {
-    this.logger.log('Career applications list requested with filters', this.context, { filters: filter });
+    this.logger.log(
+      'Career applications list requested with filters',
+      this.context,
+      { filters: filter },
+    );
     return this.careerService.listApplications(filter);
   }
 
@@ -248,7 +367,11 @@ export class CareerController {
   @ApiResponse({
     status: 200,
     description: 'List of area of expertise options',
-    schema: { type: 'array', items: { type: 'string' }, example: ['Operations', 'Customer Service', 'Tour Guide'] },
+    schema: {
+      type: 'array',
+      items: { type: 'string' },
+      example: ['Operations', 'Customer Service', 'Tour Guide'],
+    },
   })
   getAreasOfExpertise(): string[] {
     return this.careerService.getAreasOfExpertise();
@@ -267,7 +390,8 @@ export class CareerController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Export career applications',
-    description: 'Export filtered career applications as CSV or PDF. Use same query params as GET list for filters.',
+    description:
+      'Export filtered career applications as CSV or PDF. Use same query params as GET list for filters.',
   })
   @ApiResponse({ status: 200, description: 'File download (CSV or PDF)' })
   async export(
@@ -284,4 +408,3 @@ export class CareerController {
     return res.send(payload.payload);
   }
 }
-

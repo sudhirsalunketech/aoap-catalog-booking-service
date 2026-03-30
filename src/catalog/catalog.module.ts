@@ -7,7 +7,13 @@ import { Module } from '@nestjs/common';
 import { ProductModule } from './product/product.module';
 
 @Module({
-  imports: [ProductCatalogModule, S3Module, PricingModule, FiltersModule, ProductModule],
+  imports: [
+    ProductCatalogModule,
+    S3Module,
+    PricingModule,
+    FiltersModule,
+    ProductModule,
+  ],
   controllers: [ProductCatalogController],
   providers: [ProductCatalogService],
   exports: [ProductCatalogService], // optional, only if used in another module

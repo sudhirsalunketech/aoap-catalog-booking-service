@@ -29,8 +29,7 @@ export class BookingTestimonialService {
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') || '';
     this.testimonialAdminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') ||
-      '';
+      this.configService.get<string>('ADMIN_EMAIL') || '';
   }
 
   async create(
@@ -78,10 +77,16 @@ export class BookingTestimonialService {
       actorName,
     });
     const existing = await this.testimonialRepo.findOne(testimonialId);
-    const guestIdForActor = String(dto.guestId || existing?.guestId || '').trim();
+    const guestIdForActor = String(
+      dto.guestId || existing?.guestId || '',
+    ).trim();
     const guestActorName = await this.resolveGuestActorName(guestIdForActor);
     const finalActorName = guestActorName || actorName || 'system';
-    const updated = await this.testimonialRepo.update(testimonialId, dto, finalActorName);
+    const updated = await this.testimonialRepo.update(
+      testimonialId,
+      dto,
+      finalActorName,
+    );
 
     // fire-and-forget notifications (should not fail API)
     this.sendNotifications(updated, 'UPDATED').catch((error) =>
@@ -104,7 +109,9 @@ export class BookingTestimonialService {
     testimonial: BookingTestimonial,
     action: 'CREATED' | 'UPDATED',
   ): Promise<void> {
-    const guest = await this.guestsRepo.validateUserById(String(testimonial.guestId));
+    const guest = await this.guestsRepo.validateUserById(
+      String(testimonial.guestId),
+    );
     const guestEmail = String((guest as any)?.email || '').trim();
     const guestPhone = String((guest as any)?.mobile || '').trim();
     const guestName =
@@ -133,7 +140,9 @@ export class BookingTestimonialService {
   ): Promise<void> {
     if (!this.notificationServiceUrl || !this.testimonialAdminEmail) return;
     const actionLabel = action === 'CREATED' ? 'Created' : 'Updated';
-    const bookingMeta = await this.resolveBookingMeta(String(testimonial.bookingId));
+    const bookingMeta = await this.resolveBookingMeta(
+      String(testimonial.bookingId),
+    );
     const subject = `Booking Testimonial ${actionLabel} - ${bookingMeta.productName} (${bookingMeta.bookingCode})`;
     const content = this.buildAdminEmailContent(
       testimonial,
@@ -175,7 +184,9 @@ export class BookingTestimonialService {
     guestName: string,
   ): Promise<void> {
     if (!this.notificationServiceUrl || !guestEmail) return;
-    const bookingMeta = await this.resolveBookingMeta(String(testimonial.bookingId));
+    const bookingMeta = await this.resolveBookingMeta(
+      String(testimonial.bookingId),
+    );
     const isCreated = action === 'CREATED';
     const subject = isCreated
       ? 'Thank you for sharing your testimonial'
@@ -329,7 +340,9 @@ export class BookingTestimonialService {
 </div>`;
   }
 
-  private async resolveGuestActorName(guestId?: string): Promise<string | null> {
+  private async resolveGuestActorName(
+    guestId?: string,
+  ): Promise<string | null> {
     const safeGuestId = String(guestId || '').trim();
     if (!safeGuestId) return null;
     const guest = await this.guestsRepo.validateUserById(safeGuestId);
@@ -349,9 +362,13 @@ export class BookingTestimonialService {
     productName: string;
   }> {
     try {
-      const detail: any = await this.bookingsRepo.getBookingDetail(String(bookingId));
+      const detail: any = await this.bookingsRepo.getBookingDetail(
+        String(bookingId),
+      );
       const bookingCode = String(detail?.bookingCode || bookingId);
-      const firstProductName = String(detail?.units?.[0]?.product?.name || '').trim();
+      const firstProductName = String(
+        detail?.units?.[0]?.product?.name || '',
+      ).trim();
       return {
         bookingCode,
         productName: firstProductName || 'Booking',

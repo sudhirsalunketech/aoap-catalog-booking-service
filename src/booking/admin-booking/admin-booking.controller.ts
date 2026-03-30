@@ -1054,8 +1054,6 @@ export class AdminBookingController {
     res.send(result.buffer);
   }
 
-
-
   @Get('invoice/:bookingCode')
   @ApiOperation({
     summary: 'Download booking invoice PDF',

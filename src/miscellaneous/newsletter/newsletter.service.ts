@@ -95,7 +95,10 @@ export class NewsletterService {
           'Newsletter connector sync failed (is_sync not updated)',
           error instanceof Error ? error.stack : String(error),
           this.context,
-          { subscriptionId: subscription.subscriptionId, email: subscription.email },
+          {
+            subscriptionId: subscription.subscriptionId,
+            email: subscription.email,
+          },
         );
       });
 

@@ -35,7 +35,10 @@ export class BookingService {
     guestId: number | string,
     filters?: UserBookingListFilterDto,
   ): Promise<UserBookingListDto> {
-    this.logger.log('Fetching user bookings', this.context, { guestId, filters });
+    this.logger.log('Fetching user bookings', this.context, {
+      guestId,
+      filters,
+    });
     return this.bookingsRepo.getUserBookings(guestId, filters);
   }
 
@@ -57,7 +60,11 @@ export class BookingService {
         booking.bookingId,
       );
 
-      if (bookingDetail && bookingDetail.units && bookingDetail.units.length > 0) {
+      if (
+        bookingDetail &&
+        bookingDetail.units &&
+        bookingDetail.units.length > 0
+      ) {
         // Get guest email from cart guest info (most reliable source)
         let guestEmail = '';
         let guestName = 'Guest';
@@ -65,10 +72,11 @@ export class BookingService {
         // Get from cart guest info
         if (bookingDetail.cartId) {
           try {
-            const cartGuestInfo =
-              await this.bookingsRepo['cartGuestInfoRepo']?.findOne({
-                where: { cartId: bookingDetail.cartId, isActive: true },
-              });
+            const cartGuestInfo = await this.bookingsRepo[
+              'cartGuestInfoRepo'
+            ]?.findOne({
+              where: { cartId: bookingDetail.cartId, isActive: true },
+            });
             if (cartGuestInfo) {
               guestEmail = cartGuestInfo.email || '';
               guestName = cartGuestInfo.firstName || guestName;
@@ -293,7 +301,9 @@ export class BookingService {
 
               const errorMessage = isConnectionError
                 ? `Notification service unavailable or timed out at ${notificationServiceUrl}. Please ensure the notification service is running and responsive.`
-                : error.response?.data?.message || error.message || 'Unknown error';
+                : error.response?.data?.message ||
+                  error.message ||
+                  'Unknown error';
 
               this.logger.error(
                 'Booking confirmation notification failed in background',
@@ -411,7 +421,9 @@ export class BookingService {
   /**
    * Active + upcoming bookings for a guest — lightweight booking-code list (e.g. special requests).
    */
-  async getActiveUpcomingBookingCodesForGuest(guestId: number | string): Promise<{
+  async getActiveUpcomingBookingCodesForGuest(
+    guestId: number | string,
+  ): Promise<{
     guestId: string;
     active: Array<{
       bookingId: number;

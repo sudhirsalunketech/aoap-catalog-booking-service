@@ -9,4 +9,3 @@ import { CareerService } from './career.service';
   providers: [CareerService],
 })
 export class CareerModule {}
-
