@@ -66,6 +66,56 @@ export class InvoicePdfHelper {
     return hasAny ? { ...bookingDetail, guest: bg } : bookingDetail;
   }
 
+  /** Mailing-style lines for the invoice TO block (below phone and email). */
+  private static buildGuestToAddressLines(
+    bookingDetail: any,
+    guest: InvoicePdfInput['guest'],
+  ): string[] {
+    const out: string[] = [];
+    const add = (s: unknown) => {
+      const t = String(s ?? '').trim();
+      if (t) out.push(t);
+    };
+
+    const billingOrStreet =
+      bookingDetail?.billingAddress ?? bookingDetail?.address;
+    if (billingOrStreet != null && String(billingOrStreet).trim()) {
+      for (const part of String(billingOrStreet)
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean)) {
+        add(part);
+      }
+    }
+
+    const bg = bookingDetail?.guest;
+    const p = guest?.profile;
+
+    add(bg?.address ?? bg?.addressLine1 ?? p?.addressLine1);
+    add(bg?.addressLine2 ?? p?.addressLine2);
+
+    const city = String(bg?.city ?? p?.city ?? '').trim();
+    const state = String(bg?.state ?? p?.state ?? '').trim();
+    const postal = String(bg?.postalCode ?? p?.postalCode ?? '').trim();
+    const cityState = [city, state].filter(Boolean).join(', ');
+    const cityStateZip = [cityState, postal].filter(Boolean).join(' ').trim();
+    add(cityStateZip);
+
+    const country = String(bg?.country ?? p?.country ?? '').trim();
+    if (country) {
+      const prev = cityStateZip.toUpperCase();
+      if (!prev.includes(country.toUpperCase())) add(country);
+    }
+
+    const seen = new Set<string>();
+    return out.filter((line) => {
+      const key = line.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   static async createBookingInvoicePdf(
     input: InvoicePdfInput,
   ): Promise<Buffer> {
@@ -173,7 +223,10 @@ export class InvoicePdfHelper {
       '';
     const billedToEmail =
       bookingDetail?.guest?.email || bookingDetail?.email || guest?.email || '';
-    const toAddressLines = this.buildGuestToAddressLines(bookingDetail, guest);
+    const toAddressLines = InvoicePdfHelper.buildGuestToAddressLines(
+      bookingDetail,
+      guest,
+    );
     const hasGuestProfileDetails =
       Boolean((guestName || '').trim()) ||
       Boolean((billedToPhone || '').trim()) ||
@@ -225,16 +278,51 @@ export class InvoicePdfHelper {
       const metaTop = Y0 + 92;
       const metaVal = Y0 + 108;
       doc
+        
+        .fontSize(9)
+        
+        .fillColor(LABEL_GRAY)
+        
+        .font('Helvetica')
+        
+        .text('Title', 40, metaTop);
+      doc
+        
+        .fontSize(14)
+        
+        .fillColor('#000000')
+        
+        .font('Helvetica-Bold')
+        
+        .text('Billing Invoice', 40, metaVal);
+
+      doc
         .fontSize(9)
         .fillColor(LABEL_GRAY)
         .font('Helvetica')
-        .text('Title', 40, metaTop);
+        .text('Issue Date', 332, metaTop);
       doc
-        .fontSize(14)
+        .fontSize(11)
         .fillColor('#000000')
         .font('Helvetica-Bold')
-        .text('Billing Invoice', 40, metaVal);
-
+        .text(fmtHeaderLongDate(new Date()), 332, metaVal, {
+          width: 114,
+        });
+      doc
+        .fontSize(9)
+        .fillColor(LABEL_GRAY)
+        .font('Helvetica')
+        .text('Due Date', 448, metaTop);
+      doc
+        .fontSize(11)
+        .fillColor('#000000')
+        .font('Helvetica-Bold')
+        .text(
+          fmtHeaderLongDate(bookingDetail.checkInDate || new Date()),
+          448,
+          metaVal,
+          { width: 110 },
+        );
       doc
         .fontSize(9)
         .fillColor(LABEL_GRAY)
@@ -277,9 +365,13 @@ export class InvoicePdfHelper {
         .font('Helvetica-Bold')
         .text("America's Outdoor Adventure Park", 40, fromNameY);
       doc
+        
         .font('Helvetica')
+        
         .fontSize(11)
+        
         .fillColor(BODY_GRAY)
+        
         .text('42162 OK-127', 40, fromAddrStart);
       doc.text('Jay, Oklahoma 74346, US', 40, fromAddrStart + 16);
       doc.text('(888) 660-4620', 40, fromAddrStart + 32);
@@ -326,7 +418,10 @@ export class InvoicePdfHelper {
           guestY += contactLineH;
         }
         for (const line of toAddressLines) {
-          doc.text(line, 355, guestY, { width: 200, align: 'right' });
+          doc.text(line, 355, guestY, {
+            width: 200,
+            align: 'right',
+          });
           guestY += addrLineH;
         }
 
@@ -334,8 +429,11 @@ export class InvoicePdfHelper {
         tableDividerY = Math.max(parkColumnBottom, guestColumnBottom) + 16;
       }
       doc
+        
         .moveTo(40, tableDividerY)
+        
         .lineTo(555, tableDividerY)
+        
         .stroke('#E5E7EB');
 
       let y = tableDividerY + 22;
@@ -575,56 +673,6 @@ export class InvoicePdfHelper {
       drawFooter();
 
       doc.end();
-    });
-  }
-
-  /** Mailing-style lines for the invoice TO block (below phone and email). */
-  private static buildGuestToAddressLines(
-    bookingDetail: any,
-    guest: InvoicePdfInput['guest'],
-  ): string[] {
-    const out: string[] = [];
-    const add = (s: unknown) => {
-      const t = String(s ?? '').trim();
-      if (t) out.push(t);
-    };
-
-    const billingOrStreet =
-      bookingDetail?.billingAddress ?? bookingDetail?.address;
-    if (billingOrStreet != null && String(billingOrStreet).trim()) {
-      for (const part of String(billingOrStreet)
-        .split(/\r?\n/)
-        .map((x) => x.trim())
-        .filter(Boolean)) {
-        add(part);
-      }
-    }
-
-    const bg = bookingDetail?.guest;
-    const p = guest?.profile;
-
-    add(bg?.address ?? bg?.addressLine1 ?? p?.addressLine1);
-    add(bg?.addressLine2 ?? p?.addressLine2);
-
-    const city = String(bg?.city ?? p?.city ?? '').trim();
-    const state = String(bg?.state ?? p?.state ?? '').trim();
-    const postal = String(bg?.postalCode ?? p?.postalCode ?? '').trim();
-    const cityState = [city, state].filter(Boolean).join(', ');
-    const cityStateZip = [cityState, postal].filter(Boolean).join(' ').trim();
-    add(cityStateZip);
-
-    const country = String(bg?.country ?? p?.country ?? '').trim();
-    if (country) {
-      const prev = cityStateZip.toUpperCase();
-      if (!prev.includes(country.toUpperCase())) add(country);
-    }
-
-    const seen = new Set<string>();
-    return out.filter((line) => {
-      const key = line.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
     });
   }
 

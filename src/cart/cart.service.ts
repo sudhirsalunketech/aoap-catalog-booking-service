@@ -285,43 +285,42 @@ export class CartService {
           this.context,
         );
       }
+      const cartItems = Array.isArray(cartSnapshot?.items)
+        ? cartSnapshot.items.filter((item: any) => item?.isActive !== false)
+        : [];
+      const firstItem = cartItems[0];
+      const attr = firstItem?.attribute || {};
+      const adults =
+        Number(attr.adult ?? 0) ||
+        Number(firstItem?.guestsCount ?? 0) ||
+        1;
+      const children = Number(attr.child ?? 0);
+      const pets = Number(attr.pet ?? 0);
+
+      const listingDatePart = (v: unknown): string => {
+        if (!v) return '';
+        const raw = String(v).trim();
+        const part = raw.includes('T') ? raw.split('T')[0] : raw;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(part)) return part;
+        const d = new Date(raw);
+        return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+      };
+      const listingParams = new URLSearchParams();
+      const checkInParam = listingDatePart(firstItem?.startDate);
+      const checkOutParam = listingDatePart(firstItem?.endDate);
+      if (checkInParam) listingParams.set('checkIn', checkInParam);
+      if (checkOutParam) listingParams.set('checkOut', checkOutParam);
+      listingParams.set('adults', String(Math.max(1, adults)));
+      listingParams.set('children', String(children));
+      listingParams.set('pets', String(pets));
+      const listingQuery = listingParams.toString();
+
       const notificationServiceUrl =
         this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
-      const webBaseUrl =
-        this.config.get<string>('WEB_BASE_URL') ||
-        this.config.get<string>('FRONTEND_URL') ||
-        this.config.get<string>('CLIENT_URL') ||
-        '';
-      const cartItems = Array.isArray(cartSnapshot?.items)
-        ? cartSnapshot.items
-        : [];
-      const firstItem = cartItems[0] || {};
-      const checkIn = firstItem?.startDate
-        ? String(firstItem.startDate).split('T')[0]
-        : '';
-      const checkOut = firstItem?.endDate
-        ? String(firstItem.endDate).split('T')[0]
-        : '';
-      const adults = cartItems.reduce(
-        (sum: number, item: any) => sum + Number(item?.guestsCount || 0),
-        0,
-      );
-      const children = cartItems.reduce(
-        (sum: number, item: any) => sum + Number(item?.childrenCount || 0),
-        0,
-      );
-      const pets = cartItems.reduce(
-        (sum: number, item: any) => sum + Number(item?.petsCount || 0),
-        0,
-      );
-      const listingQuery = new URLSearchParams({
-        ...(checkIn ? { checkIn } : {}),
-        ...(checkOut ? { checkOut } : {}),
-        adults: String(adults || 1),
-        children: String(children || 0),
-        pets: String(pets || 0),
-      }).toString();
+      const paymentServiceUrl =
+        this.config.get<string>('PAYMENT_URL') || 'http://localhost:9393';
+      const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
       const paymentUrl = webBaseUrl
         ? `${webBaseUrl.replace(/\/$/, '')}/listings?${listingQuery}`
         : `https://aoapark.com/listings?${listingQuery}`;

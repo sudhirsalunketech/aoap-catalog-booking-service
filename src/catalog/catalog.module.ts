@@ -9,11 +9,17 @@ import { ActivitiesModule } from './activities/activities.module';
 
 @Module({
   imports: [
+    
     ProductCatalogModule,
+   
     S3Module,
+   
     PricingModule,
+   
     FiltersModule,
+   
     ProductModule,
+  ,
     ActivitiesModule,
   ],
   controllers: [ProductCatalogController],
