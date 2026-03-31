@@ -288,21 +288,48 @@ export class CartService {
       const notificationServiceUrl =
         this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
-      const paymentServiceUrl =
-        this.config.get<string>('PAYMENT_URL') || 'http://localhost:9393';
-      const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
-      const paymentUrl = webBaseUrl
-        ? `${webBaseUrl.replace(/\/$/, '')}/cart/${dto.cartId}`
+      const webBaseUrl =
+        this.config.get<string>('WEB_BASE_URL') ||
+        this.config.get<string>('FRONTEND_URL') ||
+        this.config.get<string>('CLIENT_URL') ||
+        '';
+      const cartItems = Array.isArray(cartSnapshot?.items)
+        ? cartSnapshot.items
+        : [];
+      const firstItem = cartItems[0] || {};
+      const checkIn = firstItem?.startDate
+        ? String(firstItem.startDate).split('T')[0]
         : '';
+      const checkOut = firstItem?.endDate
+        ? String(firstItem.endDate).split('T')[0]
+        : '';
+      const adults = cartItems.reduce(
+        (sum: number, item: any) => sum + Number(item?.guestsCount || 0),
+        0,
+      );
+      const children = cartItems.reduce(
+        (sum: number, item: any) => sum + Number(item?.childrenCount || 0),
+        0,
+      );
+      const pets = cartItems.reduce(
+        (sum: number, item: any) => sum + Number(item?.petsCount || 0),
+        0,
+      );
+      const listingQuery = new URLSearchParams({
+        ...(checkIn ? { checkIn } : {}),
+        ...(checkOut ? { checkOut } : {}),
+        adults: String(adults || 1),
+        children: String(children || 0),
+        pets: String(pets || 0),
+      }).toString();
+      const paymentUrl = webBaseUrl
+        ? `${webBaseUrl.replace(/\/$/, '')}/listings?${listingQuery}`
+        : `https://aoapark.com/listings?${listingQuery}`;
       const directionsUrl =
         this.config.get<string>('AOAP_DIRECTIONS_URL') ||
         'https://www.google.com/maps/search/?api=1&query=Americas+Outdoor+Adventure+Park+Jay+OK';
       let stripeCheckoutUrl = paymentUrl;
       const pricing = cartSnapshot?.pricing?.[0] || {};
-      const cartItems = Array.isArray(cartSnapshot?.items)
-        ? cartSnapshot.items
-        : [];
-      const firstItem = cartItems[0] || {};
 
       // Use date-only parsing to avoid timezone shift in email rendering.
       const formatCartDate = (dateValue: unknown): string => {
@@ -354,46 +381,15 @@ export class CartService {
       const accommodationImage = firstItem?.productImage || '';
       const supportPhone = this.config.get<string>('SUPPORT_PHONE_NO') || '';
 
-      if (cartSnapshot?.sessionToken) {
-        const successUrl = webBaseUrl
-          ? `${webBaseUrl.replace(/\/$/, '')}/booking-confirmation?session_id={CHECKOUT_SESSION_ID}`
-          : undefined;
-        const cancelUrl = webBaseUrl
-          ? `${webBaseUrl.replace(/\/$/, '')}/checkout-page?payment=failed&cart_id=${dto.cartId}`
-          : undefined;
-
-        const checkoutPayload = {
-          cartId: String(dto.cartId),
-          sessionToken: String(cartSnapshot.sessionToken),
-          ...(successUrl ? { successUrl } : {}),
-          ...(cancelUrl ? { cancelUrl } : {}),
-        };
-        const candidateEndpoints = [
-          `${paymentServiceUrl.replace(/\/$/, '')}/api/payment/create-checkout-session`,
-          `${paymentServiceUrl.replace(/\/$/, '')}/create-checkout-session`,
-        ];
-
-        for (const endpoint of candidateEndpoints) {
-          try {
-            const checkoutRes = await axios.post(endpoint, checkoutPayload, {
-              timeout: 10000,
-              headers: { 'Content-Type': 'application/json' },
-            });
-            const checkoutUrl = checkoutRes?.data?.checkoutUrl;
-            if (checkoutUrl) {
-              stripeCheckoutUrl = checkoutUrl;
-              break;
-            }
-          } catch (error: any) {
-            this.logger.warn(
-              `Failed to create Stripe checkout URL via ${endpoint}: ${error?.response?.data?.message || error?.message || 'Unknown error'}`,
-              this.context,
-            );
-          }
-        }
-      } else {
+      if (!cartSnapshot?.sessionToken) {
         this.logger.warn(
-          `Cart session token missing for cart ${dto.cartId}. Falling back to cart URL in email CTA.`,
+          `Cart session token missing for cart ${dto.cartId}. Sending direct cart URL in email CTA.`,
+          this.context,
+        );
+      }
+      if (!webBaseUrl) {
+        this.logger.warn(
+          `WEB_BASE_URL/FRONTEND_URL/CLIENT_URL not set. Using fallback manage-cart URL for cart ${dto.cartId}.`,
           this.context,
         );
       }
@@ -491,7 +487,7 @@ export class CartService {
 
                 <table style="width:100%; border-collapse:collapse;">
                   <tr>
-                    <td style="padding-right:6px;"><a href="{{stripeCheckoutUrl}}" style="display:block; text-align:center; background:#f5a623; color:#fff; text-decoration:none; font-size:11px; font-weight:700; letter-spacing:.3px; padding:10px 8px;">PAY NOW</a></td>
+                    <td style="padding-right:6px;"><a href="{{stripeCheckoutUrl}}" style="display:block; text-align:center; background:#f5a623; color:#fff; text-decoration:none; font-size:11px; font-weight:700; letter-spacing:.3px; padding:10px 8px;">MANAGE CART</a></td>
                     <td style="padding-left:6px;"><a href="{{directionsUrl}}" style="display:block; text-align:center; background:#f2f2f2; color:#7a7a7a; text-decoration:none; font-size:11px; font-weight:700; letter-spacing:.3px; padding:10px 8px; border:1px solid #e5e5e5;">GET DIRECTIONS</a></td>
                   </tr>
                 </table>
