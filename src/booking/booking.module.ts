@@ -3,7 +3,13 @@ import { BookingTestimonialController } from '@/booking/booking-testimonial.cont
 import { BookingTestimonialService } from '@/booking/booking-testimonial.service';
 import { BookingController } from '@/booking/booking.controller';
 import { BookingService } from '@/booking/booking.service';
-import { BookingsModule, GuestsModule, S3Module } from '@aoap/aoap-data-layer';
+import { SystemConfigModule } from '@/common/system-config/system-config.module';
+import {
+  BookingsModule,
+  CartModule,
+  GuestsModule,
+  S3Module,
+} from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { AdminBookingGuestModule } from './admin-booking-guest/admin-booking-guest.module';
 import { AdminBookingPaymentsModule } from './admin-booking-payments/admin-booking-payments.module';
@@ -18,8 +24,10 @@ import { BookingUnitGuestController } from './booking-unit-guest.controller';
 @Module({
   imports: [
     BookingsModule,
+    CartModule,
     GuestsModule,
     S3Module,
+    SystemConfigModule,
     AdminBookingGuestModule,
     AdminBookingPaymentsModule,
     AdminDashboardModule,

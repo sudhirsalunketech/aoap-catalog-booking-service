@@ -9,6 +9,7 @@ import {
   Booking,
   BookingsRepo,
   CancelBookingDto,
+  CartRepo,
   Guest,
   GuestProfile,
   GuestsRepo,
@@ -47,6 +48,7 @@ export class AdminBookingService {
     // private readonly staffRepo: UsersServiceRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
+    private readonly cartRepo: CartRepo,
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
@@ -1285,6 +1287,7 @@ export class AdminBookingService {
       bookingDetail,
       guest,
     );
+
     const safeCode = String(
       bookingDetail.bookingCode || bookingDetail.bookingId || 'UNKNOWN',
     ).replace(/[^A-Za-z0-9_-]/g, '');
@@ -1416,6 +1419,8 @@ export class AdminBookingService {
     bookingDetail: any,
     guest: Guest,
   ): Promise<Buffer> {
+    const stripeCheckoutUrl =
+      (await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined;
     const defaultLogoPath =
       '/home/sudhir-salunke/.cursor/projects/home-sudhir-salunke-aoap/assets/image-d65ce0dd-3672-4b49-ac6f-27f9d7d8a9f6.png';
     const logoPath =
@@ -1428,10 +1433,116 @@ export class AdminBookingService {
     }
 
     return InvoicePdfHelper.createBookingInvoicePdf({
-      bookingDetail,
+      bookingDetail: {
+        ...bookingDetail,
+        ...(stripeCheckoutUrl ? { stripeCheckoutUrl } : {}),
+      },
       guest,
       logoBuffer,
     });
+  }
+
+  private async resolveInvoicePaymentUrl(
+    bookingDetail: any,
+  ): Promise<string | null> {
+    const paymentServiceUrl =
+      this.config.get<string>('PAYMENT_URL') || 'http://localhost:9393';
+    const bookingId = bookingDetail?.bookingId
+      ? String(bookingDetail.bookingId)
+      : '';
+    const cartId = bookingDetail?.cartId ? String(bookingDetail.cartId) : '';
+    const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
+    const successUrl = webBaseUrl
+      ? `${webBaseUrl.replace(
+          /\/$/,
+          '',
+        )}/booking-confirmation?session_id={CHECKOUT_SESSION_ID}&booking_id=${encodeURIComponent(
+          bookingId,
+        )}`
+      : undefined;
+    const cancelUrl = webBaseUrl
+      ? `${webBaseUrl.replace(
+          /\/$/,
+          '',
+        )}/checkout-page?payment=failed&cart_id=${encodeURIComponent(
+          cartId,
+        )}&booking_id=${encodeURIComponent(bookingId)}`
+      : undefined;
+    const webCheckoutFallback = webBaseUrl
+      ? `${webBaseUrl.replace(/\/$/, '')}/checkout-page?cart_id=${encodeURIComponent(
+          cartId,
+        )}`
+      : null;
+
+    if (bookingId) {
+      const bookingPayload = {
+        bookingId,
+        ...(successUrl ? { successUrl } : {}),
+        ...(cancelUrl ? { cancelUrl } : {}),
+      };
+      const bookingEndpoints = [
+        `${paymentServiceUrl.replace(/\/$/, '')}/api/payment/create-booking-checkout`,
+        `${paymentServiceUrl.replace(/\/$/, '')}/create-booking-checkout`,
+      ];
+
+      for (const endpoint of bookingEndpoints) {
+        try {
+          const response = await axios.post(endpoint, bookingPayload, {
+            timeout: 10000,
+            headers: { 'Content-Type': 'application/json' },
+          });
+          const checkoutUrl = String(response?.data?.checkoutUrl || '').trim();
+          if (/^https?:\/\//i.test(checkoutUrl)) return checkoutUrl;
+        } catch {
+          // Try next endpoint
+        }
+      }
+    }
+
+    // Fallback to any pre-existing URL only if fresh generation failed.
+    const existing = [
+      bookingDetail?.stripeCheckoutUrl,
+      bookingDetail?.paymentUrl,
+      bookingDetail?.checkoutUrl,
+      bookingDetail?.paymentLink,
+      bookingDetail?.payments?.[0]?.checkoutUrl,
+      bookingDetail?.payments?.[0]?.paymentUrl,
+      bookingDetail?.payments?.[0]?.paymentLink,
+    ]
+      .map((v) => String(v || '').trim())
+      .find((v) => /^https?:\/\//i.test(v));
+    if (existing) return existing;
+
+    if (!cartId) return webCheckoutFallback;
+
+    try {
+      const cart = await this.cartRepo.getCartById(cartId);
+      const sessionToken = String(cart?.sessionToken || '').trim();
+      if (!sessionToken) return webCheckoutFallback;
+
+      const payload = { cartId, sessionToken };
+      const endpoints = [
+        `${paymentServiceUrl.replace(/\/$/, '')}/api/payment/create-checkout-session`,
+        `${paymentServiceUrl.replace(/\/$/, '')}/create-checkout-session`,
+      ];
+
+      for (const endpoint of endpoints) {
+        try {
+          const response = await axios.post(endpoint, payload, {
+            timeout: 10000,
+            headers: { 'Content-Type': 'application/json' },
+          });
+          const checkoutUrl = String(response?.data?.checkoutUrl || '').trim();
+          if (/^https?:\/\//i.test(checkoutUrl)) return checkoutUrl;
+        } catch {
+          // Try next endpoint
+        }
+      }
+    } catch {
+      return webCheckoutFallback;
+    }
+
+    return webCheckoutFallback;
   }
 
   /**
@@ -2545,6 +2656,55 @@ export class AdminBookingService {
     return {
       success: true,
       message: 'Booking details send successfully',
+    };
+  }
+
+  /**
+   * Generates a fresh invoice PDF for a booking code without storing on S3.
+   * Intended for direct download/testing use.
+   */
+  async generateBookingInvoiceTempByCode(bookingCode: string): Promise<{
+    buffer: Buffer;
+    filename: string;
+    contentType: string;
+  }> {
+    const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
+    if (!safeCode) {
+      throw new BadRequestException('Invalid booking code');
+    }
+
+    const bookingDetail =
+      await this.bookingsRepo.getBookingDetailByCode(safeCode);
+    if (!bookingDetail) {
+      throw new NotFoundException(
+        `Booking not found for booking code ${bookingCode}`,
+      );
+    }
+
+    if (!bookingDetail.guestId) {
+      throw new NotFoundException(
+        `Guest not linked for booking code ${bookingCode}`,
+      );
+    }
+
+    const guest = await this.guestsRepo.validateUserById(bookingDetail.guestId);
+    if (!guest) {
+      throw new NotFoundException(
+        `Guest not found for booking code ${bookingCode}`,
+      );
+    }
+
+    const pdfBuffer = await this.generateBookingInvoicePdf(
+      bookingDetail,
+      guest,
+    );
+    const datePart = this.formatInvoiceDatePart(new Date());
+    const filename = `INV-${datePart}-${safeCode}.pdf`;
+
+    return {
+      buffer: pdfBuffer,
+      filename,
+      contentType: 'application/pdf',
     };
   }
 }

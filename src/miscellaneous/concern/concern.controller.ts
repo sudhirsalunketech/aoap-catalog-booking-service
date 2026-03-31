@@ -34,7 +34,11 @@ import { ConcernService } from './concern.service';
 export class ConcernController {
   private readonly context = ConcernController.name;
   private readonly MAX_FILE_SIZE = 2 * 1024 * 1024; // 2 MB in bytes
-  private readonly ALLOWED_FILE_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
+  private readonly ALLOWED_FILE_TYPES = [
+    'image/jpeg',
+    'image/png',
+    'application/pdf',
+  ];
   private readonly ALLOWED_FILE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'pdf'];
 
   constructor(
@@ -77,7 +81,8 @@ export class ConcernController {
         phoneNumber: {
           type: 'string',
           example: '+11234567890',
-          description: 'Phone number with country code (e.g., +11234567890, +911234567890)',
+          description:
+            'Phone number with country code (e.g., +11234567890, +911234567890)',
         },
         email: {
           type: 'string',
@@ -115,7 +120,8 @@ export class ConcernController {
             type: 'string',
             format: 'binary',
           },
-          description: 'Optional supporting files (JPG, PNG, PDF, max 2 MB each)',
+          description:
+            'Optional supporting files (JPG, PNG, PDF, max 2 MB each)',
         },
       },
     },
@@ -171,10 +177,7 @@ export class ConcernController {
       }
 
       // Validate file type
-      const fileExtension = file.originalname
-        ?.split('.')
-        .pop()
-        ?.toLowerCase();
+      const fileExtension = file.originalname?.split('.').pop()?.toLowerCase();
       const isValidExtension =
         fileExtension && this.ALLOWED_FILE_EXTENSIONS.includes(fileExtension);
       const isValidMimeType =
@@ -220,31 +223,111 @@ export class ConcernController {
   @Get()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
-    summary: 'Get all concern form submissions with filters, pagination, and sorting',
-    description: 'Retrieve all concern form submissions from the database with optional filters, pagination, and sorting.',
+    summary:
+      'Get all concern form submissions with filters, pagination, and sorting',
+    description:
+      'Retrieve all concern form submissions from the database with optional filters, pagination, and sorting.',
   })
-  @ApiQuery({ name: 'search', required: false, description: 'Search keyword for name, email, phone, or description' })
-  @ApiQuery({ name: 'email', required: false, description: 'Filter by email address' })
-  @ApiQuery({ name: 'firstName', required: false, description: 'Filter by first name' })
-  @ApiQuery({ name: 'lastName', required: false, description: 'Filter by last name' })
-  @ApiQuery({ name: 'phoneNumber', required: false, description: 'Filter by phone number' })
-  @ApiQuery({ name: 'typeOfConcern', required: false, enum: ['SERVICE_QUALITY', 'CLEANLINESS', 'STAFF_BEHAVIOR', 'FACILITY_ISSUE', 'BILLING', 'SAFETY', 'NOISE', 'OTHER'], description: 'Filter by type of concern' })
-  @ApiQuery({ name: 'status', required: false, description: 'Filter by status' })
-  @ApiQuery({ name: 'privacyConsent', required: false, type: Boolean, description: 'Filter by privacy consent' })
-  @ApiQuery({ name: 'isActive', required: false, type: Boolean, description: 'Filter by active status' })
-  @ApiQuery({ name: 'createdFrom', required: false, description: 'Filter by creation date (from, format: YYYY-MM-DD)' })
-  @ApiQuery({ name: 'createdTo', required: false, description: 'Filter by creation date (to, format: YYYY-MM-DD)' })
-  @ApiQuery({ name: 'page', required: false, description: 'Page number', type: Number })
-  @ApiQuery({ name: 'limit', required: false, description: 'Items per page', type: Number })
-  @ApiQuery({ name: 'sortBy', required: false, description: 'Sort by field (e.g., createdAt, firstName)' })
-  @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort order' })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description: 'Search keyword for name, email, phone, or description',
+  })
+  @ApiQuery({
+    name: 'email',
+    required: false,
+    description: 'Filter by email address',
+  })
+  @ApiQuery({
+    name: 'firstName',
+    required: false,
+    description: 'Filter by first name',
+  })
+  @ApiQuery({
+    name: 'lastName',
+    required: false,
+    description: 'Filter by last name',
+  })
+  @ApiQuery({
+    name: 'phoneNumber',
+    required: false,
+    description: 'Filter by phone number',
+  })
+  @ApiQuery({
+    name: 'typeOfConcern',
+    required: false,
+    enum: [
+      'SERVICE_QUALITY',
+      'CLEANLINESS',
+      'STAFF_BEHAVIOR',
+      'FACILITY_ISSUE',
+      'BILLING',
+      'SAFETY',
+      'NOISE',
+      'OTHER',
+    ],
+    description: 'Filter by type of concern',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    description: 'Filter by status',
+  })
+  @ApiQuery({
+    name: 'privacyConsent',
+    required: false,
+    type: Boolean,
+    description: 'Filter by privacy consent',
+  })
+  @ApiQuery({
+    name: 'isActive',
+    required: false,
+    type: Boolean,
+    description: 'Filter by active status',
+  })
+  @ApiQuery({
+    name: 'createdFrom',
+    required: false,
+    description: 'Filter by creation date (from, format: YYYY-MM-DD)',
+  })
+  @ApiQuery({
+    name: 'createdTo',
+    required: false,
+    description: 'Filter by creation date (to, format: YYYY-MM-DD)',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: 'Page number',
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Items per page',
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    description: 'Sort by field (e.g., createdAt, firstName)',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    enum: ['ASC', 'DESC'],
+    description: 'Sort order',
+  })
   @ApiResponse({
     status: 200,
     description: 'List of concern form submissions with pagination metadata',
   })
   async getConcerns(@Query() filterDto: FilterConcernDto) {
-    this.logger.log('Concern form submissions requested with filters', this.context, filterDto);
+    this.logger.log(
+      'Concern form submissions requested with filters',
+      this.context,
+      filterDto,
+    );
     return await this.concernService.getConcernsWithFilters(filterDto);
   }
 }
-

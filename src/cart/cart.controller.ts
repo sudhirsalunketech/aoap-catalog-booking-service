@@ -413,39 +413,25 @@ export class CartController {
     summary: 'Add or update guest information in cart',
     description:
       'Stores minimal data in cart_guest_info table (cartId, firstName, lastName, email, phone, type). ' +
-      'Full profile data (gender, dob, address fields, postalCode, preferences) is stored ONLY in auth.guest_profiles table. ' +
+      'Full profile data (dob, address fields, postalCode) is stored ONLY in auth.guest_profiles table. ' +
       'Creates or updates guest in auth.guests table and profile in auth.guest_profiles table.',
   })
   @ApiBody({
     description: 'Guest information payload',
     type: CartGuestInfoDto,
     examples: {
-      example1: {
-        summary: 'Minimal data (stored in cart_guest_info)',
+      withGuestId: {
+        summary: 'Payload with guestId (update existing auth guest)',
         description:
-          'Minimal required fields stored in cart_guest_info table. State is required and stored in guest_profiles.',
+          'Use this when guestId is already known. Updates auth guest identity and profile.',
         value: {
           cartId: '6',
-          firstName: 'John',
-          lastName: 'Doe',
-          email: 'john.doe@example.com',
-          phone: '+1234567890',
-          state: 'NY',
-          type: 'ADULT',
-        },
-      },
-      example2: {
-        summary: 'Complete data with profile fields',
-        description:
-          'Includes profile fields (gender, dob, address, postalCode, preferences) that will be stored ONLY in auth.guest_profiles table',
-        value: {
-          cartId: '6',
+          guestId: '123',
           firstName: 'John',
           lastName: 'Doe',
           email: 'john.doe@example.com',
           phone: '+1234567890',
           type: 'ADULT',
-          gender: 'MALE',
           dob: '1990-05-15',
           addressLine1: '123 Main Street',
           addressLine2: 'Apt 4B',
@@ -453,8 +439,25 @@ export class CartController {
           state: 'NY',
           country: 'USA',
           postalCode: '10001',
-          profilePicUrl: 'https://example.com/profile.jpg',
-          preferences: { newsletter: true },
+        },
+      },
+      withoutGuestId: {
+        summary: 'Payload without guestId (create/find guest automatically)',
+        description:
+          'Use this when guestId is not available. System will find/create guest by email/mobile.',
+        value: {
+          cartId: '6',
+          firstName: 'Jane',
+          lastName: 'Smith',
+          email: 'jane.smith@example.com',
+          phone: '+1987654321',
+          type: 'ADULT',
+          dob: '1992-07-21',
+          addressLine1: '45 Park Avenue',
+          city: 'Austin',
+          state: 'TX',
+          country: 'USA',
+          postalCode: '73301',
         },
       },
     },
