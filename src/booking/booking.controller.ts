@@ -27,13 +27,13 @@ import {
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiProperty,
   ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Request } from 'express';
-import { ApiProperty } from '@nestjs/swagger';
 import { IsNotEmpty, IsString } from 'class-validator';
+import type { Request } from 'express';
 
 /** DTO for request body that only needs booking code (e.g. generate-lock-code). */
 class BookingLockCodeDto {
