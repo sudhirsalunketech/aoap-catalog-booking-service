@@ -29,7 +29,8 @@ export class GroupBookingService {
     private readonly groupBookingInquiryRepo: GroupBookingInquiryRepo,
   ) {
     this.adminEmail =
-      this.configService.get<string>('GROUP_BOOKING_ADMIN_EMAIL') || concernConfig.adminEmail;
+      this.configService.get<string>('GROUP_BOOKING_ADMIN_EMAIL') ||
+      concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -41,17 +42,22 @@ export class GroupBookingService {
   async submitGroupBookingInquiry(
     dto: SubmitGroupBookingInquiryDto,
   ): Promise<SubmitGroupBookingInquiryResponseDto> {
-    this.logger.log('Processing group booking inquiry submission...', this.context, {
-      firstName: dto.firstName,
-      lastName: dto.lastName,
-      email: dto.email,
-      phoneNo: dto.phoneNo,
-      eventType: dto.eventType,
-    });
+    this.logger.log(
+      'Processing group booking inquiry submission...',
+      this.context,
+      {
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        email: dto.email,
+        phoneNo: dto.phoneNo,
+        eventType: dto.eventType,
+      },
+    );
 
     try {
       // Save to database
-      const inquiry = await this.groupBookingInquiryRepo.submitGroupBookingInquiry(dto);
+      const inquiry =
+        await this.groupBookingInquiryRepo.submitGroupBookingInquiry(dto);
 
       const response: SubmitGroupBookingInquiryResponseDto = {
         success: true,
@@ -169,7 +175,8 @@ export class GroupBookingService {
     };
   }> {
     try {
-      const result = await this.groupBookingInquiryRepo.findWithFilters(filterDto);
+      const result =
+        await this.groupBookingInquiryRepo.findWithFilters(filterDto);
       return {
         data: result.data.map((inquiry) => ({
           inquiryId: inquiry.inquiryId,
@@ -179,8 +186,12 @@ export class GroupBookingService {
           email: inquiry.email,
           companyName: inquiry.companyName,
           title: inquiry.title,
-          startDate: inquiry.startDate ? inquiry.startDate.toISOString().split('T')[0] : null,
-          endDate: inquiry.endDate ? inquiry.endDate.toISOString().split('T')[0] : null,
+          startDate: inquiry.startDate
+            ? inquiry.startDate.toISOString().split('T')[0]
+            : null,
+          endDate: inquiry.endDate
+            ? inquiry.endDate.toISOString().split('T')[0]
+            : null,
           adultGuests: inquiry.adultGuests,
           childrenGuests: inquiry.childrenGuests,
           eventType: inquiry.eventType,
@@ -567,9 +578,7 @@ export class GroupBookingService {
   /**
    * Build simpler HTML email content for client group booking acknowledgement
    */
-  private buildClientEmailContent(
-    dto: SubmitGroupBookingInquiryDto,
-  ): string {
+  private buildClientEmailContent(dto: SubmitGroupBookingInquiryDto): string {
     const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
@@ -655,7 +664,8 @@ export class GroupBookingService {
     const formatDate = (d: Date | null | undefined): string =>
       d ? new Date(d).toISOString().split('T')[0] : '';
     const interestedActivitiesStr =
-      inquiry.interestedActivities && Array.isArray(inquiry.interestedActivities)
+      inquiry.interestedActivities &&
+      Array.isArray(inquiry.interestedActivities)
         ? inquiry.interestedActivities.join(', ')
         : '';
 
@@ -675,8 +685,10 @@ export class GroupBookingService {
       customFields: {
         corporate_start_date: formatDate(inquiry.startDate),
         corporate_end_date: formatDate(inquiry.endDate),
-        adult_guests: inquiry.adultGuests != null ? String(inquiry.adultGuests) : '',
-        children_guests: inquiry.childrenGuests != null ? String(inquiry.childrenGuests) : '',
+        adult_guests:
+          inquiry.adultGuests != null ? String(inquiry.adultGuests) : '',
+        children_guests:
+          inquiry.childrenGuests != null ? String(inquiry.childrenGuests) : '',
         event_type: inquiry.eventType ?? '',
         interested_activities: interestedActivitiesStr,
         event_description: inquiry.eventDescription ?? '',

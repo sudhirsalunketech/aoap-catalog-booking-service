@@ -23,9 +23,7 @@ export class AdminBookingGuestService {
    * @param dto - CreateBookingGuestDto containing guest information
    * @returns Created BookingGuest
    */
-  async createBookingGuest(
-    dto: CreateBookingGuestDto,
-  ): Promise<BookingGuest> {
+  async createBookingGuest(dto: CreateBookingGuestDto): Promise<BookingGuest> {
     this.logger.log('Creating booking guest', this.context, {
       bookingUnitId: dto.bookingUnitId,
       firstName: dto.firstName,
@@ -37,9 +35,7 @@ export class AdminBookingGuestService {
     });
 
     try {
-      const bookingGuest = await this.bookingGuestsRepo.createBookingGuest(
-        dto,
-      );
+      const bookingGuest = await this.bookingGuestsRepo.createBookingGuest(dto);
 
       this.logger.log('Booking guest created successfully', this.context, {
         bookingGuestId: bookingGuest.bookingGuestId,
@@ -71,9 +67,7 @@ export class AdminBookingGuestService {
    * @param dto - UpdateBookingGuestDto containing guest information to update
    * @returns Updated BookingGuest
    */
-  async updateBookingGuest(
-    dto: UpdateBookingGuestDto,
-  ): Promise<BookingGuest> {
+  async updateBookingGuest(dto: UpdateBookingGuestDto): Promise<BookingGuest> {
     this.logger.log('Updating booking guest', this.context, {
       bookingGuestId: dto.bookingGuestId,
       updates: {
@@ -88,9 +82,7 @@ export class AdminBookingGuestService {
     });
 
     try {
-      const bookingGuest = await this.bookingGuestsRepo.updateBookingGuest(
-        dto,
-      );
+      const bookingGuest = await this.bookingGuestsRepo.updateBookingGuest(dto);
 
       this.logger.log('Booking guest updated successfully', this.context, {
         bookingGuestId: bookingGuest.bookingGuestId,
@@ -128,7 +120,8 @@ export class AdminBookingGuestService {
     });
 
     try {
-      const bookingGuest = await this.bookingGuestsRepo.findById(bookingGuestId);
+      const bookingGuest =
+        await this.bookingGuestsRepo.findById(bookingGuestId);
 
       if (!bookingGuest) {
         this.logger.warn('Booking guest not found', this.context, {
@@ -167,9 +160,7 @@ export class AdminBookingGuestService {
    * @param bookingUnitId - Booking unit ID
    * @returns Array of BookingGuest
    */
-  async getBookingGuestsByUnit(
-    bookingUnitId: string,
-  ): Promise<BookingGuest[]> {
+  async getBookingGuestsByUnit(bookingUnitId: string): Promise<BookingGuest[]> {
     this.logger.log('Getting booking guests by unit', this.context, {
       bookingUnitId,
     });
@@ -178,14 +169,10 @@ export class AdminBookingGuestService {
       const bookingGuests =
         await this.bookingGuestsRepo.findByBookingUnitId(bookingUnitId);
 
-      this.logger.log(
-        'Booking guests retrieved successfully',
-        this.context,
-        {
-          bookingUnitId,
-          count: bookingGuests.length,
-        },
-      );
+      this.logger.log('Booking guests retrieved successfully', this.context, {
+        bookingUnitId,
+        count: bookingGuests.length,
+      });
 
       return bookingGuests;
     } catch (error) {
@@ -226,9 +213,7 @@ export class AdminBookingGuestService {
     ).findOneByCodeWithUnitsAndGuests(bookingCode);
 
     if (!booking) {
-      throw new NotFoundException(
-        `Booking with code ${bookingCode} not found`,
-      );
+      throw new NotFoundException(`Booking with code ${bookingCode} not found`);
     }
 
     const units = (booking.units || []).map((u: any) => {

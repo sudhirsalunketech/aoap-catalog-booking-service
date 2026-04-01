@@ -349,15 +349,16 @@ export class CareerService {
 
     const url = `${this.connectorServiceUrl}/api/sync/ghl/guest`;
     const mobile =
-      [submission.phoneCountryCode, submission.phoneNumber].filter(Boolean).join(' ') ||
-      submission.phoneNumber;
+      [submission.phoneCountryCode, submission.phoneNumber]
+        .filter(Boolean)
+        .join(' ') || submission.phoneNumber;
     const payload = {
       guestId: String(submission.applicationId),
       email: submission.email,
       mobile: mobile || undefined,
       isActive: true,
       source: 'Career Application',
-      tags: ['aoap-portal','career_application_request'],   
+      tags: ['aoap-portal', 'career_application_request'],
       // Career-specific custom fields expected by connector → GHL
       describe_your_skills: submission.skillsDescription,
       total_work_experience: String(submission.totalExperienceYears),
@@ -433,11 +434,15 @@ export class CareerService {
   /** Fallback: log email content when notification service is not configured or failed. */
   private logDirectEmail(dto: SubmitCareerApplicationDto): void {
     const html = this.buildEmailContent(dto);
-    this.logger.log('Career application email (direct fallback)', this.context, {
-      to: this.adminEmail,
-      subject: `New Career Application: ${dto.firstName} ${dto.lastName}`,
-      content: html,
-    });
+    this.logger.log(
+      'Career application email (direct fallback)',
+      this.context,
+      {
+        to: this.adminEmail,
+        subject: `New Career Application: ${dto.firstName} ${dto.lastName}`,
+        content: html,
+      },
+    );
   }
 
   /**
@@ -578,7 +583,11 @@ export class CareerService {
   async export(
     query: FilterCareerApplicationDto,
     body: ExportRequestDto,
-  ): Promise<{ contentType: string; filename: string; payload: Buffer | string }> {
+  ): Promise<{
+    contentType: string;
+    filename: string;
+    payload: Buffer | string;
+  }> {
     const opts = this.getCareerExportProfile();
     const result = await this.exportService.exportUsingProfile({
       opts,
@@ -593,4 +602,3 @@ export class CareerService {
     };
   }
 }
-

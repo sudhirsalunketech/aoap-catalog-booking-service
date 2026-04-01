@@ -1,9 +1,12 @@
 import {
   CreateProductDto,
+  FindProductUnitsDto,
   ProductCatalogMaster,
+  ProductCatalogMasterAddUpdateImagesDto,
   ProductMasterAdditionalDataDto,
   S3Service,
   UpdateProductDto,
+  UpdateProductUnitsDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -16,6 +19,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFiles,
   UseInterceptors,
@@ -227,27 +231,6 @@ export class ProductCatalogController {
     description:
       'Returns flat list of units (unitCode, unitName) with productId and productName. Supports optional filters by productId, unitCode and unitName.',
   })
-  @ApiQuery({
-    name: 'productId',
-    required: false,
-    type: Number,
-    description: 'Filter by productId',
-    example: 101,
-  })
-  @ApiQuery({
-    name: 'unitCode',
-    required: false,
-    type: String,
-    description: 'Filter by exact unitCode (case-insensitive)',
-    example: 'A3',
-  })
-  @ApiQuery({
-    name: 'unitName',
-    required: false,
-    type: String,
-    description: 'Filter by unitName (contains, case-insensitive)',
-    example: 'Deluxe',
-  })
   @ApiResponse({
     status: 200,
     description: 'List of units with product mapping',
@@ -266,16 +249,14 @@ export class ProductCatalogController {
       },
     },
   })
-  async getUnits(
-    @Query('productId') productId?: number,
-    @Query('unitCode') unitCode?: string,
-    @Query('unitName') unitName?: string,
-  ) {
-    return this.catalogService.getProductUnits(
-      productId ? Number(productId) : undefined,
-      unitCode,
-      unitName,
-    );
+  async getUnits(@Query() dto: FindProductUnitsDto) {
+    return this.catalogService.getProductUnits(dto);
+  }
+
+  @Post('units')
+  @ApiOperation({ summary: 'Create/Update/Delete product-unit mappings' })
+  async upsertProductCatalogUnits(@Body() dto: UpdateProductUnitsDto) {
+    return await this.catalogService.updateProductCatalogUnits(dto);
   }
 
   @Post('basic-info')
@@ -438,6 +419,36 @@ export class ProductCatalogController {
       totalImages: updatedProduct.images.length,
       images: updatedProduct.images,
     };
+  }
+
+  // Upload Images and return the URLs
+  @Post('upload/images')
+  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
+  @ApiOperation({ summary: 'Upload images to s3 bucket' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        images: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiResponse({ status: 200, description: 'Images uploaded successfully' })
+  async uploadProductImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return await this.catalogService.uploadImages(files);
+  }
+
+  // Update product images - delete and update new images
+  @Put('images')
+  @ApiOperation({ summary: 'Update product images' })
+  async updateProductImages(
+    @Body() dto: ProductCatalogMasterAddUpdateImagesDto,
+  ) {
+    return await this.catalogService.updateProductImages(dto);
   }
 
   // Soft Delete Product (Deactivate)

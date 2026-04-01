@@ -10,4 +10,3 @@ import { ConcernService } from './concern.service';
   exports: [ConcernService],
 })
 export class ConcernModule {}
-
