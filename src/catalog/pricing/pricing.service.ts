@@ -187,9 +187,7 @@ export class PricingService {
 
     // When attribute (adult, child, pet) is sent: adult + child must equal numberOfGuests; at least one adult; pet <= 5
     const hasAttribute =
-      adult !== undefined ||
-      child !== undefined ||
-      pet !== undefined;
+      adult !== undefined || child !== undefined || pet !== undefined;
     if (hasAttribute) {
       const a = adult ?? 0;
       const c = child ?? 0;

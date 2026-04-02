@@ -44,7 +44,10 @@ export class ConcernService {
 
     try {
       // Save to database
-      const submission = await this.concernFormRepo.submitConcernForm(dto, fileUrls);
+      const submission = await this.concernFormRepo.submitConcernForm(
+        dto,
+        fileUrls,
+      );
 
       const response: SubmitConcernResponseDto = {
         success: true,
@@ -94,9 +97,7 @@ export class ConcernService {
   /**
    * Get concern form submissions with filters and pagination
    */
-  async getConcernsWithFilters(
-    filterDto: FilterConcernDto,
-  ): Promise<{
+  async getConcernsWithFilters(filterDto: FilterConcernDto): Promise<{
     data: any[];
     pagination: {
       page: number;
@@ -156,7 +157,9 @@ export class ConcernService {
   /**
    * Build attachment list from supporting file URLs for the notification payload.
    */
-  private buildConcernAttachments(fileUrls?: string[]): { filename: string; url: string; contentType?: string }[] | undefined {
+  private buildConcernAttachments(
+    fileUrls?: string[],
+  ): { filename: string; url: string; contentType?: string }[] | undefined {
     if (!fileUrls?.length) return undefined;
     const extToMime: Record<string, string> = {
       png: 'image/png',
@@ -169,7 +172,10 @@ export class ConcernService {
     return fileUrls.map((url, i) => {
       const segment = url.split('/').pop() || '';
       const ext = segment.split('.').pop()?.toLowerCase() || '';
-      const filename = segment && /^[^/]+\.\w+$/.test(segment) ? segment : `SupportingFile_${i + 1}.${ext || 'bin'}`;
+      const filename =
+        segment && /^[^/]+\.\w+$/.test(segment)
+          ? segment
+          : `SupportingFile_${i + 1}.${ext || 'bin'}`;
       return {
         filename,
         url,

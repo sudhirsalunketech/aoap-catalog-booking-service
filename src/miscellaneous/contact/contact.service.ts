@@ -9,7 +9,7 @@ import {
   FilterConcernDto,
   ExportRequestDto,
   ExportRepo,
-  NotificationSendTypeEnum
+  NotificationSendTypeEnum,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -30,7 +30,8 @@ export class ContactService {
   ) {
     // Get admin email from config (env variable or default)
     this.adminEmail =
-      this.configService.get<string>('CONTACT_ADMIN_EMAIL') || concernConfig.adminEmail;
+      this.configService.get<string>('CONTACT_ADMIN_EMAIL') ||
+      concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;

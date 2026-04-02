@@ -405,13 +405,17 @@ export class ExpertAdviceService {
 
     const contactInfo: string[] = [];
     if (dto.email) {
-      contactInfo.push(`<a href="mailto:${dto.email}" style="color:#007bff; text-decoration:none;">${dto.email}</a>`);
+      contactInfo.push(
+        `<a href="mailto:${dto.email}" style="color:#007bff; text-decoration:none;">${dto.email}</a>`,
+      );
     }
     if (dto.phone) {
       contactInfo.push(dto.phone);
     }
     const contactDisplay =
-      contactInfo.length > 0 ? contactInfo.join(' | ') : 'No contact information provided';
+      contactInfo.length > 0
+        ? contactInfo.join(' | ')
+        : 'No contact information provided';
     const contactLabel =
       dto.email && dto.phone ? 'Email & Phone' : dto.email ? 'Email' : 'Phone';
 

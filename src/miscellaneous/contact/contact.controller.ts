@@ -103,21 +103,89 @@ export class ContactController {
     description:
       'Retrieve contact form submissions with optional filters, pagination, and sorting. Supports filtering by email, name, phone, status, consents, date range, and more.',
   })
-  @ApiQuery({ name: 'search', required: false, description: 'Search term for first name, last name, email, or phone number' })
-  @ApiQuery({ name: 'email', required: false, description: 'Filter by email address' })
-  @ApiQuery({ name: 'firstName', required: false, description: 'Filter by first name (partial match)' })
-  @ApiQuery({ name: 'lastName', required: false, description: 'Filter by last name (partial match)' })
-  @ApiQuery({ name: 'phoneNo', required: false, description: 'Filter by phone number' })
-  @ApiQuery({ name: 'status', required: false, enum: ['PENDING', 'PROCESSED', 'RESPONDED', 'CLOSED', 'CANCELLED'], description: 'Filter by status' })
-  @ApiQuery({ name: 'smsConsent', required: false, type: Boolean, description: 'Filter by SMS consent' })
-  @ApiQuery({ name: 'privacyConsent', required: false, type: Boolean, description: 'Filter by privacy consent' })
-  @ApiQuery({ name: 'isActive', required: false, type: Boolean, description: 'Filter by active status' })
-  @ApiQuery({ name: 'createdFrom', required: false, description: 'Filter by created date from (format: YYYY-MM-DD)' })
-  @ApiQuery({ name: 'createdTo', required: false, description: 'Filter by created date to (format: YYYY-MM-DD)' })
-  @ApiQuery({ name: 'page', required: false, description: 'Page number for pagination', type: Number })
-  @ApiQuery({ name: 'limit', required: false, description: 'Number of records per page', type: Number })
-  @ApiQuery({ name: 'sortBy', required: false, description: 'Field to sort by (e.g., createdAt, firstName, email)' })
-  @ApiQuery({ name: 'sortOrder', required: false, enum: ['ASC', 'DESC'], description: 'Sort order (ASC or DESC)' })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    description:
+      'Search term for first name, last name, email, or phone number',
+  })
+  @ApiQuery({
+    name: 'email',
+    required: false,
+    description: 'Filter by email address',
+  })
+  @ApiQuery({
+    name: 'firstName',
+    required: false,
+    description: 'Filter by first name (partial match)',
+  })
+  @ApiQuery({
+    name: 'lastName',
+    required: false,
+    description: 'Filter by last name (partial match)',
+  })
+  @ApiQuery({
+    name: 'phoneNo',
+    required: false,
+    description: 'Filter by phone number',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['PENDING', 'PROCESSED', 'RESPONDED', 'CLOSED', 'CANCELLED'],
+    description: 'Filter by status',
+  })
+  @ApiQuery({
+    name: 'smsConsent',
+    required: false,
+    type: Boolean,
+    description: 'Filter by SMS consent',
+  })
+  @ApiQuery({
+    name: 'privacyConsent',
+    required: false,
+    type: Boolean,
+    description: 'Filter by privacy consent',
+  })
+  @ApiQuery({
+    name: 'isActive',
+    required: false,
+    type: Boolean,
+    description: 'Filter by active status',
+  })
+  @ApiQuery({
+    name: 'createdFrom',
+    required: false,
+    description: 'Filter by created date from (format: YYYY-MM-DD)',
+  })
+  @ApiQuery({
+    name: 'createdTo',
+    required: false,
+    description: 'Filter by created date to (format: YYYY-MM-DD)',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    description: 'Page number for pagination',
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    description: 'Number of records per page',
+    type: Number,
+  })
+  @ApiQuery({
+    name: 'sortBy',
+    required: false,
+    description: 'Field to sort by (e.g., createdAt, firstName, email)',
+  })
+  @ApiQuery({
+    name: 'sortOrder',
+    required: false,
+    enum: ['ASC', 'DESC'],
+    description: 'Sort order (ASC or DESC)',
+  })
   @ApiResponse({
     status: 200,
     description:

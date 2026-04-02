@@ -3,7 +3,10 @@ const envInt = (key: string, fallback: number) =>
   parseInt(process.env[key] ?? String(fallback), 10);
 
 /** Parse NOTIFICATION_BCC env (comma-separated emails) for use in all notification-sending services. */
-const notificationBcc = (env('NOTIFICATION_BCC', '').split(',').map((e) => e.trim()).filter(Boolean));
+const notificationBcc = env('NOTIFICATION_BCC', '')
+  .split(',')
+  .map((e) => e.trim())
+  .filter(Boolean);
 
 const defaultAdminEmail = env('ADMIN_EMAIL', '');
 const defaultConnectorUrl = env('CONNECTOR_URL', '');
@@ -49,7 +52,8 @@ export const careerConfig = {
   notificationServiceUrl: concernConfig.notificationServiceUrl,
   connectorServiceUrl: concernConfig.connectorServiceUrl,
   notificationBcc: concernConfig.notificationBcc,
-  resumeAllowedExtensions: CAREER_RESUME_ALLOWED_EXTENSIONS as unknown as string[],
+  resumeAllowedExtensions:
+    CAREER_RESUME_ALLOWED_EXTENSIONS as unknown as string[],
   resumeAllowedMimeTypes: CAREER_RESUME_ALLOWED_MIME_TYPES,
   resumeMaxSizeBytes: CAREER_RESUME_MAX_SIZE_BYTES,
 };
