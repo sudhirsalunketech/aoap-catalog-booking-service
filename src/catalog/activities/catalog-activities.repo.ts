@@ -24,10 +24,7 @@ export class CatalogActivitiesRepo {
     );
   }
 
-  async updateActivity(
-    _id: number,
-    _dto: UpdateActivityDto,
-  ): Promise<unknown> {
+  async updateActivity(_id: number, _dto: UpdateActivityDto): Promise<unknown> {
     throw new NotImplementedException(
       'Catalog activities persistence is not configured.',
     );

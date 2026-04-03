@@ -1543,7 +1543,6 @@ export class AdminBookingService {
     }
 
     return webCheckoutFallback;
-
   }
 
   /**
@@ -2708,5 +2707,4 @@ export class AdminBookingService {
       contentType: 'application/pdf',
     };
   }
-    
-  }
+}

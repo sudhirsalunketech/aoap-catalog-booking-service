@@ -48,7 +48,6 @@ export class BookingSpecialRequestsController {
       this.configService.get<string>('NOTIFICATION_URL') || '';
     this.adminEmail = this.configService.get<string>('ADMIN_EMAIL') || '';
   }
-  
 
   /** Same guest resolution as GET /api/booking/my-bookings. */
   private resolveGuestIdFromRequest(
@@ -300,7 +299,10 @@ export class BookingSpecialRequestsController {
       ],
     },
   })
-  @ApiResponse({ status: 200, description: 'Special request saved successfully' })
+  @ApiResponse({
+    status: 200,
+    description: 'Special request saved successfully',
+  })
   @ApiResponse({
     status: 400,
     description:
@@ -317,7 +319,6 @@ export class BookingSpecialRequestsController {
     return this.handleUpsertSpecialRequests(req, body);
   }
 
- 
   private async handleUpsertSpecialRequests(
     req: Request,
     body:
@@ -423,7 +424,8 @@ export class BookingSpecialRequestsController {
     requesterGuestId?: string,
   ): Promise<void> {
     if (!this.notificationServiceUrl) return;
-    const bookingDetail = await this.bookingService.getBookingDetailByCode(bookingCode);
+    const bookingDetail =
+      await this.bookingService.getBookingDetailByCode(bookingCode);
     const requestGuestId = String(requesterGuestId || '').trim();
     const bookingGuestId = String(bookingDetail?.guestId || '').trim();
     const guestIdForMail = requestGuestId || bookingGuestId;

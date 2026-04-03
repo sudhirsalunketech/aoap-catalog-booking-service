@@ -589,7 +589,8 @@ export class InvoicePdfHelper {
       if (t) out.push(t);
     };
 
-    const billingOrStreet = bookingDetail?.billingAddress ?? bookingDetail?.address;
+    const billingOrStreet =
+      bookingDetail?.billingAddress ?? bookingDetail?.address;
     if (billingOrStreet != null && String(billingOrStreet).trim()) {
       for (const part of String(billingOrStreet)
         .split(/\r?\n/)

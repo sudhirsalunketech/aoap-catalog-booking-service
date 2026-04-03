@@ -4,7 +4,7 @@ import {
   CreateBookingTestimonialDto,
   S3Service,
   UpdateBookingTestimonialDto,
-  WinstonLogger
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -106,7 +106,6 @@ export class BookingTestimonialController {
       },
     },
   })
-
   @ApiResponse({
     status: 201,
     description: 'Testimonial created successfully',
@@ -124,7 +123,6 @@ export class BookingTestimonialController {
       },
     ),
   )
-
   async create(
     @Body() dto: CreateBookingTestimonialDto,
     @Req() req: Request,
@@ -293,7 +291,6 @@ export class BookingTestimonialController {
   @ApiQuery({ name: 'rating', required: false, type: Number })
   @ApiQuery({ name: 'page', required: false, type: Number })
   @ApiQuery({ name: 'limit', required: false, type: Number })
-
   async findAll(
     @Query('bookingId') bookingId?: string,
     @Query('guestId') guestId?: string,
@@ -415,7 +412,6 @@ export class BookingTestimonialController {
       },
     ),
   )
-
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateBookingTestimonialDto,
