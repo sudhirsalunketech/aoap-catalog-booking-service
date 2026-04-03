@@ -291,9 +291,7 @@ export class CartService {
       const firstItem = cartItems[0];
       const attr = firstItem?.attribute || {};
       const adults =
-        Number(attr.adult ?? 0) ||
-        Number(firstItem?.guestsCount ?? 0) ||
-        1;
+        Number(attr.adult ?? 0) || Number(firstItem?.guestsCount ?? 0) || 1;
       const children = Number(attr.child ?? 0);
       const pets = Number(attr.pet ?? 0);
 
@@ -1049,4 +1047,4 @@ export class CartService {
   async restoreCartShare(dto: RestoreCartShareDto) {
     return await this.cartRepo.restoreCartShare(dto);
   }
-} 
+}

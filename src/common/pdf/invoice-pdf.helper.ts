@@ -275,22 +275,22 @@ export class InvoicePdfHelper {
       const metaTop = Y0 + 92;
       const metaVal = Y0 + 108;
       doc
-        
+
         .fontSize(9)
-        
+
         .fillColor(LABEL_GRAY)
-        
+
         .font('Helvetica')
-        
+
         .text('Title', 40, metaTop);
       doc
-        
+
         .fontSize(14)
-        
+
         .fillColor('#000000')
-        
+
         .font('Helvetica-Bold')
-        
+
         .text('Billing Invoice', 40, metaVal);
 
       doc
@@ -362,13 +362,13 @@ export class InvoicePdfHelper {
         .font('Helvetica-Bold')
         .text("America's Outdoor Adventure Park", 40, fromNameY);
       doc
-        
+
         .font('Helvetica')
-        
+
         .fontSize(11)
-        
+
         .fillColor(BODY_GRAY)
-        
+
         .text('42162 OK-127', 40, fromAddrStart);
       doc.text('Jay, Oklahoma 74346, US', 40, fromAddrStart + 16);
       doc.text('(888) 660-4620', 40, fromAddrStart + 32);
@@ -376,7 +376,7 @@ export class InvoicePdfHelper {
 
       const parkColumnBottom = fromAddrStart + 64;
       let tableDividerY = fromAddrStart + 80;
-     
+
       if (hasGuestProfileDetails) {
         doc
           .fontSize(9)
@@ -422,11 +422,11 @@ export class InvoicePdfHelper {
         tableDividerY = Math.max(parkColumnBottom, guestColumnBottom) + 16;
       }
       doc
-        
+
         .moveTo(40, tableDividerY)
-        
+
         .lineTo(555, tableDividerY)
-        
+
         .stroke('#E5E7EB');
 
       let y = tableDividerY + 22;

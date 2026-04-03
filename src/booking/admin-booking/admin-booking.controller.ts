@@ -1099,5 +1099,4 @@ export class AdminBookingController {
     );
     res.send(result.buffer);
   }
-
 }

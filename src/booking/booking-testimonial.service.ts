@@ -30,7 +30,7 @@ export class BookingTestimonialService {
       this.configService.get<string>('NOTIFICATION_URL') || '';
     this.testimonialAdminEmail =
       this.configService.get<string>('ADMIN_EMAIL') || '';
-      this.configService.get<string>('ADMIN_EMAIL') || '';
+    this.configService.get<string>('ADMIN_EMAIL') || '';
   }
 
   async create(

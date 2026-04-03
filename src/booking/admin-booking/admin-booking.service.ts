@@ -1322,7 +1322,9 @@ export class AdminBookingService {
    * Generate invoice for booking code, upload to private S3, return the same PDF.
    * Use after successful payment so a canonical copy exists in S3 (same path as admin-created bookings).
    */
-  async generateStoreAndReturnBookingInvoiceByCode(bookingCode: string): Promise<{
+  async generateStoreAndReturnBookingInvoiceByCode(
+    bookingCode: string,
+  ): Promise<{
     buffer: Buffer;
     filename: string;
     contentType: string;

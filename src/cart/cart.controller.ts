@@ -553,9 +553,7 @@ export class CartController {
     status: 201,
     description: 'Share invite(s) created',
   })
-  async shareCart(
-    @Body() dto: CartShareDto,
-  ): Promise<CartShareResponseDto> {
+  async shareCart(@Body() dto: CartShareDto): Promise<CartShareResponseDto> {
     return this.cartService.shareCart(dto);
   }
 
