@@ -4,6 +4,7 @@ import {
   CartGuestInfoDto,
   CartLoginDto,
   CartShareDto,
+  CartShareResponseDto,
   CreateCheckoutSessionDto,
   DeleteCartItemDto,
   DeleteCartShareDto,
@@ -552,8 +553,10 @@ export class CartController {
     status: 201,
     description: 'Share invite(s) created',
   })
-  async shareCart(@Body() dto: CartShareDto) {
-    return await this.cartService.shareCart(dto);
+  async shareCart(
+    @Body() dto: CartShareDto,
+  ): Promise<CartShareResponseDto> {
+    return this.cartService.shareCart(dto);
   }
 
   @Get('share-invite/:cartShareCode/:cartId')

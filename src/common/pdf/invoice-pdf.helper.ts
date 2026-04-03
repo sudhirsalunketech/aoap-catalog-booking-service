@@ -223,10 +223,7 @@ export class InvoicePdfHelper {
       '';
     const billedToEmail =
       bookingDetail?.guest?.email || bookingDetail?.email || guest?.email || '';
-    const toAddressLines = InvoicePdfHelper.buildGuestToAddressLines(
-      bookingDetail,
-      guest,
-    );
+    const toAddressLines = this.buildToAddressLines(bookingDetail, guest);
     const hasGuestProfileDetails =
       Boolean((guestName || '').trim()) ||
       Boolean((billedToPhone || '').trim()) ||
@@ -379,7 +376,7 @@ export class InvoicePdfHelper {
 
       const parkColumnBottom = fromAddrStart + 64;
       let tableDividerY = fromAddrStart + 80;
-
+     
       if (hasGuestProfileDetails) {
         doc
           .fontSize(9)
@@ -406,25 +403,21 @@ export class InvoicePdfHelper {
 
         doc.font('Helvetica').fontSize(11).fillColor(BODY_GRAY);
         let guestY = fromAddrStart;
-        const contactLineH = 16;
-        const addrLineH = 14;
-
+        const toColW = 200;
+        const rightOpts = { width: toColW, align: 'right' as const };
         if (billedToPhone) {
-          doc.text(billedToPhone, 355, guestY, { width: 200, align: 'right' });
-          guestY += contactLineH;
+          doc.text(billedToPhone, 355, guestY, rightOpts);
+          guestY += 16;
         }
         if (billedToEmail) {
-          doc.text(billedToEmail, 355, guestY, { width: 200, align: 'right' });
-          guestY += contactLineH;
+          doc.text(billedToEmail, 355, guestY, rightOpts);
+          guestY += 16;
         }
-        for (const line of toAddressLines) {
-          doc.text(line, 355, guestY, {
-            width: 200,
-            align: 'right',
-          });
-          guestY += addrLineH;
+        for (const addrLine of toAddressLines) {
+          const lineH = doc.heightOfString(addrLine, rightOpts);
+          doc.text(addrLine, 355, guestY, rightOpts);
+          guestY += Math.max(14, Math.ceil(lineH));
         }
-
         guestColumnBottom = Math.max(guestColumnBottom, guestY);
         tableDividerY = Math.max(parkColumnBottom, guestColumnBottom) + 16;
       }
@@ -674,6 +667,60 @@ export class InvoicePdfHelper {
 
       doc.end();
     });
+  }
+
+  /**
+   * Structured bill-to address lines (shown under TO name, before phone/email).
+   * Pulls booking billing fields, guest entity, and guest.profile (cart / account).
+   */
+  private static buildToAddressLines(
+    bookingDetail: any,
+    guest: InvoicePdfInput['guest'],
+  ): string[] {
+    const prof = guest?.profile || {};
+    const g = bookingDetail?.guest || {};
+    const lines: string[] = [];
+    const add = (v: unknown) => {
+      const s = String(v ?? '').trim();
+      if (s && !lines.includes(s)) lines.push(s);
+    };
+
+    add(bookingDetail?.billingAddress);
+    add(bookingDetail?.address);
+    add(prof.addressLine1 || g.addressLine1);
+    add(prof.addressLine2 || g.addressLine2);
+    add(g.address);
+
+    const city = String(prof.city || g.city || '').trim();
+    const state = String(prof.state || g.state || '').trim();
+    const zip = String(prof.postalCode || g.postalCode || '').trim();
+    const stateZip = [state, zip].filter(Boolean).join(' ').trim();
+    const cityLine = [city, stateZip].filter(Boolean).join(', ').trim();
+    if (cityLine) add(cityLine);
+
+    add(prof.country || g.country);
+
+    if (lines.length === 0) {
+      const addressParts = [
+        bookingDetail?.billingAddress,
+        bookingDetail?.address,
+        g.address,
+        g.addressLine1,
+        g.addressLine2,
+        g.city,
+        g.state,
+        g.postalCode,
+        g.country,
+      ]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      const unique = addressParts.filter(
+        (x, i, a) => a.findIndex((y) => y === x) === i,
+      );
+      if (unique.length) return [unique.join(', ')];
+    }
+
+    return lines;
   }
 
   private static resolveGuestDisplayName(

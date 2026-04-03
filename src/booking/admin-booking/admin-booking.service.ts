@@ -1276,6 +1276,24 @@ export class AdminBookingService {
     return updatedBooking;
   }
 
+  /**
+   * Writes invoice PDF to private S3 (invoices/&lt;env&gt;/INV-YYYYMMDD-CODE.pdf).
+   */
+  private async putBookingInvoicePdfOnS3(
+    bookingDetail: any,
+    pdfBuffer: Buffer,
+  ): Promise<{ invoiceFilename: string; key: string }> {
+    const safeCode = String(
+      bookingDetail.bookingCode || bookingDetail.bookingId || 'UNKNOWN',
+    ).replace(/[^A-Za-z0-9_-]/g, '');
+    const datePart = this.formatInvoiceDatePart(new Date());
+    const envFolder = this.getInvoiceS3EnvFolder();
+    const invoiceFilename = `INV-${datePart}-${safeCode}.pdf`;
+    const key = `invoices/${envFolder}/${invoiceFilename}`;
+    await this.s3.putObject(key, pdfBuffer);
+    return { invoiceFilename, key };
+  }
+
   private async createAndStoreBookingInvoice(
     bookingDetail: any,
     guest: Guest,
@@ -1288,20 +1306,67 @@ export class AdminBookingService {
       guest,
     );
 
-    const safeCode = String(
-      bookingDetail.bookingCode || bookingDetail.bookingId || 'UNKNOWN',
-    ).replace(/[^A-Za-z0-9_-]/g, '');
-    const datePart = this.formatInvoiceDatePart(new Date());
-    const envFolder = this.getInvoiceS3EnvFolder();
-    const invoiceFilename = `INV-${datePart}-${safeCode}.pdf`;
-    const key = `invoices/${envFolder}/${invoiceFilename}`;
-    const uploaded = await this.s3.putObject(key, pdfBuffer);
+    const { invoiceFilename, key } = await this.putBookingInvoicePdfOnS3(
+      bookingDetail,
+      pdfBuffer,
+    );
 
     // S3 invoice objects are not public. The notification service downloads
     // attachments by HTTP, so we pass a short-lived signed URL.
     const invoiceAttachmentUrl = await this.s3.getSignedUrlForGet(key, 900);
 
     return { invoiceFilename, invoiceAttachmentUrl };
+  }
+
+  /**
+   * Generate invoice for booking code, upload to private S3, return the same PDF.
+   * Use after successful payment so a canonical copy exists in S3 (same path as admin-created bookings).
+   */
+  async generateStoreAndReturnBookingInvoiceByCode(bookingCode: string): Promise<{
+    buffer: Buffer;
+    filename: string;
+    contentType: string;
+  }> {
+    const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
+    if (!safeCode) {
+      throw new BadRequestException('Invalid booking code');
+    }
+
+    const bookingDetail =
+      await this.bookingsRepo.getBookingDetailByCode(safeCode);
+    if (!bookingDetail) {
+      throw new NotFoundException(
+        `Booking not found for booking code ${bookingCode}`,
+      );
+    }
+
+    if (!bookingDetail.guestId) {
+      throw new NotFoundException(
+        `Guest not linked for booking code ${bookingCode}`,
+      );
+    }
+
+    const guest = await this.guestsRepo.validateUserById(bookingDetail.guestId);
+    if (!guest) {
+      throw new NotFoundException(
+        `Guest not found for booking code ${bookingCode}`,
+      );
+    }
+
+    const pdfBuffer = await this.generateBookingInvoicePdf(
+      bookingDetail,
+      guest,
+    );
+    const { invoiceFilename } = await this.putBookingInvoicePdfOnS3(
+      bookingDetail,
+      pdfBuffer,
+    );
+
+    return {
+      buffer: pdfBuffer,
+      filename: invoiceFilename,
+      contentType: 'application/pdf',
+    };
   }
 
   private getInvoiceS3EnvFolder(): string {
@@ -2705,6 +2770,62 @@ export class AdminBookingService {
       buffer: pdfBuffer,
       filename,
       contentType: 'application/pdf',
+    };
+  }
+
+  /**
+   * PUBLIC: Fetch booking details by booking code (no auth).
+   * Returns booking detail plus basic guest info for use by other services.
+   */
+  async getPublicBookingDetailByCode(bookingCode: string): Promise<{
+    booking: any;
+    guest: {
+      guestId: string;
+      email: string | null;
+      mobile: string | null;
+      firstName: string | null;
+      lastName: string | null;
+    } | null;
+  }> {
+    const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
+    if (!safeCode) {
+      throw new BadRequestException('Invalid booking code');
+    }
+
+    const bookingDetail =
+      await this.bookingsRepo.getBookingDetailByCode(safeCode);
+    if (!bookingDetail) {
+      throw new NotFoundException(
+        `Booking not found for booking code ${bookingCode}`,
+      );
+    }
+
+    let guestSummary: {
+      guestId: string;
+      email: string | null;
+      mobile: string | null;
+      firstName: string | null;
+      lastName: string | null;
+    } | null = null;
+
+    if (bookingDetail.guestId) {
+      const guest = await this.guestsRepo.validateUserById(
+        bookingDetail.guestId,
+      );
+      if (guest) {
+        guestSummary = {
+          guestId: guest.guestId,
+          email: guest.email ?? null,
+          mobile: guest.mobile ?? null,
+          firstName: guest.profile?.firstName ?? null,
+          lastName: guest.profile?.lastName ?? null,
+        };
+      }
+    }
+
+    return {
+      booking: bookingDetail,
+      guest: guestSummary,
     };
   }
 }

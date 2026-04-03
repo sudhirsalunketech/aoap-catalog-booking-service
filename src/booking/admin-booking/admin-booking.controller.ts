@@ -1028,6 +1028,32 @@ export class AdminBookingController {
     res.send(result.buffer);
   }
 
+  @Post('invoice-materialize/:bookingCode')
+  @ApiOperation({
+    summary: 'Generate invoice, store on private S3, return PDF',
+    description:
+      'Builds the invoice PDF, uploads it to the private invoices/ prefix in S3 (same layout as admin booking flow), and streams the PDF in the response. Intended for post-payment so GET /invoice/:bookingCode can serve from S3.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'PDF stream; object also stored in S3',
+  })
+  async materializeInvoice(
+    @Param('bookingCode') bookingCode: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.generateStoreAndReturnBookingInvoiceByCode(
+        bookingCode,
+      );
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
+  }
+
   @Get('invoice-temp/:bookingCode')
   @ApiOperation({
     summary: 'Download temporary invoice PDF by booking code',
@@ -1073,4 +1099,5 @@ export class AdminBookingController {
     );
     res.send(result.buffer);
   }
+
 }

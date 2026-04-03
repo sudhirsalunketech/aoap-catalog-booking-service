@@ -19,7 +19,6 @@ import { ActivitiesModule } from './activities/activities.module';
     FiltersModule,
    
     ProductModule,
-  ,
     ActivitiesModule,
   ],
   controllers: [ProductCatalogController],

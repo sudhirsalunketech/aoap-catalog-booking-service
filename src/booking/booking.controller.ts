@@ -1,4 +1,5 @@
 import { BookingService } from '@/booking/booking.service';
+import { AdminBookingService } from './admin-booking/admin-booking.service';
 import {
   Booking,
   BookingDetailDto,
@@ -66,6 +67,7 @@ class GuestSpecialRequestsQueryDto {
 export class BookingController {
   constructor(
     private readonly bookingService: BookingService,
+    private readonly adminBookingService: AdminBookingService,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -260,6 +262,26 @@ export class BookingController {
     };
 
     return this.bookingService.getAdminBookings(filters);
+  }
+
+  @Get('public-details/:bookingCode')
+  @ApiOperation({
+    summary: 'Get booking details by booking code (public)',
+    description:
+      'Returns booking details and basic guest info for the given booking code. This endpoint does not require authentication and is intended for trusted integrations (for example, links in emails).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking detail found for the provided booking code',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found for the provided booking code',
+  })
+  async getPublicBookingDetailByCode(
+    @Param('bookingCode') bookingCode: string,
+  ) {
+    return this.adminBookingService.getPublicBookingDetailByCode(bookingCode);
   }
 
   @Get('my-bookings')
