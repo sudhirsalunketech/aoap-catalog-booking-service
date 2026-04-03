@@ -30,6 +30,7 @@ export class BookingTestimonialService {
       this.configService.get<string>('NOTIFICATION_URL') || '';
     this.testimonialAdminEmail =
       this.configService.get<string>('ADMIN_EMAIL') || '';
+    this.configService.get<string>('ADMIN_EMAIL') || '';
   }
 
   async create(
@@ -41,20 +42,7 @@ export class BookingTestimonialService {
       guestId: dto.guestId,
       actorName,
     });
-    const guestActorName = await this.resolveGuestActorName(dto.guestId);
-    const finalActorName = guestActorName || actorName || 'system';
-    const created = await this.testimonialRepo.create(dto, finalActorName);
-
-    // fire-and-forget notifications (should not fail API)
-    this.sendNotifications(created, 'CREATED').catch((error) =>
-      this.logger.error(
-        'Failed to send testimonial create notifications',
-        error instanceof Error ? error.stack : String(error),
-        this.context,
-      ),
-    );
-
-    return created;
+    return this.testimonialRepo.create(dto, actorName);
   }
 
   async findAll(filters: BookingTestimonialListFilterDto) {
@@ -98,6 +86,7 @@ export class BookingTestimonialService {
     );
 
     return updated;
+    return this.testimonialRepo.update(testimonialId, dto, actorName);
   }
 
   async remove(testimonialId: string): Promise<void> {

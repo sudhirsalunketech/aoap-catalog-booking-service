@@ -2,7 +2,7 @@ import {
   CreateActivityDto,
   FindAllActivitiesDto,
   UpdateActivityDto,
-} from '@aoap/aoap-data-layer';
+} from './activities.dto';
 import {
   Body,
   Controller,

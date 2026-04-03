@@ -1,12 +1,13 @@
-import { ProductCatalogModule, S3Module } from '@aoap/aoap-data-layer';
+import { S3Module } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ActivitiesController } from './activities.controller';
 import { ActivitiesService } from './activities.service';
+import { CatalogActivitiesRepo } from './catalog-activities.repo';
 
 @Module({
-  imports: [ProductCatalogModule, S3Module],
+  imports: [S3Module],
   controllers: [ActivitiesController],
-  providers: [ActivitiesService],
+  providers: [ActivitiesService, CatalogActivitiesRepo],
   exports: [ActivitiesService],
 })
 export class ActivitiesModule {}
