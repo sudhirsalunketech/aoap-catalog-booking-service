@@ -452,16 +452,16 @@ export class CartService {
                   <table style="width: 100%; border-collapse: collapse;">
                     <tr>
                       <td style="width:33.33%; border-right:1px solid #efefef;">
-                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Guests</p>
-                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{totalGuests}} Total</p>
+                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Adults</p>
+                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{adults}}</p>
                       </td>
                       <td style="width:33.33%; padding-left:10px; border-right:1px solid #efefef;">
-                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Rooms</p>
-                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{roomCount}} Room(s)</p>
+                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Children</p>
+                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{children}}</p>
                       </td>
                       <td style="width:33.33%; padding-left:10px;">
-                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Guest Contact</p>
-                        <p style="margin:3px 0 0 0; font-size:12px; font-weight:700;">{{phone}}</p>
+                        <p style="margin:0; font-size:9px; color:#9ca3af; text-transform:uppercase;">Pets</p>
+                        <p style="margin:3px 0 0 0; font-size:14px; font-weight:700;">{{pets}}</p>
                       </td>
                     </tr>
                   </table>
@@ -516,6 +516,9 @@ export class CartService {
           stayNights: String(stayNights || 0),
           roomCount: String(roomCount),
           totalGuests: String(totalGuests || 0),
+          adults: String(adults || 0),
+          children: String(children || 0),
+          pets: String(pets || 0),
           roomCharges: roomChargesFmt,
           memberDiscount: memberDiscountFmt,
           cleaningFee: cleaningFeeFmt,

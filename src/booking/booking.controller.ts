@@ -13,6 +13,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -1409,6 +1410,36 @@ export class BookingController {
         lock_code: u.lockCode,
       })),
     };
+  }
+
+  @Get('public-details/:bookingCode')
+  @ApiOperation({
+    summary: 'Get booking details by booking code (public)',
+    description:
+      'No authentication required. Returns the same booking detail payload as lookup by booking code when the guest has the code (e.g. from confirmation email).',
+  })
+  @ApiParam({
+    name: 'bookingCode',
+    description: 'Booking code',
+    example: 'A1B2C3',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking details retrieved successfully',
+    type: BookingDetailDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found',
+  })
+  async getPublicBookingDetailsByCode(
+    @Param('bookingCode') bookingCode: string,
+  ): Promise<BookingDetailDto> {
+    const code = String(bookingCode ?? '').trim();
+    if (!code) {
+      throw new BadRequestException('bookingCode is required');
+    }
+    return this.bookingService.getBookingDetailByCode(code);
   }
 
   @Get(':identifier')
