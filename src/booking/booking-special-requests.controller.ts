@@ -38,7 +38,6 @@ import axios from 'axios';
 export class BookingSpecialRequestsController {
   private readonly notificationServiceUrl: string;
   private readonly adminEmail: string;
-
   constructor(
     private readonly bookingService: BookingService,
     private readonly guestsRepo: GuestsRepo,

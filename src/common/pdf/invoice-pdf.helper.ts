@@ -3,18 +3,127 @@ import PDFDocument from 'pdfkit';
 export interface InvoicePdfInput {
   bookingDetail: any;
   guest: {
+    guestId?: string | number | null;
     email?: string | null;
     mobile?: string | null;
-    profile?: { firstName?: string | null; lastName?: string | null } | null;
+    profile?: {
+      firstName?: string | null;
+      lastName?: string | null;
+      addressLine1?: string | null;
+      addressLine2?: string | null;
+      city?: string | null;
+      state?: string | null;
+      postalCode?: string | null;
+      country?: string | null;
+    } | null;
   };
   logoBuffer?: Buffer | null;
 }
 
 export class InvoicePdfHelper {
+  /**
+   * Ensures `bookingDetail.guest` carries profile mailing address (and contact)
+   * from the `Guest` entity passed into the PDF builder, so the TO block can
+   * render lines below email even if the API DTO was sparse.
+   */
+  private static mergeGuestProfileIntoBookingDetail(
+    bookingDetail: any,
+    guest: InvoicePdfInput['guest'] | null | undefined,
+  ): any {
+    if (!bookingDetail || guest == null) return bookingDetail;
+
+    const bg: Record<string, unknown> = {
+      ...(typeof bookingDetail.guest === 'object' && bookingDetail.guest
+        ? { ...bookingDetail.guest }
+        : {}),
+    };
+
+    const p = guest.profile;
+    const setIf = (key: string, val: unknown) => {
+      const v = String(val ?? '').trim();
+      if (v) bg[key] = v;
+    };
+
+    if (guest.guestId != null && bg.guestId == null) {
+      bg.guestId = String(guest.guestId);
+    }
+    setIf('firstName', p?.firstName);
+    setIf('lastName', p?.lastName);
+    setIf('email', guest.email);
+    setIf('phone', guest.mobile);
+    setIf('mobile', guest.mobile);
+    setIf('addressLine1', p?.addressLine1);
+    setIf('addressLine2', p?.addressLine2);
+    setIf('city', p?.city);
+    setIf('state', p?.state);
+    setIf('postalCode', p?.postalCode);
+    setIf('country', p?.country);
+
+    const hasAny = Object.values(bg).some(
+      (v) => v != null && String(v).trim() !== '',
+    );
+
+    return hasAny ? { ...bookingDetail, guest: bg } : bookingDetail;
+  }
+
+  /** Mailing-style lines for the invoice TO block (below phone and email). */
+  private static buildGuestToAddressLines(
+    bookingDetail: any,
+    guest: InvoicePdfInput['guest'],
+  ): string[] {
+    const out: string[] = [];
+    const add = (s: unknown) => {
+      const t = String(s ?? '').trim();
+      if (t) out.push(t);
+    };
+
+    const billingOrStreet =
+      bookingDetail?.billingAddress ?? bookingDetail?.address;
+    if (billingOrStreet != null && String(billingOrStreet).trim()) {
+      for (const part of String(billingOrStreet)
+        .split(/\r?\n/)
+        .map((x) => x.trim())
+        .filter(Boolean)) {
+        add(part);
+      }
+    }
+
+    const bg = bookingDetail?.guest;
+    const p = guest?.profile;
+
+    add(bg?.address ?? bg?.addressLine1 ?? p?.addressLine1);
+    add(bg?.addressLine2 ?? p?.addressLine2);
+
+    const city = String(bg?.city ?? p?.city ?? '').trim();
+    const state = String(bg?.state ?? p?.state ?? '').trim();
+    const postal = String(bg?.postalCode ?? p?.postalCode ?? '').trim();
+    const cityState = [city, state].filter(Boolean).join(', ');
+    const cityStateZip = [cityState, postal].filter(Boolean).join(' ').trim();
+    add(cityStateZip);
+
+    const country = String(bg?.country ?? p?.country ?? '').trim();
+    if (country) {
+      const prev = cityStateZip.toUpperCase();
+      if (!prev.includes(country.toUpperCase())) add(country);
+    }
+
+    const seen = new Set<string>();
+    return out.filter((line) => {
+      const key = line.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
   static async createBookingInvoicePdf(
     input: InvoicePdfInput,
   ): Promise<Buffer> {
-    const { bookingDetail, guest, logoBuffer } = input;
+    const { guest, logoBuffer } = input;
+    const bookingDetail = this.mergeGuestProfileIntoBookingDetail(
+      input.bookingDetail,
+      guest,
+    );
     const fmtDate = (d: Date | string | null | undefined) => {
       if (!d) return 'N/A';
       const date = new Date(d);
@@ -108,30 +217,18 @@ export class InvoicePdfHelper {
     const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
     const billedToPhone =
       bookingDetail?.guest?.mobile ||
+      bookingDetail?.guest?.phone ||
       bookingDetail?.phone ||
       guest?.mobile ||
       '';
     const billedToEmail =
       bookingDetail?.guest?.email || bookingDetail?.email || guest?.email || '';
-    const addressParts = [
-      bookingDetail?.billingAddress,
-      bookingDetail?.address,
-      bookingDetail?.guest?.address,
-      bookingDetail?.guest?.addressLine1,
-      bookingDetail?.guest?.addressLine2,
-      bookingDetail?.guest?.city,
-      bookingDetail?.guest?.state,
-      bookingDetail?.guest?.postalCode,
-      bookingDetail?.guest?.country,
-    ]
-      .map((v) => String(v || '').trim())
-      .filter(Boolean);
-    const billedToAddress = addressParts.join(', ');
+    const toAddressLines = this.buildToAddressLines(bookingDetail, guest);
     const hasGuestProfileDetails =
       Boolean((guestName || '').trim()) ||
       Boolean((billedToPhone || '').trim()) ||
       Boolean((billedToEmail || '').trim()) ||
-      Boolean((billedToAddress || '').trim());
+      toAddressLines.length > 0;
 
     return await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
@@ -178,16 +275,51 @@ export class InvoicePdfHelper {
       const metaTop = Y0 + 92;
       const metaVal = Y0 + 108;
       doc
+
+        .fontSize(9)
+
+        .fillColor(LABEL_GRAY)
+
+        .font('Helvetica')
+
+        .text('Title', 40, metaTop);
+      doc
+
+        .fontSize(14)
+
+        .fillColor('#000000')
+
+        .font('Helvetica-Bold')
+
+        .text('Billing Invoice', 40, metaVal);
+
+      doc
         .fontSize(9)
         .fillColor(LABEL_GRAY)
         .font('Helvetica')
-        .text('Title', 40, metaTop);
+        .text('Issue Date', 332, metaTop);
       doc
-        .fontSize(14)
+        .fontSize(11)
         .fillColor('#000000')
         .font('Helvetica-Bold')
-        .text('Billing Invoice', 40, metaVal);
-
+        .text(fmtHeaderLongDate(new Date()), 332, metaVal, {
+          width: 114,
+        });
+      doc
+        .fontSize(9)
+        .fillColor(LABEL_GRAY)
+        .font('Helvetica')
+        .text('Due Date', 448, metaTop);
+      doc
+        .fontSize(11)
+        .fillColor('#000000')
+        .font('Helvetica-Bold')
+        .text(
+          fmtHeaderLongDate(bookingDetail.checkInDate || new Date()),
+          448,
+          metaVal,
+          { width: 110 },
+        );
       doc
         .fontSize(9)
         .fillColor(LABEL_GRAY)
@@ -230,23 +362,32 @@ export class InvoicePdfHelper {
         .font('Helvetica-Bold')
         .text("America's Outdoor Adventure Park", 40, fromNameY);
       doc
+
         .font('Helvetica')
+
         .fontSize(11)
+
         .fillColor(BODY_GRAY)
+
         .text('42162 OK-127', 40, fromAddrStart);
       doc.text('Jay, Oklahoma 74346, US', 40, fromAddrStart + 16);
       doc.text('(888) 660-4620', 40, fromAddrStart + 32);
       doc.text('www.aoapark.com', 40, fromAddrStart + 48);
+
+      const parkColumnBottom = fromAddrStart + 64;
+      let tableDividerY = fromAddrStart + 80;
 
       if (hasGuestProfileDetails) {
         doc
           .fontSize(9)
           .fillColor(LABEL_GRAY)
           .font('Helvetica-Bold')
-          .text('FROM', 455, fromTop, {
+          .text('TO', 455, fromTop, {
             width: 100,
             align: 'right',
           });
+
+        let guestColumnBottom = fromAddrStart;
 
         if ((guestName || '').trim()) {
           doc
@@ -257,30 +398,35 @@ export class InvoicePdfHelper {
               width: 200,
               align: 'right',
             });
+          guestColumnBottom = Math.max(guestColumnBottom, fromNameY + 22);
         }
 
         doc.font('Helvetica').fontSize(11).fillColor(BODY_GRAY);
         let guestY = fromAddrStart;
+        const toColW = 200;
+        const rightOpts = { width: toColW, align: 'right' as const };
         if (billedToPhone) {
-          doc.text(billedToPhone, 355, guestY, { width: 200, align: 'right' });
+          doc.text(billedToPhone, 355, guestY, rightOpts);
           guestY += 16;
         }
         if (billedToEmail) {
-          doc.text(billedToEmail, 355, guestY, { width: 200, align: 'right' });
+          doc.text(billedToEmail, 355, guestY, rightOpts);
           guestY += 16;
         }
-        if (billedToAddress) {
-          doc.text(billedToAddress, 355, guestY, {
-            width: 200,
-            align: 'right',
-          });
+        for (const addrLine of toAddressLines) {
+          const lineH = doc.heightOfString(addrLine, rightOpts);
+          doc.text(addrLine, 355, guestY, rightOpts);
+          guestY += Math.max(14, Math.ceil(lineH));
         }
+        guestColumnBottom = Math.max(guestColumnBottom, guestY);
+        tableDividerY = Math.max(parkColumnBottom, guestColumnBottom) + 16;
       }
-
-      const tableDividerY = fromAddrStart + 80;
       doc
+
         .moveTo(40, tableDividerY)
+
         .lineTo(555, tableDividerY)
+
         .stroke('#E5E7EB');
 
       let y = tableDividerY + 22;
@@ -342,11 +488,14 @@ export class InvoicePdfHelper {
       doc
         .rect(buttonX, buttonY, buttonW, buttonH)
         .fill(isPaid ? '#12B76A' : '#E40046');
+      // Paid: stronger emphasis (heavier weight + slightly larger than Pay CTA).
+      const paidLabelSize = 13;
+      const payLabelSize = 11;
       doc
         .font('Helvetica-Bold')
-        .fontSize(11)
+        .fontSize(isPaid ? paidLabelSize : payLabelSize)
         .fillColor('#ffffff')
-        .text(amountButtonText, buttonX, buttonY + 14, {
+        .text(amountButtonText, buttonX, buttonY + (isPaid ? 12 : 14), {
           width: buttonW,
           align: 'center',
         });
@@ -466,6 +615,7 @@ export class InvoicePdfHelper {
         .text('Additional Conditions');
       doc.moveDown(0.6);
       doc.fillColor('#9aa0a6').font('Helvetica').fontSize(9).lineGap(2);
+      doc.fillColor('#9aa0a6').font('Helvetica').fontSize(9).lineGap(2);
       doc.text(
         '5. No Chargebacks: The Client irrevocably agrees not to initiate any chargeback or dispute with their credit card company or bank regarding the payments made for the services and/or goods provided by the Company, except in cases of clear and demonstrable fraud directly attributable to the Company. The Client acknowledges that initiating an unwarranted chargeback will result in additional administrative fees and potential legal action to recover the disputed funds and associated costs. By accepting these terms, the Client waives their right to initiate a chargeback for reasons other than the aforementioned fraud.',
       );
@@ -517,6 +667,60 @@ export class InvoicePdfHelper {
 
       doc.end();
     });
+  }
+
+  /**
+   * Structured bill-to address lines (shown under TO name, before phone/email).
+   * Pulls booking billing fields, guest entity, and guest.profile (cart / account).
+   */
+  private static buildToAddressLines(
+    bookingDetail: any,
+    guest: InvoicePdfInput['guest'],
+  ): string[] {
+    const prof = guest?.profile || {};
+    const g = bookingDetail?.guest || {};
+    const lines: string[] = [];
+    const add = (v: unknown) => {
+      const s = String(v ?? '').trim();
+      if (s && !lines.includes(s)) lines.push(s);
+    };
+
+    add(bookingDetail?.billingAddress);
+    add(bookingDetail?.address);
+    add(prof.addressLine1 || g.addressLine1);
+    add(prof.addressLine2 || g.addressLine2);
+    add(g.address);
+
+    const city = String(prof.city || g.city || '').trim();
+    const state = String(prof.state || g.state || '').trim();
+    const zip = String(prof.postalCode || g.postalCode || '').trim();
+    const stateZip = [state, zip].filter(Boolean).join(' ').trim();
+    const cityLine = [city, stateZip].filter(Boolean).join(', ').trim();
+    if (cityLine) add(cityLine);
+
+    add(prof.country || g.country);
+
+    if (lines.length === 0) {
+      const addressParts = [
+        bookingDetail?.billingAddress,
+        bookingDetail?.address,
+        g.address,
+        g.addressLine1,
+        g.addressLine2,
+        g.city,
+        g.state,
+        g.postalCode,
+        g.country,
+      ]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      const unique = addressParts.filter(
+        (x, i, a) => a.findIndex((y) => y === x) === i,
+      );
+      if (unique.length) return [unique.join(', ')];
+    }
+
+    return lines;
   }
 
   private static resolveGuestDisplayName(
