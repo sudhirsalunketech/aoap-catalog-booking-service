@@ -1,12 +1,13 @@
-import { S3Service, WinstonLogger } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
-import { v4 as uuidv4 } from 'uuid';
-import type {
+import {
+  CatalogActivitiesRepo,
   CreateActivityDto,
   FindAllActivitiesDto,
+  S3Service,
   UpdateActivityDto,
-} from './activities.dto';
-import { CatalogActivitiesRepo } from './catalog-activities.repo';
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
+import { Injectable } from '@nestjs/common';
+import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class ActivitiesService {
