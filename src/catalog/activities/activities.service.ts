@@ -19,6 +19,23 @@ export class ActivitiesService {
     private readonly s3Service: S3Service,
   ) {}
 
+  async getActivityById(id: number) {
+    this.logger.log('Fetching activity by id...', this.context, { id });
+
+    const result = await this.activitiesRepo.getActivityById(id);
+
+    this.logger.log('Activity fetched by id successfully', this.context, {
+      id,
+      result,
+    });
+
+    return {
+      success: true,
+      message: 'Activity fetched successfully',
+      data: result,
+    };
+  }
+
   async getAllActivities(dto: FindAllActivitiesDto) {
     this.logger.log('Fetching all activities', this.context);
 
