@@ -19,6 +19,23 @@ export class ActivitiesService {
     private readonly s3Service: S3Service,
   ) {}
 
+  async getActivityById(id: number) {
+    this.logger.log('Fetching activity by id...', this.context, { id });
+
+    const result = await this.activitiesRepo.getActivityById(id);
+
+    this.logger.log('Activity fetched by id successfully', this.context, {
+      id,
+      result,
+    });
+
+    return {
+      success: true,
+      message: 'Activity fetched successfully',
+      data: result,
+    };
+  }
+
   async getAllActivities(dto: FindAllActivitiesDto) {
     this.logger.log('Fetching all activities', this.context);
 
@@ -84,62 +101,106 @@ export class ActivitiesService {
     dto: UpdateActivityDto,
     files: Express.Multer.File[],
   ) {
-    this.logger.log('Updating activity', this.context);
+    this.logger.log('Updating activity...', this.context);
+
+    // Fetch current activity to know existing images
+    const activity = await this.activitiesRepo.getActivityById(id);
 
     // Handle new image uploads
     const uploadedUrls: string[] = [];
 
     if (files && files.length > 0) {
       for (const file of files) {
-        // Handle S3 upload
         const fileData = file.originalname?.split('.');
-        const fileExtension = fileData[fileData.length - 1];
+        const fileExtension = fileData?.[fileData.length - 1] || 'jpg';
+
         const uniqueKey = `public/catalog/activities/${uuidv4()}.${fileExtension}`;
 
-        this.logger.log('Attempting to upload image file...', this.context, {
+        this.logger.log('Uploading image...', this.context, {
           file: uniqueKey,
         });
+
         const response = await this.s3Service.putObject(uniqueKey, file.buffer);
-        const fileUrl = response.url;
-        this.logger.log('Uploaded image file successfully', this.context, {
-          file: fileUrl,
+        uploadedUrls.push(response.url);
+
+        this.logger.log('Image uploaded successfully', this.context, {
+          url: response.url,
         });
-        uploadedUrls.push(fileUrl);
       }
     }
 
-    this.logger.log('Images uploaded successfully', this.context, {
-      uploadedImagesCount: uploadedUrls.length,
-    });
-
-    // delete the deleted images from the bucket
+    // Normalize deletedImages (handle both string and array input)
+    let deletedImages: string[] = [];
     if (dto.deletedImages) {
-      const deleted = Array.isArray(dto.deletedImages)
-        ? dto.deletedImages
-        : JSON.parse(dto.deletedImages);
+      try {
+        deletedImages = Array.isArray(dto.deletedImages)
+          ? dto.deletedImages
+          : JSON.parse(dto.deletedImages);
 
-      for (const imageUrl of deleted) {
-        const key = imageUrl.split('.amazonaws.com/')[1];
-        this.logger.log('Attempting to delete image file...', this.context, {
-          file: key,
+        // Ensure it's an array of strings
+        if (!Array.isArray(deletedImages)) {
+          deletedImages = [];
+        }
+      } catch (error) {
+        this.logger.warn('Failed to parse deletedImages', this.context, {
+          error,
         });
-        await this.s3Service.deleteObject(key);
-        this.logger.log('Deleted image file successfully', this.context, {
-          file: key,
-        });
+        deletedImages = [];
       }
     }
 
-    this.logger.log('Images deleted successfully', this.context, {
-      deletedImagesCount: dto.deletedImages?.length,
-    });
+    // Get current images from the existing activity
+    const currentImages: string[] = Array.isArray(activity.images)
+      ? activity.images
+      : [];
 
-    dto.images = uploadedUrls;
+    // Build final images list:
+    // Start with current images
+    let finalImages = [...currentImages];
 
+    // Remove deleted images (only if they actually exist in current images)
+    if (deletedImages.length > 0) {
+      this.logger.log('Removing deleted images...', this.context, {
+        deletedImages,
+        currentImagesCount: currentImages.length,
+      });
+
+      // Delete from S3
+      for (const imageUrl of deletedImages) {
+        try {
+          // Extract key from URL (more robust version)
+          const key = this.extractS3KeyFromUrl(imageUrl);
+          if (key) {
+            await this.s3Service.deleteObject(key);
+            this.logger.log('Deleted image from S3', this.context, { key });
+          }
+        } catch (error) {
+          this.logger.log('Failed to delete image from S3', this.context, {
+            imageUrl,
+            error,
+          });
+          // Continue with other deletions (don't fail the whole update)
+        }
+      }
+
+      // Filter out deleted images from final list
+      const deletedSet = new Set(deletedImages);
+      finalImages = finalImages.filter((url) => !deletedSet.has(url));
+    }
+
+    // Add newly uploaded images
+    finalImages = [...finalImages, ...uploadedUrls];
+
+    // Update dto with final images
+    dto.images = finalImages;
+
+    // Update activity in database
     const result = await this.activitiesRepo.updateActivity(id, dto);
 
     this.logger.log('Activity updated successfully', this.context, {
-      result,
+      newImagesCount: finalImages.length,
+      uploaded: uploadedUrls.length,
+      deleted: deletedImages.length,
     });
 
     return {
@@ -147,5 +208,25 @@ export class ActivitiesService {
       message: 'Activity updated successfully',
       data: result,
     };
+  }
+
+  private extractS3KeyFromUrl(url: string): string | null {
+    try {
+      // Handle different possible URL formats
+      if (url.includes('.amazonaws.com/')) {
+        return url.split('.amazonaws.com/')[1];
+      }
+
+      // Alternative: if it's already a key or contains the bucket path
+      if (url.startsWith('public/')) {
+        return url;
+      }
+
+      // Fallback: try to parse as URL
+      const parsedUrl = new URL(url);
+      return parsedUrl.pathname.substring(1); // remove leading '/'
+    } catch {
+      return null;
+    }
   }
 }
