@@ -35,7 +35,7 @@ import {
 
 import { SystemConfigService } from '@/common/system-config/system-config.service';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
-import type { Express, Request } from 'express';
+import type { Request } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { BookingTestimonialService } from './booking-testimonial.service';
 
