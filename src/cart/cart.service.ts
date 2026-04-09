@@ -613,8 +613,11 @@ export class CartService {
     return await this.cartRepo.createCheckoutSession(dto);
   }
 
-  async getCartById(cartId: string) {
-    return await this.cartRepo.getCartById(cartId);
+  async getCartById(
+    cartId: string,
+    options?: { includeCheckedOutCarts?: boolean },
+  ) {
+    return await this.cartRepo.getCartById(cartId, options);
   }
 
   async updateCartItem(dto: UpdateCartItemDto) {
