@@ -1464,6 +1464,56 @@ export class BookingController {
     return this.bookingService.getBookingDetailByCode(code);
   }
 
+  @Get([
+    'confirmation-details/:bookingIdOrCode',
+    'booking-confirmation-details/:bookingIdOrCode',
+    // keep the original requested (misspelled) route too
+    'booking-confermtion-detiles/:bookingIdOrCode',
+  ])
+  @ApiOperation({
+    summary: 'Get booking confirmation details by booking ID or code',
+    description:
+      'Returns booking details only when the booking is active and status is CONFIRMED. Otherwise returns a warning message.',
+  })
+  @ApiParam({
+    name: 'bookingIdOrCode',
+    description: 'Booking ID (numeric) OR Booking code (6-char alphanumeric)',
+    examples: {
+      bookingId: { summary: 'Booking ID', value: '123456789' },
+      bookingCode: { summary: 'Booking code', value: 'A1B2C3' },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Success response or warning response',
+    schema: {
+      oneOf: [
+        {
+          example: {
+            status: 'success',
+            data: {
+              bookingId: '123456789',
+              bookingCode: 'A1B2C3',
+              status: 'CONFIRMED',
+              isActive: true,
+            },
+          },
+        },
+        {
+          example: {
+            status: 'warning',
+            message: 'No such booking details available',
+          },
+        },
+      ],
+    },
+  })
+  async getBookingConfirmationDetailsByBookingId(
+    @Param('bookingIdOrCode') bookingIdOrCode: string,
+  ) {
+    return this.bookingService.getBookingConfirmationDetails(bookingIdOrCode);
+  }
+
   @Get(':identifier')
   @ApiOperation({
     summary: 'Get booking details by booking code or ID',

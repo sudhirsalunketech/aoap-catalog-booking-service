@@ -376,6 +376,112 @@ export class BookingService {
     return this.bookingsRepo.getBookingDetailByCode(bookingCode);
   }
 
+  async getBookingConfirmationDetails(
+    bookingIdOrCode: string,
+  ): Promise<
+    | { status: 'success'; data: BookingDetailDto }
+    | { status: 'warning'; message: string }
+  > {
+    const sanitizeForConfirmation = (detail: BookingDetailDto): BookingDetailDto => {
+      // Remove fields not needed for confirmation-details response
+      const {
+        payments: _payments,
+        createdAt: _createdAt,
+        updatedAt: _updatedAt,
+        ...rest
+      } = detail as any;
+
+      const pricing = (rest as any).pricing;
+      if (pricing && typeof pricing === 'object') {
+        const {
+          createdAt: _pCreatedAt,
+          updatedAt: _pUpdatedAt,
+          ...pricingRest
+        } = pricing;
+
+        // Remove deep rateSnapshot from pricingBreakdown items if present
+        const pb = (pricingRest as any).pricingBreakdown;
+        if (pb && typeof pb === 'object') {
+          if (Array.isArray(pb)) {
+            pricingRest.pricingBreakdown = pb.map((it: any) => {
+              if (it && typeof it === 'object') {
+                const { rateSnapshot: _rs, ...itRest } = it;
+                return itRest;
+              }
+              return it;
+            });
+          } else if (Array.isArray(pb.items)) {
+            pricingRest.pricingBreakdown = {
+              ...pb,
+              items: pb.items.map((it: any) => {
+                if (it && typeof it === 'object') {
+                  const { rateSnapshot: _rs, ...itRest } = it;
+                  return itRest;
+                }
+                return it;
+              }),
+            };
+          }
+        }
+
+        (rest as any).pricing = pricingRest;
+      }
+
+      // Remove deep rateSnapshot from units if present
+      if (Array.isArray((rest as any).units)) {
+        (rest as any).units = (rest as any).units.map((u: any) => {
+          if (u && typeof u === 'object') {
+            const { rateSnapshot: _rs, ...uRest } = u;
+            return uRest;
+          }
+          return u;
+        });
+      }
+
+      return rest as BookingDetailDto;
+    };
+
+    const raw = String(bookingIdOrCode ?? '').trim();
+    if (!raw) {
+      return {
+        status: 'warning',
+        message: 'No such booking details available',
+      };
+    }
+
+    const isBookingCode = /^[A-Z0-9]{6}$/i.test(raw);
+    if (isBookingCode) {
+      try {
+        const detail = await this.bookingsRepo.getBookingDetailByCode(raw);
+        if (detail?.isActive === true && detail?.status === 'CONFIRMED') {
+          return { status: 'success', data: sanitizeForConfirmation(detail) };
+        }
+        return {
+          status: 'warning',
+          message: 'No such booking details available',
+        };
+      } catch {
+        return {
+          status: 'warning',
+          message: 'No such booking details available',
+        };
+      }
+    }
+
+    const data = await this.bookingsRepo.getConfirmedActiveBookingDetailById(
+      raw,
+    );
+
+    if (!data) {
+      return {
+        status: 'warning',
+        message: 'No such booking details available',
+      };
+    }
+
+    return { status: 'success', data: sanitizeForConfirmation(data) };
+  }
+
   async generateLockCodeForBooking(bookingCode: string): Promise<{
     bookingCode: string;
     units: { bookingUnitId: string; lockCode: string }[];

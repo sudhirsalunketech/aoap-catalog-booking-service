@@ -192,7 +192,7 @@ export class InvoicePdfHelper {
     };
     const fmtMoney = (value: number, currencyCode?: string) => {
       if ((currencyCode || '').toUpperCase() === 'USD')
-        return `USD ${value.toFixed(2)}`;
+        return `$ ${value.toFixed(2)}`;
       const code = currencyCode || '';
       return `${code} ${value.toFixed(2)}`.trim();
     };
@@ -248,7 +248,7 @@ export class InvoicePdfHelper {
           });
       };
 
-      const ACCENT_ORANGE = '#F59E0B';
+      const ACCENT_ORANGE = '#F5A623';
       const LABEL_GRAY = '#9CA3AF';
       const BODY_GRAY = '#4B5563';
       const TOP_BAR_H = 7;
@@ -431,7 +431,7 @@ export class InvoicePdfHelper {
 
       let y = tableDividerY + 22;
       const col = { item: 50, qty: 330, price: 420, sub: 490 };
-      doc.rect(40, y - 10, 515, 36).fillAndStroke('#FEF3C7', '#E5E7EB');
+      doc.rect(40, y - 10, 515, 36).fillAndStroke('#fafafa', '#efefef');
       doc.fillColor('#9ea4b1').fontSize(9).font('Helvetica-Bold');
       doc.text('ITEM NAME', col.item, y);
       doc.text('QTY', col.qty, y, { width: 35, align: 'right' });
@@ -487,7 +487,7 @@ export class InvoicePdfHelper {
       const buttonH = 40;
       doc
         .rect(buttonX, buttonY, buttonW, buttonH)
-        .fill(isPaid ? '#10B981' : '#E40046');
+        .fill(isPaid ? '#12B76A' : '#E40046');
       // Paid: stronger emphasis (heavier weight + slightly larger than Pay CTA).
       const paidLabelSize = 13;
       const payLabelSize = 11;
@@ -504,8 +504,8 @@ export class InvoicePdfHelper {
       }
 
       const noteY = buttonY + 58;
-      doc.rect(40, noteY, 515, 82).fill('#FFFBEB');
-      doc.rect(40, noteY, 3, 82).fill(ACCENT_ORANGE);
+      doc.rect(40, noteY, 515, 82).fill('#FFFBEF');
+      doc.rect(40, noteY, 3, 82).fill('#F6A623');
       doc
         .font('Helvetica-Bold')
         .fontSize(12)
