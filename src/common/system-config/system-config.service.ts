@@ -25,10 +25,7 @@ export class SystemConfigService {
     if (dto.includeDetails !== true) {
       const simplifiedData = result.data.reduce(
         (acc, config) => {
-          const raw = config.configValue;
-          if (raw.trim().toLowerCase() !== 'false') {
-            acc[config.configKey] = config.configValue;
-          }
+          acc[config.configKey] = config.configValue;
           return acc;
         },
         {} as Record<string, string>,
