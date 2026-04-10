@@ -1,4 +1,5 @@
 import { BookingService } from '@/booking/booking.service';
+import { AdminBookingService } from './admin-booking/admin-booking.service';
 import {
   Booking,
   BookingDetailDto,
@@ -13,6 +14,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -65,6 +67,7 @@ class GuestSpecialRequestsQueryDto {
 export class BookingController {
   constructor(
     private readonly bookingService: BookingService,
+    private readonly adminBookingService: AdminBookingService,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -259,6 +262,26 @@ export class BookingController {
     };
 
     return this.bookingService.getAdminBookings(filters);
+  }
+
+  @Get('public-details/:bookingCode')
+  @ApiOperation({
+    summary: 'Get booking details by booking code (public)',
+    description:
+      'Returns booking details and basic guest info for the given booking code. This endpoint does not require authentication and is intended for trusted integrations (for example, links in emails).',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking detail found for the provided booking code',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found for the provided booking code',
+  })
+  async getPublicBookingDetailByCode(
+    @Param('bookingCode') bookingCode: string,
+  ) {
+    return this.adminBookingService.getPublicBookingDetailByCode(bookingCode);
   }
 
   @Get('my-bookings')
@@ -1409,6 +1432,86 @@ export class BookingController {
         lock_code: u.lockCode,
       })),
     };
+  }
+
+  @Get('public-details/:bookingCode')
+  @ApiOperation({
+    summary: 'Get booking details by booking code (public)',
+    description:
+      'No authentication required. Returns the same booking detail payload as lookup by booking code when the guest has the code (e.g. from confirmation email).',
+  })
+  @ApiParam({
+    name: 'bookingCode',
+    description: 'Booking code',
+    example: 'A1B2C3',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Booking details retrieved successfully',
+    type: BookingDetailDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking not found',
+  })
+  async getPublicBookingDetailsByCode(
+    @Param('bookingCode') bookingCode: string,
+  ): Promise<BookingDetailDto> {
+    const code = String(bookingCode ?? '').trim();
+    if (!code) {
+      throw new BadRequestException('bookingCode is required');
+    }
+    return this.bookingService.getBookingDetailByCode(code);
+  }
+
+  @Get([
+    'confirmation-details/:bookingIdOrCode',
+    'booking-confirmation-details/:bookingIdOrCode',
+    // keep the original requested (misspelled) route too
+    'booking-confermtion-detiles/:bookingIdOrCode',
+  ])
+  @ApiOperation({
+    summary: 'Get booking confirmation details by booking ID or code',
+    description:
+      'Returns booking details only when the booking is active and status is CONFIRMED. Otherwise returns a warning message.',
+  })
+  @ApiParam({
+    name: 'bookingIdOrCode',
+    description: 'Booking ID (numeric) OR Booking code (6-char alphanumeric)',
+    examples: {
+      bookingId: { summary: 'Booking ID', value: '123456789' },
+      bookingCode: { summary: 'Booking code', value: 'A1B2C3' },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Success response or warning response',
+    schema: {
+      oneOf: [
+        {
+          example: {
+            status: 'success',
+            data: {
+              bookingId: '123456789',
+              bookingCode: 'A1B2C3',
+              status: 'CONFIRMED',
+              isActive: true,
+            },
+          },
+        },
+        {
+          example: {
+            status: 'warning',
+            message: 'No such booking details available',
+          },
+        },
+      ],
+    },
+  })
+  async getBookingConfirmationDetailsByBookingId(
+    @Param('bookingIdOrCode') bookingIdOrCode: string,
+  ) {
+    return this.bookingService.getBookingConfirmationDetails(bookingIdOrCode);
   }
 
   @Get(':identifier')

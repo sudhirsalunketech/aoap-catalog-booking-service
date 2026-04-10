@@ -77,7 +77,11 @@ export class ProductBundleMapService {
     };
   }
 
-  async deleteProductBundleMap(productId: string) {
+  async deleteProductBundleMap(productId: string): Promise<{
+    success: boolean;
+    message: string;
+    data: unknown;
+  }> {
     this.logger.log(
       'Attempting to delete all product bundle mappings...',
       this.context,

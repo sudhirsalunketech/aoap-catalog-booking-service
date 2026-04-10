@@ -28,17 +28,15 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
-import axios from 'axios';
 
 /**
  * Booking special requests: list (logged-in guest), create/update, fetch by booking code.
  */
 @ApiTags('Booking special requests')
-@Controller('booking/booking-special-requests')
+@Controller('booking/special-requests')
 export class BookingSpecialRequestsController {
   private readonly notificationServiceUrl: string;
   private readonly adminEmail: string;
-
   constructor(
     private readonly bookingService: BookingService,
     private readonly guestsRepo: GuestsRepo,
@@ -487,34 +485,34 @@ export class BookingSpecialRequestsController {
     const tasks: Promise<any>[] = [];
     if (this.adminEmail) {
       tasks.push(
-        axios.post(
-          `${this.notificationServiceUrl}/api/notification/send`,
-          {
+        fetch(`${this.notificationServiceUrl}/api/notification/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             to: [this.adminEmail],
             type: 'EMAIL',
             subject: `Special Request - ${productName} (${bookingCode})`,
             content: adminContent,
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
-          },
-          { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
-        ),
+          }),
+        }),
       );
     }
     if (guestEmail) {
       tasks.push(
-        axios.post(
-          `${this.notificationServiceUrl}/api/notification/send`,
-          {
+        fetch(`${this.notificationServiceUrl}/api/notification/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             to: [guestEmail],
             type: 'EMAIL',
             subject: `We received your special request (${bookingCode})`,
             content: clientContent,
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.CLIENT,
-          },
-          { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
-        ),
+          }),
+        }),
       );
     }
     await Promise.all(tasks);
