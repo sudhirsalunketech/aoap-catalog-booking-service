@@ -376,6 +376,53 @@ export class BookingService {
     return this.bookingsRepo.getBookingDetailByCode(bookingCode);
   }
 
+  async getBookingConfirmationDetails(
+    bookingIdOrCode: string,
+  ): Promise<
+    | { status: 'success'; data: BookingDetailDto }
+    | { status: 'warning'; message: string }
+  > {
+    const raw = String(bookingIdOrCode ?? '').trim();
+    if (!raw) {
+      return {
+        status: 'warning',
+        message: 'No such booking details available',
+      };
+    }
+
+    const isBookingCode = /^[A-Z0-9]{6}$/i.test(raw);
+    if (isBookingCode) {
+      try {
+        const detail = await this.bookingsRepo.getBookingDetailByCode(raw);
+        if (detail?.isActive === true && detail?.status === 'CONFIRMED') {
+          return { status: 'success', data: detail };
+        }
+        return {
+          status: 'warning',
+          message: 'No such booking details available',
+        };
+      } catch {
+        return {
+          status: 'warning',
+          message: 'No such booking details available',
+        };
+      }
+    }
+
+    const data = await this.bookingsRepo.getConfirmedActiveBookingDetailById(
+      raw,
+    );
+
+    if (!data) {
+      return {
+        status: 'warning',
+        message: 'No such booking details available',
+      };
+    }
+
+    return { status: 'success', data };
+  }
+
   async generateLockCodeForBooking(bookingCode: string): Promise<{
     bookingCode: string;
     units: { bookingUnitId: string; lockCode: string }[];
