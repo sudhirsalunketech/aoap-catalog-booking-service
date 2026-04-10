@@ -28,6 +28,11 @@ export class ActivitiesController {
     return this.activitiesService.getAllActivities(dto);
   }
 
+  @Get(':id')
+  async getActivityById(@Param('id') id: number) {
+    return this.activitiesService.getActivityById(id);
+  }
+
   @Post('')
   @HttpCode(201)
   @ApiConsumes('multipart/form-data')
@@ -45,7 +50,7 @@ export class ActivitiesController {
   @UseInterceptors(FilesInterceptor('images'))
   async updateActivity(
     @UploadedFiles() files: Express.Multer.File[],
-    @Param() id: number,
+    @Param('id') id: number,
     @Body() dto: UpdateActivityDto,
   ) {
     return this.activitiesService.updateActivity(id, dto, files);
