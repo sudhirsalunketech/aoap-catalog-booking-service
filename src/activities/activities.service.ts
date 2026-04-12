@@ -1,5 +1,5 @@
 import {
-  CatalogActivitiesRepo,
+  ActivitiesRepo,
   CreateActivityDto,
   FindAllActivitiesDto,
   S3Service,
@@ -14,7 +14,7 @@ export class ActivitiesService {
   private readonly context = ActivitiesService.name;
 
   constructor(
-    private readonly activitiesRepo: CatalogActivitiesRepo,
+    private readonly activitiesRepo: ActivitiesRepo,
     private readonly logger: WinstonLogger,
     private readonly s3Service: S3Service,
   ) {}

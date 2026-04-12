@@ -19,7 +19,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes } from '@nestjs/swagger';
 import { ActivitiesService } from './activities.service';
 
-@Controller('master/catalog/activities')
+@Controller('master/activities')
 export class ActivitiesController {
   constructor(private readonly activitiesService: ActivitiesService) {}
 

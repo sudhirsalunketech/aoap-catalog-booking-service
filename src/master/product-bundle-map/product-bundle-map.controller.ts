@@ -55,9 +55,7 @@ export class ProductBundleMapController {
   @Delete('product/:productId')
   @HttpCode(200)
   @ApiOperation({ summary: 'Delete all product bundle items mappings' })
-  async deleteProductBundleMap(
-    @Param('productId') productId: string,
-  ): Promise<{
+  async deleteProductBundleMap(@Param('productId') productId: string): Promise<{
     success: boolean;
     message: string;
     data: unknown;
