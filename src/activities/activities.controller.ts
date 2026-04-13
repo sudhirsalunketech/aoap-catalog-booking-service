@@ -1,4 +1,5 @@
 import {
+  ActivityTimeSlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
   UpdateActivityDto,
@@ -31,6 +32,11 @@ export class ActivitiesController {
   @Get(':id')
   async getActivityById(@Param('id') id: number) {
     return this.activitiesService.getActivityById(id);
+  }
+
+  @Post('/time-slot-data')
+  async getActivityTimeSlotsData(@Body() dto: ActivityTimeSlotsData) {
+    return this.activitiesService.getActivityTimeSlotData(dto);
   }
 
   @Post('')
