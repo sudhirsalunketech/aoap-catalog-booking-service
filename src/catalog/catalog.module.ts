@@ -5,20 +5,14 @@ import { PricingModule } from '@/catalog/pricing/pricing.module';
 import { ProductCatalogModule, S3Module } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ProductModule } from './product/product.module';
-import { ActivitiesModule } from './activities/activities.module';
 
 @Module({
   imports: [
     ProductCatalogModule,
-
     S3Module,
-
     PricingModule,
-
     FiltersModule,
-
     ProductModule,
-    ActivitiesModule,
   ],
   controllers: [ProductCatalogController],
   providers: [ProductCatalogService],

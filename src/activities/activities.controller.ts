@@ -1,4 +1,5 @@
 import {
+  ActivityTimeSlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
   UpdateActivityDto,
@@ -19,7 +20,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes } from '@nestjs/swagger';
 import { ActivitiesService } from './activities.service';
 
-@Controller('master/catalog/activities')
+@Controller('master/activities')
 export class ActivitiesController {
   constructor(private readonly activitiesService: ActivitiesService) {}
 
@@ -31,6 +32,11 @@ export class ActivitiesController {
   @Get(':id')
   async getActivityById(@Param('id') id: number) {
     return this.activitiesService.getActivityById(id);
+  }
+
+  @Post('/time-slot-data')
+  async getActivityTimeSlotsData(@Body() dto: ActivityTimeSlotsData) {
+    return this.activitiesService.getActivityTimeSlotData(dto);
   }
 
   @Post('')

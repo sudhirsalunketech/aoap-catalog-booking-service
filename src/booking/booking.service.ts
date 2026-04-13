@@ -409,9 +409,8 @@ export class BookingService {
       }
     }
 
-    const data = await this.bookingsRepo.getConfirmedActiveBookingDetailById(
-      raw,
-    );
+    const data =
+      await this.bookingsRepo.getConfirmedActiveBookingDetailById(raw);
 
     if (!data) {
       return {
