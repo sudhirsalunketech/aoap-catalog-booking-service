@@ -20,6 +20,7 @@ import { PromoCouponApplicabilityModule } from './coupons/promo-coupon-applicabi
 import { PromoRedemptionsModule } from './coupons/promo-redemptions/promo-redemptions.module';
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
+import { ActivitiesModule } from './activities/activities.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { MasterModule } from './master/master.module';
     PromoRedemptionsModule,
     PromoCouponRulesModule,
     PromoCouponValidityModule,
+    ActivitiesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

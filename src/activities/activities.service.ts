@@ -1,5 +1,6 @@
 import {
-  CatalogActivitiesRepo,
+  ActivitiesRepo,
+  ActivityTimeSlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
   S3Service,
@@ -14,7 +15,7 @@ export class ActivitiesService {
   private readonly context = ActivitiesService.name;
 
   constructor(
-    private readonly activitiesRepo: CatalogActivitiesRepo,
+    private readonly activitiesRepo: ActivitiesRepo,
     private readonly logger: WinstonLogger,
     private readonly s3Service: S3Service,
   ) {}
@@ -22,7 +23,7 @@ export class ActivitiesService {
   async getActivityById(id: number) {
     this.logger.log('Fetching activity by id...', this.context, { id });
 
-    const result = await this.activitiesRepo.getActivityById(id);
+    const result = await this.activitiesRepo.getActivityDetailsById(id);
 
     this.logger.log('Activity fetched by id successfully', this.context, {
       id,
@@ -39,7 +40,7 @@ export class ActivitiesService {
   async getAllActivities(dto: FindAllActivitiesDto) {
     this.logger.log('Fetching all activities', this.context);
 
-    const result = await this.activitiesRepo.getAllProductActivities(dto);
+    const result = await this.activitiesRepo.getAllActivities(dto);
 
     this.logger.log('Activities fetched successfully', this.context, {
       count: result.data?.length,
@@ -50,6 +51,27 @@ export class ActivitiesService {
       success: true,
       message: 'Activities fetched successfully',
       ...result,
+    };
+  }
+
+  async getActivityTimeSlotData(dto: ActivityTimeSlotsData) {
+    this.logger.log(
+      'Attempting to find time slot data of activities...',
+      this.context,
+      dto,
+    );
+
+    const data = await this.activitiesRepo.getActivityTimeSlotsData(dto);
+
+    this.logger.log(
+      'Found time slot data of activities successfully',
+      this.context,
+      dto,
+    );
+    return {
+      success: true,
+      message: 'Found time slot data of activities successfully',
+      data: data,
     };
   }
 
