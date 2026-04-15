@@ -30,11 +30,11 @@ export class ActivitiesController {
   }
 
   @Get(':id')
-  async getActivityById(@Param('id') id: number) {
+  async getActivityById(@Param('id') id: string) {
     return this.activitiesService.getActivityById(id);
   }
 
-  @Post('/time-slot-data')
+  @Post('time-slot-data')
   async getActivityTimeSlotsData(@Body() dto: ActivityTimeSlotsData) {
     return this.activitiesService.getActivityTimeSlotData(dto);
   }
@@ -56,7 +56,7 @@ export class ActivitiesController {
   @UseInterceptors(FilesInterceptor('images'))
   async updateActivity(
     @UploadedFiles() files: Express.Multer.File[],
-    @Param('id') id: number,
+    @Param('id') id: string,
     @Body() dto: UpdateActivityDto,
   ) {
     return this.activitiesService.updateActivity(id, dto, files);

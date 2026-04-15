@@ -3,6 +3,7 @@ import {
   ActivityTimeSlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
+  removeAuditFields,
   S3Service,
   UpdateActivityDto,
   WinstonLogger,
@@ -20,20 +21,21 @@ export class ActivitiesService {
     private readonly s3Service: S3Service,
   ) {}
 
-  async getActivityById(id: number) {
+  async getActivityById(id: string) {
     this.logger.log('Fetching activity by id...', this.context, { id });
 
-    const result = await this.activitiesRepo.getActivityDetailsById(id);
+    const data = await this.activitiesRepo.getActivityById(id);
+
+    const cleanedData = removeAuditFields(data);
 
     this.logger.log('Activity fetched by id successfully', this.context, {
       id,
-      result,
     });
 
     return {
       success: true,
       message: 'Activity fetched successfully',
-      data: result,
+      data: cleanedData,
     };
   }
 
@@ -42,15 +44,21 @@ export class ActivitiesService {
 
     const result = await this.activitiesRepo.getAllActivities(dto);
 
+    const data = result.data || [];
+    const total = result.total || 0;
+
+    const cleanedData = removeAuditFields(data);
+
     this.logger.log('Activities fetched successfully', this.context, {
-      count: result.data?.length,
-      total: result.total,
+      count: cleanedData?.length,
+      total: total,
     });
 
     return {
       success: true,
       message: 'Activities fetched successfully',
-      ...result,
+      data: cleanedData,
+      total,
     };
   }
 
@@ -63,6 +71,8 @@ export class ActivitiesService {
 
     const data = await this.activitiesRepo.getActivityTimeSlotsData(dto);
 
+    const cleanedData = removeAuditFields(data);
+
     this.logger.log(
       'Found time slot data of activities successfully',
       this.context,
@@ -71,7 +81,7 @@ export class ActivitiesService {
     return {
       success: true,
       message: 'Found time slot data of activities successfully',
-      data: data,
+      data: cleanedData,
     };
   }
 
@@ -119,7 +129,7 @@ export class ActivitiesService {
   }
 
   async updateActivity(
-    id: number,
+    id: string,
     dto: UpdateActivityDto,
     files: Express.Multer.File[],
   ) {
@@ -172,8 +182,8 @@ export class ActivitiesService {
     }
 
     // Get current images from the existing activity
-    const currentImages: string[] = Array.isArray(activity.images)
-      ? activity.images
+    const currentImages: string[] = Array.isArray(activity.product.images)
+      ? activity.product.images
       : [];
 
     // Build final images list:
@@ -217,7 +227,7 @@ export class ActivitiesService {
     dto.images = finalImages;
 
     // Update activity in database
-    const result = await this.activitiesRepo.updateActivity(id, dto);
+    const result = await this.activitiesRepo.updateActivity(Number(id), dto);
 
     this.logger.log('Activity updated successfully', this.context, {
       newImagesCount: finalImages.length,

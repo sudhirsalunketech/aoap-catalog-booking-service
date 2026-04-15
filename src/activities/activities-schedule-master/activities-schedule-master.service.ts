@@ -1,6 +1,8 @@
 import {
   ActivityScheduleMasterRepo,
+  FindActivityScheduleMasterDataDto,
   FindActivityScheduleMasterDto,
+  removeAuditFields,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -14,7 +16,7 @@ export class ActivitiesScheduleMasterService {
     private readonly activityScheduleMasterRepo: ActivityScheduleMasterRepo,
   ) {}
 
-  async getScheduleMasterData(dto: FindActivityScheduleMasterDto) {
+  async getBookingActivityScheduleData(dto: FindActivityScheduleMasterDto) {
     this.logger.log(
       'Attempting to found activity schedule master...',
       this.context,
@@ -22,14 +24,37 @@ export class ActivitiesScheduleMasterService {
     );
 
     const data =
-      await this.activityScheduleMasterRepo.getScheduleMasterData(dto);
+      await this.activityScheduleMasterRepo.getBookingActivityScheduleData(dto);
+
+    const cleanedData = removeAuditFields(data);
 
     this.logger.log('Found activity schedule master data', this.context);
 
     return {
       success: true,
       messgae: 'Found activity schedule master data',
-      data,
+      data: cleanedData,
+    };
+  }
+
+  async getActivityScheduleMasterData(dto: FindActivityScheduleMasterDataDto) {
+    this.logger.log(
+      'Attempting to found activity schedule master...',
+      this.context,
+      dto,
+    );
+
+    const data =
+      await this.activityScheduleMasterRepo.getActivityScheduleMasterData(dto);
+
+    const cleanedData = removeAuditFields(data);
+
+    this.logger.log('Found activity schedule master data', this.context);
+
+    return {
+      success: true,
+      messgae: 'Found activity schedule master data',
+      data: cleanedData,
     };
   }
 }
