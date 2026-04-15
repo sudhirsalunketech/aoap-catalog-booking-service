@@ -492,6 +492,8 @@ export class AdminBookingService {
         firstName: profile?.firstName || 'N/A',
         lastName: profile?.lastName || 'N/A',
       },
+      withGeneralTemplate: true,
+      sendNotificationTo: NotificationSendTypeEnum.CLIENT,
     };
 
     // Admin notification payload
@@ -1488,16 +1490,7 @@ export class AdminBookingService {
   ): Promise<Buffer> {
     const stripeCheckoutUrl =
       (await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined;
-    const defaultLogoPath =
-      '/home/sudhir-salunke/.cursor/projects/home-sudhir-salunke-aoap/assets/image-d65ce0dd-3672-4b49-ac6f-27f9d7d8a9f6.png';
-    const logoPath =
-      this.config.get<string>('AOAP_INVOICE_LOGO_PATH') || defaultLogoPath;
-    let logoBuffer: Buffer | null = null;
-    try {
-      logoBuffer = await fs.promises.readFile(logoPath);
-    } catch {
-      logoBuffer = null;
-    }
+    const logoBuffer = await this.loadInvoiceLogoBuffer();
 
     return InvoicePdfHelper.createBookingInvoicePdf({
       bookingDetail: {
@@ -1507,6 +1500,42 @@ export class AdminBookingService {
       guest,
       logoBuffer,
     });
+  }
+
+  private getDefaultInvoiceLogoUrl(): string {
+    const envFolder = this.getInvoiceS3EnvFolder();
+    // Stage can share dev logo bucket/object unless explicitly configured.
+    const bucket = envFolder === 'prod' ? 'aoap-prod' : 'aoap-dev';
+    return `https://${bucket}.s3.amazonaws.com/aoap-logo.png`;
+  }
+
+  private async loadInvoiceLogoBuffer(): Promise<Buffer | null> {
+    const configuredSource = (
+      this.config.get<string>('AOAP_LOGO_PATH') ||
+      this.config.get<string>('AOAP_INVOICE_LOGO_PATH') ||
+      ''
+    ).trim();
+    const source = configuredSource || this.getDefaultInvoiceLogoUrl();
+    if (!source) return null;
+
+    try {
+      if (/^https?:\/\//i.test(source)) {
+        const response = await axios.get<ArrayBuffer>(source, {
+          responseType: 'arraybuffer',
+          timeout: 15000,
+          validateStatus: (status) => status >= 200 && status < 300,
+        });
+        return Buffer.from(response.data);
+      }
+
+      return await fs.promises.readFile(source);
+    } catch (error: any) {
+      this.logger.warn(
+        `Invoice logo could not be loaded from ${source}: ${error?.message || error}`,
+        this.context,
+      );
+      return null;
+    }
   }
 
   private async resolveInvoicePaymentUrl(
@@ -1682,12 +1711,9 @@ export class AdminBookingService {
         const startDate = unit.startDate
           ? formatDateForDisplay(unit.startDate)
           : 'N/A';
-        const endDate = unit.endDate
-          ? formatDateForDisplay(unit.endDate)
-          : 'N/A';
+        const endDate = unit.endDate ? formatDateForDisplay(unit.endDate) : 'N/A';
         const guestsCount = unit.guestsCount || 0;
         const quantity = unit.quantity || 1;
-        // Attribute per unit: adult, child, pet (order: adult, child, pet)
         const attr = unit.attribute ?? {};
         const attrParts: string[] = [];
         if (attr.adult != null) attrParts.push(`adult: ${attr.adult}`);
@@ -1697,7 +1723,6 @@ export class AdminBookingService {
           attrParts.length > 0
             ? `<p style="margin: 8px 0; color: #555;"><strong>Guest Details:</strong> ${attrParts.join(', ')}</p>`
             : '';
-        // First product/unit image: from productImages (DTO) or product.images/product.media
         const firstImageUrl =
           unit.productImages?.[0]?.url ??
           (Array.isArray(unit.product?.images)
@@ -1797,7 +1822,7 @@ export class AdminBookingService {
         currency: bookingDetail.pricing?.currency || 'USD',
         totalGuests: bookingDetail.totalGuests || 0,
       },
-      withGeneralTemplate: true,
+      withGeneralTemplate: false,
       sendNotificationTo: NotificationSendTypeEnum.CLIENT,
       attachments: invoiceAttachmentUrl
         ? [
