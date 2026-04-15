@@ -32,6 +32,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiParam,
   ApiQuery,
   ApiResponse,
   ApiTags,
@@ -1092,6 +1093,35 @@ export class AdminBookingController {
   ): Promise<void> {
     const result =
       await this.adminBookingService.downloadBookingInvoiceByCode(bookingCode);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
+  }
+
+  @Get('invoice-by-booking-id/:bookingId')
+  @ApiOperation({
+    summary: 'Download booking invoice PDF by booking ID',
+    description:
+      'Same as GET invoice/:bookingCode but accepts numeric booking ID. Resolves booking, then streams the newest matching invoice PDF from private S3.',
+  })
+  @ApiParam({
+    name: 'bookingId',
+    description: 'Booking primary key (bigint as string)',
+    example: '123456789',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'PDF stream',
+  })
+  async downloadInvoiceByBookingId(
+    @Param('bookingId') bookingId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.downloadBookingInvoice(bookingId);
     res.setHeader('Content-Type', result.contentType);
     res.setHeader(
       'Content-Disposition',
