@@ -1099,4 +1099,14 @@ export class AdminBookingController {
     );
     res.send(result.buffer);
   }
+
+  @Get('list')
+  async getBookingList() {
+    return this.adminBookingService.getBookingsList();
+  }
+
+  @Get(':bookingId/booking-guests')
+  async getBookingGuestsList(@Param('bookingId') bookingId: string) {
+    return this.adminBookingService.getBookingGuestsList(bookingId);
+  }
 }

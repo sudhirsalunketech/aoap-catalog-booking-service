@@ -7,7 +7,9 @@ import {
   AdminCreateBookingDto,
   AdminUpdateBookingDto,
   Booking,
+  BookingDetailsRepo,
   BookingsRepo,
+  BookingStatusEnum,
   CancelBookingDto,
   CartRepo,
   Guest,
@@ -43,6 +45,7 @@ export class AdminBookingService {
   constructor(
     private readonly guestsRepo: GuestsRepo,
     private readonly bookingsRepo: BookingsRepo,
+    private readonly bookingDetailsRepo: BookingDetailsRepo,
     private readonly s3: S3Service,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // private readonly staffRepo: UsersServiceRepo,
@@ -2828,6 +2831,39 @@ export class AdminBookingService {
     return {
       booking: bookingDetail,
       guest: guestSummary,
+    };
+  }
+
+  async getBookingsList() {
+    this.logger.log('Attempting to find bookings list...', this.context);
+
+    const data = await this.bookingDetailsRepo.getBookingsList({
+      bookingStatus: [
+        BookingStatusEnum.CONFIRMED,
+        BookingStatusEnum.CHECKED_IN,
+      ],
+    });
+
+    this.logger.log('Found bookings list successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Found bookings list successfully',
+      data,
+    };
+  }
+
+  async getBookingGuestsList(bookingId: string) {
+    this.logger.log('Attempting to find booking guests list...', this.context);
+
+    const data = await this.bookingDetailsRepo.getBookingGuestsList(bookingId);
+
+    this.logger.log('Found booking guests list successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Found booking guests list successfully',
+      data,
     };
   }
 }

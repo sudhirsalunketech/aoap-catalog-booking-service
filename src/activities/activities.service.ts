@@ -1,6 +1,6 @@
 import {
   ActivitiesRepo,
-  ActivityTimeSlotsData,
+  ActivitySlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
   removeAuditFields,
@@ -62,14 +62,14 @@ export class ActivitiesService {
     };
   }
 
-  async getActivityTimeSlotData(dto: ActivityTimeSlotsData) {
+  async getActivityTimeSlotData(dto: ActivitySlotsData) {
     this.logger.log(
       'Attempting to find time slot data of activities...',
       this.context,
       dto,
     );
 
-    const data = await this.activitiesRepo.getActivityTimeSlotsData(dto);
+    const data = await this.activitiesRepo.getActivitySlotsData(dto);
 
     const cleanedData = removeAuditFields(data);
 
