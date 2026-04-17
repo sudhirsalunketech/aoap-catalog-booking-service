@@ -1101,6 +1101,16 @@ export class AdminBookingController {
     res.send(result.buffer);
   }
 
+  @Get('list')
+  async getBookingList() {
+    return this.adminBookingService.getBookingsList();
+  }
+
+  @Get(':bookingId/booking-guests')
+  async getBookingGuestsList(@Param('bookingId') bookingId: string) {
+    return this.adminBookingService.getBookingGuestsList(bookingId);
+  }
+
   @Get('invoice-by-booking-id/:bookingId')
   @ApiOperation({
     summary: 'Download booking invoice PDF by booking ID',
