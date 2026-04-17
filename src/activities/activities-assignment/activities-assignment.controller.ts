@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ActivitiesAssignmentService } from './activities-assignment.service';
 import {
-  CreateActivityAssignmentDto,
+  CreateMultipleActivityAssignmentsDto,
   FindActivityAssignmentDataDto,
   FindBookingActivityAssigmentDataDto,
   UpdateActivityAssignmentDto,
@@ -28,15 +28,20 @@ export class ActivitiesAssignmentController {
   }
 
   @Post('')
-  async createActivityAssignment(@Body() dto: CreateActivityAssignmentDto) {
+  async createActivityAssignment(
+    @Body() dto: CreateMultipleActivityAssignmentsDto,
+  ) {
     return this.activityScheduleService.createActivityAssignment(dto);
   }
 
   @Put(':assignmentId')
   async updateActivityAssignment(
-    @Param("assignmentId") assignmentId: string,
-    @Body() dto: UpdateActivityAssignmentDto
+    @Param('assignmentId') assignmentId: string,
+    @Body() dto: UpdateActivityAssignmentDto,
   ) {
-    return this.activityScheduleService.updateActivityAssignment(assignmentId, dto);
+    return this.activityScheduleService.updateActivityAssignment(
+      assignmentId,
+      dto,
+    );
   }
 }

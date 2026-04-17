@@ -1,6 +1,6 @@
 import {
   ActivityAssignmentRepo,
-  CreateActivityAssignmentDto,
+  CreateMultipleActivityAssignmentsDto,
   FindActivityAssignmentDataDto,
   FindBookingActivityAssigmentDataDto,
   removeAuditFields,
@@ -62,7 +62,7 @@ export class ActivitiesAssignmentService {
     };
   }
 
-  async createActivityAssignment(dto: CreateActivityAssignmentDto) {
+  async createActivityAssignment(dto: CreateMultipleActivityAssignmentsDto) {
     this.logger.log(
       'Attempting to create activity assignment data...',
       this.context,
@@ -81,15 +81,20 @@ export class ActivitiesAssignmentService {
     };
   }
 
-  async updateActivityAssignment(assignmentId: string, dto: UpdateActivityAssignmentDto){
+  async updateActivityAssignment(
+    assignmentId: string,
+    dto: UpdateActivityAssignmentDto,
+  ) {
     this.logger.log(
       'Attempting to update activity assignment data...',
       this.context,
       dto,
     );
 
-    const data =
-      await this.activityAssignmentRepo.updateActivityAssignment(assignmentId, dto);
+    const data = await this.activityAssignmentRepo.updateActivityAssignment(
+      assignmentId,
+      dto,
+    );
 
     this.logger.log('Updated activity assignment data', this.context);
 
@@ -98,6 +103,5 @@ export class ActivitiesAssignmentService {
       messgae: 'Updated activity assignment data',
       data: data,
     };
-
   }
 }

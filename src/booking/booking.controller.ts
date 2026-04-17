@@ -1479,9 +1479,7 @@ export class BookingController {
     return this.bookingService.getBookingDetailByCode(code);
   }
 
-  @Get([
-    'confirmation-details/:bookingIdOrCode',
-  ])
+  @Get(['confirmation-details/:bookingIdOrCode'])
   @ApiOperation({
     summary: 'Get booking confirmation details by booking ID or code',
     description:
@@ -1569,9 +1567,7 @@ export class BookingController {
     const isBookingCode = /^[A-Z0-9]{6}$/i.test(raw);
     const bookingCode = isBookingCode
       ? raw
-      : (
-          await this.bookingService.getBookingDetail(raw)
-        ).bookingCode || raw;
+      : (await this.bookingService.getBookingDetail(raw)).bookingCode || raw;
     const result =
       await this.adminBookingService.generateBookingInvoiceTempByCode(
         bookingCode,

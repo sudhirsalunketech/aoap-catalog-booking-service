@@ -1714,7 +1714,9 @@ export class AdminBookingService {
         const startDate = unit.startDate
           ? formatDateForDisplay(unit.startDate)
           : 'N/A';
-        const endDate = unit.endDate ? formatDateForDisplay(unit.endDate) : 'N/A';
+        const endDate = unit.endDate
+          ? formatDateForDisplay(unit.endDate)
+          : 'N/A';
         const guestsCount = unit.guestsCount || 0;
         const quantity = unit.quantity || 1;
         const attr = unit.attribute ?? {};
