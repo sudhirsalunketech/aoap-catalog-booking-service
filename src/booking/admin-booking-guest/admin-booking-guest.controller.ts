@@ -152,6 +152,15 @@ export class AdminBookingGuestController {
           updatedBy: 'admin',
         },
       },
+      examplt4: {
+        summary: 'Change guest Cabin/Unit',
+        value: {
+          bookingUnitId: '1',
+          bookingGuestId: '456',
+          isActive: false,
+          updatedBy: 'admin',
+        },
+      },
     },
   })
   @ApiResponse({
