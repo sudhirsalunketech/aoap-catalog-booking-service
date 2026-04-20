@@ -227,7 +227,7 @@ export class ActivitiesService {
     dto.images = finalImages;
 
     // Update activity in database
-    const result = await this.activitiesRepo.updateActivity(Number(id), dto);
+    const result = await this.activitiesRepo.updateActivity(id, dto);
 
     this.logger.log('Activity updated successfully', this.context, {
       newImagesCount: finalImages.length,
