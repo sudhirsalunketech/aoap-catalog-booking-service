@@ -250,7 +250,7 @@ export class BookingService {
                       <p style="margin: 30px 0 20px 0; font-size: 16px; color: #555555;">Thank you for your booking! We look forward to serving you.</p>
                       
                       <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e0e0e0;">
-                        <p style="margin: 0; font-size: 14px; color: #888888;">Best regards,<br>The Team</p>
+                        <p style="margin: 0; font-size: 14px; color: #888888;">Best regards,<br>The AOAP Team</p>
                       </div>
                     </div>
                   </div>
