@@ -5,6 +5,7 @@ import {
   CartLoginDto,
   CartShareDto,
   CartShareResponseDto,
+  CartSharingGuestListItemDto,
   CreateCheckoutSessionDto,
   DeleteCartItemDto,
   DeleteCartShareDto,
@@ -33,6 +34,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -555,6 +557,54 @@ export class CartController {
   })
   async shareCart(@Body() dto: CartShareDto): Promise<CartShareResponseDto> {
     return this.cartService.shareCart(dto);
+  }
+
+  @Get('share-invite')
+  @ApiOperation({
+    summary: 'List cart share invites (cart_sharing)',
+    description:
+      'Requires cartId and guestId (must match cart owner). activeOnly: true = only is_active rows; false = only inactive rows; omit = all rows.',
+  })
+  @ApiQuery({ name: 'cartId', required: true, example: '9' })
+  @ApiQuery({ name: 'guestId', required: true, example: '30' })
+  @ApiQuery({
+    name: 'activeOnly',
+    required: false,
+    enum: ['true', 'false'],
+    description:
+      'true = only active (is_active=true). false = only inactive (is_active=false). Omit this param to return both.',
+    example: 'false',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'List of cart_sharing records with permission and optional invitee name',
+    type: CartSharingGuestListItemDto,
+    isArray: true,
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Missing cartId/guestId or cart not owned by guest',
+  })
+  @ApiResponse({ status: 404, description: 'Cart not found' })
+  async listCartShareInvites(
+    @Query('cartId') cartId: string,
+    @Query('guestId') guestId: string,
+    @Query('activeOnly') activeOnly?: string,
+  ): Promise<CartSharingGuestListItemDto[]> {
+    const v =
+      activeOnly === undefined || activeOnly === null
+        ? ''
+        : String(activeOnly).trim().toLowerCase();
+    let shareFilter: 'all' | 'active' | 'inactive' = 'all';
+    if (v === 'true' || v === '1' || v === 'yes') {
+      shareFilter = 'active';
+    } else if (v === 'false' || v === '0' || v === 'no') {
+      shareFilter = 'inactive';
+    }
+    return await this.cartService.listCartShareInvites(cartId, guestId, {
+      shareFilter,
+    });
   }
 
   @Get('share-invite/:cartShareCode/:cartId')

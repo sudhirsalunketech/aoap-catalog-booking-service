@@ -6,6 +6,7 @@ import {
   CartRepo,
   CartShareDto,
   CartShareResponseDto,
+  CartSharingGuestListItemDto,
   CreateCheckoutSessionDto,
   DeleteCartItemDto,
   DeleteCartShareDto,
@@ -649,6 +650,18 @@ export class CartService {
     options?: { includeCheckedOutCarts?: boolean },
   ) {
     return await this.cartRepo.getCartById(cartId, options);
+  }
+
+  async listCartShareInvites(
+    cartId: string,
+    guestId: string,
+    options?: { shareFilter?: 'all' | 'active' | 'inactive' },
+  ): Promise<CartSharingGuestListItemDto[]> {
+    return await this.cartRepo.listCartShareInvitesByOwner(
+      cartId,
+      guestId,
+      options,
+    );
   }
 
   async updateCartItem(dto: UpdateCartItemDto) {
