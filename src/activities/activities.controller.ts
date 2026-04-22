@@ -2,6 +2,7 @@ import {
   ActivityAdditionalDataDto,
   ActivityBasicInfoDataDto,
   ActivitySlotsData,
+  ActivityUnitAvailabilityDto,
   CreateActivityDto,
   FindAllActivitiesDto,
   UpdateActivityDto,
@@ -34,6 +35,14 @@ export class ActivitiesController {
   @Get(':id')
   async getActivityById(@Param('id') id: string) {
     return this.activitiesService.getActivityById(id);
+  }
+
+  @Get(':activityId/units-availability')
+  async getActivityUnitAvailability(
+    @Param('activityId') activityId: string,
+    @Query() dto: ActivityUnitAvailabilityDto,
+  ) {
+    return this.activitiesService.getActivityUnitAvailability(activityId, dto);
   }
 
   @Post('time-slot-data')

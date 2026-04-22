@@ -1,5 +1,6 @@
 import {
   ActivityAssignmentRepo,
+  ActivityUnitAvailabilityDto,
   CreateMultipleActivityAssignmentsDto,
   FindActivityAssignmentDataDto,
   FindBookingActivityAssigmentDataDto,

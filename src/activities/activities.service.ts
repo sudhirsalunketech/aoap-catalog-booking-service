@@ -3,6 +3,7 @@ import {
   ActivityAdditionalDataDto,
   ActivityBasicInfoDataDto,
   ActivitySlotsData,
+  ActivityUnitAvailabilityDto,
   CreateActivityDto,
   FindAllActivitiesDto,
   removeAuditFields,
@@ -318,6 +319,33 @@ export class ActivitiesService {
       success: true,
       message: 'Activity updated successfully',
       data: result,
+    };
+  }
+
+  async getActivityUnitAvailability(
+    activityId: string,
+    dto: ActivityUnitAvailabilityDto,
+  ) {
+    this.logger.log(
+      'Attempting to get activity units availability details...',
+      this.context,
+      {
+        activityId,
+        dto,
+      },
+    );
+
+    const data = await this.activitiesRepo.getActivityUnitAvailability(
+      activityId,
+      dto,
+    );
+
+    this.logger.log('Fetched activity unit availability details', this.context);
+
+    return {
+      success: true,
+      messgae: 'Fetched activity unit availability details',
+      data: data,
     };
   }
 
