@@ -9,15 +9,13 @@ import {
   Query,
   Req,
   UnauthorizedException,
-  UsePipes,
-  ValidationPipe,
 } from '@nestjs/common';
 import {
   CreateActivityStaffMappingDto,
   FindActivityStaffMappingDto,
   UpdateActivityStaffMappingDto,
 } from '@aoap/aoap-data-layer';
-import { ApiBody, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ActivityStaffMappingService } from './activity-staff-mapping.service';
 import type { Request } from 'express';
 
@@ -41,20 +39,51 @@ export class ActivityStaffMappingController {
   }
 
   @Post('')
-  @UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+  @ApiOperation({
+    summary: 'Create or update activity-staff mappings',
+    description:
+      'Single endpoint for both create and update. If `id` is provided in body, it updates that mapping. If `id` is not provided, it creates new mapping(s) for the given `staffId` and `activityIds`.',
+  })
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['staffId', 'activityId'],
+      required: ['staffId', 'activityIds'],
       properties: {
+        id: { type: 'string', example: '1' },
         staffId: { type: 'string', example: '10' },
-        activityId: { type: 'string', example: '101' },
+        activityIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          example: ['101', '102', '103'],
+        },
       },
+      examples: [
+        {
+          id: 'createExample',
+          summary: 'Create multiple mappings',
+          value: {
+            staffId: '10',
+            activityIds: ['101', '102', '103'],
+          },
+        },
+        {
+          id: 'updateExample',
+          summary: 'Update existing mapping via POST',
+          value: {
+            id: '25',
+            staffId: '10',
+            activityIds: ['101', '104'],
+          },
+        },
+      ],
     },
   })
   async create(
     @Req() req: AuthenticatedRequest,
-    @Body() dto: CreateActivityStaffMappingDto,
+    @Body()
+    dto: (CreateActivityStaffMappingDto & { activityIds?: string[] }) &
+      (UpdateActivityStaffMappingDto & { id?: string }),
   ) {
     const actorStaffId = this.resolveActorStaffId(req);
     if (!actorStaffId) {
@@ -62,14 +91,41 @@ export class ActivityStaffMappingController {
         'Authenticated user is required to create activity staff mapping.',
       );
     }
+
+    // Upsert behavior on POST:
+    // - if `id` is provided => update
+    // - otherwise => create
+    if (dto.id) {
+      const { id, ...updatePayload } = dto;
+      return this.activityStaffMappingService.update(
+        id,
+        updatePayload,
+        actorStaffId,
+      );
+    }
+
     return this.activityStaffMappingService.create(dto, actorStaffId);
   }
 
   @Put(':id')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        staffId: { type: 'string', example: '10' },
+        activityIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          example: ['101', '102'],
+        },
+      },
+    },
+  })
   async update(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
-    @Body() dto: UpdateActivityStaffMappingDto,
+    @Body() dto: UpdateActivityStaffMappingDto & { activityIds?: string[] },
   ) {
     const actorStaffId = this.resolveActorStaffId(req);
     if (!actorStaffId) {
@@ -84,9 +140,16 @@ export class ActivityStaffMappingController {
   @ApiBody({
     schema: {
       type: 'object',
-      required: ['staffId', 'activityId'],
+      required: ['staffId', 'activityIds'],
       properties: {
         staffId: { type: 'string', example: '10' },
+        activityIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          example: ['101', '102', '103'],
+        },
+        // Legacy support (optional): send single activityId.
         activityId: { type: 'string', example: '101' },
         action: { type: 'string', enum: ['created', 'updated'], example: 'updated' },
       },
@@ -94,11 +157,17 @@ export class ActivityStaffMappingController {
   })
   async testMail(
     @Body()
-    body: { staffId: string; activityId: string; action?: 'created' | 'updated' },
+    body: {
+      staffId: string;
+      activityId?: string;
+      activityIds?: string[];
+      action?: 'created' | 'updated';
+    },
   ) {
     return this.activityStaffMappingService.sendTestMail(
       body.staffId,
       body.activityId,
+      body.activityIds,
       body.action ?? 'updated',
       'system',
     );

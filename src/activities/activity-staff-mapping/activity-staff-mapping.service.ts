@@ -7,7 +7,7 @@ import {
   UpdateActivityStaffMappingDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { concernConfig } from '@/config/config';
@@ -66,10 +66,16 @@ export class ActivityStaffMappingService {
   }
 
   async create(
-    dto: CreateActivityStaffMappingDto,
+    dto: CreateActivityStaffMappingDto & { activityIds?: string[] },
     actorStaffId: string | null,
   ) {
     this.logger.log('Creating activity staff mapping...', this.context, dto);
+
+    const requestedActivityIds = this.normalizeActivityIds(dto);
+    if (requestedActivityIds.length > 0) {
+      return this.createMultipleForStaff(dto.staffId, requestedActivityIds, actorStaffId);
+    }
+
     const data = await this.activityStaffMappingRepo.create(dto, actorStaffId);
     this.sendActivityStaffMappingNotifications(
       dto.staffId,
@@ -93,13 +99,24 @@ export class ActivityStaffMappingService {
 
   async update(
     id: string,
-    dto: UpdateActivityStaffMappingDto,
+    dto: UpdateActivityStaffMappingDto & { activityIds?: string[] },
     actorStaffId: string | null,
   ) {
     this.logger.log('Updating activity staff mapping...', this.context, {
       id,
       ...dto,
     });
+
+    const requestedActivityIds = this.normalizeActivityIds(dto);
+    if (requestedActivityIds.length > 0) {
+      if (!dto.staffId) {
+        throw new BadRequestException(
+          'staffId is required when updating multiple activity mappings.',
+        );
+      }
+      return this.syncStaffActivities(dto.staffId, requestedActivityIds, actorStaffId);
+    }
+
     const data = await this.activityStaffMappingRepo.update(
       id,
       dto,
@@ -125,6 +142,124 @@ export class ActivityStaffMappingService {
     };
   }
 
+  private async createMultipleForStaff(
+    staffId: string,
+    activityIds: string[],
+    actorStaffId: string | null,
+  ) {
+    const createdMappings: unknown[] = [];
+    const skippedActivityIds: string[] = [];
+    const createdActivityIds: string[] = [];
+
+    for (const activityId of activityIds) {
+      try {
+        const created = await this.activityStaffMappingRepo.create(
+          { staffId, activityId },
+          actorStaffId,
+        );
+        createdMappings.push(created);
+        createdActivityIds.push(activityId);
+      } catch (error: any) {
+        const msg = String(error?.message || '');
+        if (msg.includes('Mapping already exists')) {
+          skippedActivityIds.push(activityId);
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    if (createdActivityIds.length > 0) {
+      this.sendBulkActivityStaffMappingNotifications(
+        staffId,
+        createdActivityIds,
+        'created',
+        actorStaffId,
+      ).catch((error) =>
+        this.logger.warn(
+          'Failed to send bulk activity staff mapping create notifications',
+          this.context,
+          { error: (error as Error)?.message || String(error), staffId },
+        ),
+      );
+    }
+
+    return {
+      success: true,
+      message: 'Activity staff mappings created successfully',
+      data: {
+        staffId,
+        createdCount: createdMappings.length,
+        skippedCount: skippedActivityIds.length,
+        skippedActivityIds,
+        mappings: createdMappings,
+      },
+    };
+  }
+
+  private async syncStaffActivities(
+    staffId: string,
+    activityIds: string[],
+    actorStaffId: string | null,
+  ) {
+    const existingMappings = await this.activityStaffMappingRepo.findAll({ staffId });
+    const existingByActivityId = new Map(
+      existingMappings.map((m) => [String(m.activityId), m]),
+    );
+    const requestedSet = new Set(activityIds);
+
+    const created: unknown[] = [];
+    const removed: Array<{ id: string; activityId: string }> = [];
+
+    for (const activityId of activityIds) {
+      if (existingByActivityId.has(activityId)) {
+        continue;
+      }
+      const createdMapping = await this.activityStaffMappingRepo.create(
+        { staffId, activityId },
+        actorStaffId,
+      );
+      created.push(createdMapping);
+    }
+
+    for (const mapping of existingMappings) {
+      const activityId = String(mapping.activityId);
+      if (requestedSet.has(activityId)) {
+        continue;
+      }
+      await this.activityStaffMappingRepo.remove(String(mapping.id));
+      removed.push({ id: String(mapping.id), activityId });
+    }
+
+    const finalMappings = await this.activityStaffMappingRepo.findAll({ staffId });
+
+    this.sendBulkActivityStaffMappingNotifications(
+      staffId,
+      activityIds,
+      'updated',
+      actorStaffId,
+    ).catch((error) =>
+      this.logger.warn(
+        'Failed to send bulk activity staff mapping update notifications',
+        this.context,
+        { error: (error as Error)?.message || String(error), staffId },
+      ),
+    );
+
+    return {
+      success: true,
+      message: 'Activity staff mappings updated successfully',
+      data: {
+        staffId,
+        requestedActivityIds: activityIds,
+        createdCount: created.length,
+        removedCount: removed.length,
+        removed,
+        mappings: finalMappings,
+      },
+    };
+  }
+
   async remove(id: string) {
     this.logger.log('Deleting activity staff mapping...', this.context, { id });
     const data = await this.activityStaffMappingRepo.remove(id);
@@ -138,26 +273,49 @@ export class ActivityStaffMappingService {
 
   async sendTestMail(
     staffId: string,
-    activityId: string,
+    activityId: string | undefined,
+    activityIds: string[] | undefined,
     action: 'created' | 'updated',
     actorStaffId: string | null,
   ) {
+    const normalizedActivityIds = this.normalizeActivityIds({
+      activityId,
+      activityIds,
+    });
+    if (normalizedActivityIds.length === 0) {
+      throw new BadRequestException(
+        'activityId or activityIds is required to send test mail.',
+      );
+    }
+
     this.logger.log('Sending test activity mapping notification email', this.context, {
       staffId,
-      activityId,
+      activityId: activityId || null,
+      activityIds: normalizedActivityIds,
       action,
       actorStaffId,
     });
-    await this.sendActivityStaffMappingNotifications(
-      staffId,
-      activityId,
-      action,
-      actorStaffId,
-    );
+
+    if (normalizedActivityIds.length > 1) {
+      await this.sendBulkActivityStaffMappingNotifications(
+        staffId,
+        normalizedActivityIds,
+        action,
+        actorStaffId,
+      );
+    } else {
+      await this.sendActivityStaffMappingNotifications(
+        staffId,
+        normalizedActivityIds[0],
+        action,
+        actorStaffId,
+      );
+    }
+
     return {
       success: true,
       message: 'Test activity staff mapping mail sent successfully',
-      data: { staffId, activityId, action },
+      data: { staffId, activityIds: normalizedActivityIds, action },
     };
   }
 
@@ -462,5 +620,166 @@ export class ActivityStaffMappingService {
     const suffix = hour >= 12 ? 'PM' : 'AM';
     const hour12 = hour % 12 === 0 ? 12 : hour % 12;
     return `${String(hour12).padStart(2, '0')}:${minute} ${suffix}`;
+  }
+
+  private normalizeActivityIds(dto: {
+    activityId?: string;
+    activityIds?: string[] | string;
+  }): string[] {
+    const rawFromArray = Array.isArray(dto.activityIds)
+      ? dto.activityIds
+      : typeof dto.activityIds === 'string'
+        ? [dto.activityIds]
+        : [];
+    const raw = [...rawFromArray, ...(dto.activityId ? [dto.activityId] : [])];
+    const normalized = raw
+      .map((x) => String(x || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(normalized));
+  }
+
+  private async sendBulkActivityStaffMappingNotifications(
+    staffId: string,
+    activityIds: string[],
+    action: 'created' | 'updated',
+    actorStaffId: string | null,
+  ): Promise<void> {
+    const ids = Array.from(new Set(activityIds.map((x) => String(x).trim()).filter(Boolean)));
+    if (ids.length === 0) return;
+
+    const notificationServiceUrl =
+      this.config.get<string>('NOTIFICATION_URL') ||
+      concernConfig.notificationServiceUrl;
+    if (!notificationServiceUrl) return;
+
+    const adminEmail =
+      this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
+    const adminLoginUrl = this.resolveAdminLoginUrl();
+    const allStaffMappings = await this.activityStaffMappingRepo.findAll({ staffId });
+    const mappingByActivityId = new Map(
+      allStaffMappings.map((m) => [String(m.activityId), m]),
+    );
+    const selectedMappings = ids
+      .map((id) => mappingByActivityId.get(id))
+      .filter(Boolean);
+    if (selectedMappings.length === 0) return;
+
+    const first = selectedMappings[0];
+    const staffEmail = first?.staff?.email || '';
+    const staffName =
+      [first?.staff?.firstName, first?.staff?.lastName].filter(Boolean).join(' ').trim() ||
+      'Staff';
+
+    const cardsHtml = selectedMappings
+      .map((m) => {
+        const activityName = m?.activity?.product?.name || `Activity ${m?.activityId}`;
+        const activityTypeName = m?.activity?.activityType?.name || 'N/A';
+        const activityImageUrl =
+          m?.activity?.product?.images?.find(
+            (img: unknown) => typeof img === 'string' && img.trim(),
+          ) || '';
+        const slot = [
+          this.formatTimeToAmPm(m?.activity?.activityStartTime || ''),
+          this.formatTimeToAmPm(m?.activity?.activityEndTime || ''),
+        ]
+          .filter(Boolean)
+          .join(' - ') || 'N/A';
+
+        const cardImage = activityImageUrl
+          ? `<img src="${activityImageUrl}" alt="Activity image" style="width: 140px; height: 100px; object-fit: cover; border-radius: 8px; border: 1px solid #e8e8e8;" />`
+          : `<div style="width: 140px; height: 100px; border-radius: 8px; background: #f3f3f3; border:1px solid #e8e8e8; display:flex; align-items:center; justify-content:center; color:#555; font-size:13px; font-weight:600; text-align:center; padding:8px; line-height:1.3;">${activityName}</div>`;
+
+        return `
+          <div style="display:flex; gap:0; border:1px solid #e7e7e7; border-radius:12px; padding:16px; margin: 14px 0; background:#fcfcfc;">
+            <div style="min-width:140px; padding-top:4px; margin-right:22px;">${cardImage}</div>
+            <div style="flex:1; min-width:0; padding-top:2px; margin-left:2px;">
+              <div style="font-size:20px; font-weight:700; color:#212121;">${activityName}</div>
+              <div style="color:#777; font-size:13px; margin-top:8px; margin-bottom:2px;">All inclusive activity</div>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;">
+                <tr>
+                  <td style="padding-right:34px; padding-bottom:12px; vertical-align:top;">
+                    <div style="font-size:11px; color:#9a9a9a; letter-spacing:0.6px;">ACTIVITY TYPE</div>
+                    <div style="font-size:15px; color:#222; font-weight:700; margin-top:4px;">${activityTypeName}</div>
+                  </td>
+                  <td style="padding-bottom:12px; vertical-align:top;">
+                    <div style="font-size:11px; color:#9a9a9a; letter-spacing:0.6px;">TIME SLOT</div>
+                    <div style="font-size:15px; color:#222; font-weight:700; white-space:nowrap; margin-top:4px;">${slot}</div>
+                  </td>
+                </tr>
+                <tr>
+                  <td colspan="2" style="vertical-align:top; padding-top:2px;">
+                    <div style="font-size:11px; color:#9a9a9a; letter-spacing:0.6px;">ASSIGNED BY</div>
+                    <div style="font-size:15px; color:#222; font-weight:700; margin-top:4px;">Admin</div>
+                  </td>
+                </tr>
+              </table>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const staffSubject = 'Activity Access Assigned - Multiple Activities';
+    const adminSubject = `Activity staff mappings ${action}: staff ${staffId} (${selectedMappings.length} activities)`;
+    const staffHtml = `
+      <html><body style="font-family:Arial,sans-serif; color:#333; line-height:1.6;">
+        <div style="max-width:700px; margin:0 auto; padding:20px;">
+          <h2 style="margin:0 0 8px 0;">Hello, ${staffName}</h2>
+          <p>You are assigned to handle multiple activities. Please review details below:</p>
+          ${cardsHtml}
+          <p style="margin-top:14px;">Assigned by: Admin</p>
+          <p><a href="${adminLoginUrl}" style="display:inline-block;background:#f39a2e;color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:8px;">ADMIN PANEL LOGIN</a></p>
+        </div>
+      </body></html>
+    `;
+
+    const adminHtml = `
+      <html><body style="font-family:Arial,sans-serif; color:#333; line-height:1.6;">
+        <div style="max-width:700px; margin:0 auto; padding:20px;">
+          <h2 style="margin:0 0 8px 0;">Activity mappings ${action}</h2>
+          <p><strong>Staff:</strong> ${staffName} (ID: ${staffId})</p>
+          ${cardsHtml}
+          <p style="margin-top:14px;">Updated by: ${actorStaffId || 'system'}</p>
+        </div>
+      </body></html>
+    `;
+
+    const tasks: Promise<unknown>[] = [];
+    if (staffEmail) {
+      tasks.push(
+        axios.post(
+          `${notificationServiceUrl}/api/notification/send`,
+          {
+            to: [staffEmail],
+            type: 'EMAIL',
+            subject: staffSubject,
+            content: staffHtml,
+            keywords: { staffName },
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+          },
+          { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    }
+    if (adminEmail) {
+      tasks.push(
+        axios.post(
+          `${notificationServiceUrl}/api/notification/send`,
+          {
+            to: [adminEmail],
+            bcc: concernConfig.notificationBcc,
+            type: 'EMAIL',
+            subject: adminSubject,
+            content: adminHtml,
+            keywords: { staffName, staffId: String(staffId) },
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+          },
+          { timeout: 10000, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    }
+    if (tasks.length > 0) await Promise.all(tasks);
   }
 }

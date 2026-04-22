@@ -1,4 +1,4 @@
-import { bookingConfig } from '@/config/config';
+import { BOOKING_SYSTEM_CONFIG_KEYS } from '@/config/config';
 import {
   BulkProductPricingQueryDto,
   GetBulkProductPricingResponseDto,
@@ -8,11 +8,13 @@ import {
   PricingSource,
   ProductPricingRepo,
   ProductPricingResponseDto,
+  SystemConfigRepo,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 
@@ -27,8 +29,62 @@ export class PricingService {
 
   constructor(
     private readonly productPricingRepo: ProductPricingRepo,
+    private readonly systemConfigRepo: SystemConfigRepo,
     private readonly logger: WinstonLogger,
   ) {}
+
+  private parseBookingLimitValue(raw: string | null | undefined): number | null {
+    if (raw == null) return null;
+    const n = Number.parseInt(String(raw).trim(), 10);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
+  private async readRequiredNumericBookingConfig(key: string): Promise<number> {
+    try {
+      const row = await this.systemConfigRepo.findByKey(key);
+      const parsed = this.parseBookingLimitValue(row.configValue);
+      if (parsed !== null) {
+        return parsed;
+      }
+      this.logger.error(
+        'system_config value invalid for booking limit',
+        undefined,
+        this.context,
+        { key, raw: row.configValue },
+      );
+    } catch (e) {
+      if (e instanceof NotFoundException) {
+        this.logger.error(
+          'system_config key missing or disabled for booking limit',
+          undefined,
+          this.context,
+          { key },
+        );
+      } else {
+        throw e;
+      }
+    }
+    throw new InternalServerErrorException(
+      `Booking limit not configured or invalid: ${key}. Set an enabled numeric value in system_config.`,
+    );
+  }
+
+  private async resolveBookingLimits(): Promise<{
+    maxGuests: number;
+    maxChildren: number;
+    maxPets: number;
+  }> {
+    const [maxGuests, maxChildren, maxPets] = await Promise.all([
+      this.readRequiredNumericBookingConfig(
+        BOOKING_SYSTEM_CONFIG_KEYS.maxGuests,
+      ),
+      this.readRequiredNumericBookingConfig(
+        BOOKING_SYSTEM_CONFIG_KEYS.maxChildren,
+      ),
+      this.readRequiredNumericBookingConfig(BOOKING_SYSTEM_CONFIG_KEYS.maxPets),
+    ]);
+    return { maxGuests, maxChildren, maxPets };
+  }
 
   async getProductPricing(
     dto: GetProductPricingDto,
@@ -185,39 +241,51 @@ export class PricingService {
       pet,
     });
 
-    // When attribute (adult, child, pet) is sent: adult + child must equal numberOfGuests; at least one adult; pet <= 5
+    const limits = await this.resolveBookingLimits();
+
+    // With adult/child/pet: MAX_GUESTS caps adults only; MAX_CHILDREN caps children; pets use MAX_PETS. Total party = adult + child for pricing search.
     const hasAttribute =
       adult !== undefined || child !== undefined || pet !== undefined;
+    let guestCountForSearch = numberOfGuests;
     if (hasAttribute) {
       const a = adult ?? 0;
       const c = child ?? 0;
       const p = pet ?? 0;
-      // If no adults are specified but child or pet is provided, enforce "at least one adult required"
       if (a === 0 && (c > 0 || p > 0)) {
         throw new BadRequestException('At least one adult is required.');
       }
-      // If adult/child are provided, enforce that their sum matches numberOfGuests
-      if (a + c !== numberOfGuests) {
+      const partyGuests = a + c;
+      if (partyGuests < 1) {
         throw new BadRequestException(
-          `When providing adult/child attributes, adult + child must equal numberOfGuests (${numberOfGuests}). Got adult + child = ${a + c}.`,
+          'When using guest breakdown (adult/child/pet), specify at least one adult or child.',
         );
       }
-      if (p > 5) {
+      if (a > limits.maxGuests) {
         throw new BadRequestException(
-          `attribute.pet must not exceed 5. Got ${p}.`,
+          `attribute.adult cannot exceed ${limits.maxGuests} (BUSINESS.BOOKING.MAX_GUESTS). Got ${a}.`,
         );
       }
+      if (c > limits.maxChildren) {
+        throw new BadRequestException(
+          `attribute.child cannot exceed ${limits.maxChildren} (BUSINESS.BOOKING.MAX_CHILDREN). Got ${c}.`,
+        );
+      }
+      if (p > limits.maxPets) {
+        throw new BadRequestException(
+          `attribute.pet cannot exceed ${limits.maxPets} (BUSINESS.BOOKING.MAX_PETS). Got ${p}.`,
+        );
+      }
+      guestCountForSearch = partyGuests;
     }
 
     try {
-      // Business Logic: Validate numberOfGuests (max 16)
-      if (numberOfGuests > bookingConfig.maxGuests) {
+      if (!hasAttribute && guestCountForSearch > limits.maxGuests) {
         this.logger.warn('Number of guests exceeds maximum', this.context, {
-          numberOfGuests,
-          maxGuests: bookingConfig.maxGuests,
+          numberOfGuests: guestCountForSearch,
+          maxGuests: limits.maxGuests,
         });
         throw new BadRequestException(
-          `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+          `numberOfGuests cannot exceed ${limits.maxGuests}`,
         );
       }
 
@@ -266,7 +334,7 @@ export class PricingService {
       const result = await this.productPricingRepo.getBulkProductPricing(
         startDate,
         endDate,
-        numberOfGuests,
+        guestCountForSearch,
         page,
         limit,
         productCodesArray,
@@ -318,14 +386,14 @@ export class PricingService {
     try {
       const { startDate, endDate, numberOfGuests, productCodeId } = dto;
 
-      // Business Logic: Validate numberOfGuests (max 16)
-      if (numberOfGuests > bookingConfig.maxGuests) {
+      const { maxGuests } = await this.resolveBookingLimits();
+      if (numberOfGuests > maxGuests) {
         this.logger.warn('Number of guests exceeds maximum', this.context, {
           numberOfGuests,
-          maxGuests: bookingConfig.maxGuests,
+          maxGuests,
         });
         throw new BadRequestException(
-          `numberOfGuests cannot exceed ${bookingConfig.maxGuests}`,
+          `numberOfGuests cannot exceed ${maxGuests}`,
         );
       }
 
