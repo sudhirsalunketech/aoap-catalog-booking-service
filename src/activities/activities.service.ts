@@ -1,7 +1,5 @@
 import {
   ActivitiesRepo,
-  ActivityAdditionalDataDto,
-  ActivityBasicInfoDataDto,
   ActivitySlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
@@ -127,83 +125,6 @@ export class ActivitiesService {
       success: true,
       message: 'Activity created successfully',
       data: result,
-    };
-  }
-
-  async createActivityBasicInfo(dto: ActivityBasicInfoDataDto) {
-    this.logger.log(
-      'Attempting to create activity basic information...',
-      this.context,
-      dto,
-    );
-
-    const activityBasicInfo =
-      await this.activitiesRepo.createActivityBasicInfo(dto);
-
-    this.logger.log(
-      'Activity basic information created successfully',
-      this.context,
-      dto,
-    );
-
-    return {
-      success: true,
-      message: 'Activity basic information created successfully',
-      data: activityBasicInfo,
-    };
-  }
-
-  async updateActivityBasicInfo(
-    activityId: string,
-    dto: ActivityBasicInfoDataDto,
-  ) {
-    this.logger.log(
-      'Attempting to update activity basic information...',
-      this.context,
-      dto,
-    );
-
-    const activityBasicInfo = await this.activitiesRepo.updateActivityBasicInfo(
-      activityId,
-      dto,
-    );
-
-    this.logger.log(
-      'Activity basic information updated successfully',
-      this.context,
-      dto,
-    );
-
-    return {
-      success: true,
-      message: 'Activity basic information updated successfully',
-      data: activityBasicInfo,
-    };
-  }
-
-  async updateActivityAdditionalInfo(
-    activityId: string,
-    dto: ActivityAdditionalDataDto,
-  ) {
-    this.logger.log(
-      'Attempting to update activity additional information...',
-      this.context,
-      dto,
-    );
-
-    const activityAdditionalInfo =
-      await this.activitiesRepo.updateActivityAdditionalInfo(activityId, dto);
-
-    this.logger.log(
-      'Activity additional information updated successfully',
-      this.context,
-      dto,
-    );
-
-    return {
-      success: true,
-      message: 'Activity additional information updated successfully',
-      data: activityAdditionalInfo,
     };
   }
 

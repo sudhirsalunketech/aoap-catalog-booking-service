@@ -1,6 +1,4 @@
 import {
-  ActivityAdditionalDataDto,
-  ActivityBasicInfoDataDto,
   ActivitySlotsData,
   CreateActivityDto,
   FindAllActivitiesDto,
@@ -39,27 +37,6 @@ export class ActivitiesController {
   @Post('time-slot-data')
   async getActivityTimeSlotsData(@Body() dto: ActivitySlotsData) {
     return this.activitiesService.getActivityTimeSlotData(dto);
-  }
-
-  @Post('basic-info')
-  async createActivityBasicInfo(@Body() dto: ActivityBasicInfoDataDto) {
-    return this.activitiesService.createActivityBasicInfo(dto);
-  }
-
-  @Put('basic-info/:activityId')
-  async updateActivityBasicInfo(
-    @Param('activityId') activityId: string,
-    @Body() dto: ActivityBasicInfoDataDto,
-  ) {
-    return this.activitiesService.updateActivityBasicInfo(activityId, dto);
-  }
-
-  @Put('additional-info/:activityId')
-  async updateActivityAdditionalInfo(
-    @Param('activityId') activityId: string,
-    @Body() dto: ActivityAdditionalDataDto,
-  ) {
-    return this.activitiesService.updateActivityAdditionalInfo(activityId, dto);
   }
 
   @Post('')

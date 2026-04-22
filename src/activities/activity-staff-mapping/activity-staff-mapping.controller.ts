@@ -80,6 +80,30 @@ export class ActivityStaffMappingController {
     return this.activityStaffMappingService.update(id, dto, actorStaffId);
   }
 
+  @Post('test-mail')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['staffId', 'activityId'],
+      properties: {
+        staffId: { type: 'string', example: '10' },
+        activityId: { type: 'string', example: '101' },
+        action: { type: 'string', enum: ['created', 'updated'], example: 'updated' },
+      },
+    },
+  })
+  async testMail(
+    @Body()
+    body: { staffId: string; activityId: string; action?: 'created' | 'updated' },
+  ) {
+    return this.activityStaffMappingService.sendTestMail(
+      body.staffId,
+      body.activityId,
+      body.action ?? 'updated',
+      'system',
+    );
+  }
+
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.activityStaffMappingService.remove(id);
