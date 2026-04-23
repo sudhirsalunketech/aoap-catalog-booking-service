@@ -253,7 +253,7 @@ export class PricingService {
       const a = adult ?? 0;
       const c = child ?? 0;
       const p = pet ?? 0;
-      const maxGuestsWithChildren = limits.maxGuests + c;
+      const maxNumberOfGuestsAllowed = limits.maxGuests + c + p;
       if (a === 0 && (c > 0 || p > 0)) {
         throw new BadRequestException('At least one adult is required.');
       }
@@ -283,9 +283,9 @@ export class PricingService {
           `attribute.pet cannot exceed ${limits.maxPets} (BUSINESS.BOOKING.MAX_PETS). Got ${p}.`,
         );
       }
-      if (numberOfGuests > maxGuestsWithChildren) {
+      if (numberOfGuests > maxNumberOfGuestsAllowed) {
         throw new BadRequestException(
-          `numberOfGuests cannot exceed ${limits.maxGuests} + child (${c}) = ${maxGuestsWithChildren}.`,
+          `numberOfGuests cannot exceed ${limits.maxGuests} + child (${c}) + pet (${p}) = ${maxNumberOfGuestsAllowed}.`,
         );
       }
       guestCountForSearch = partyGuests;
@@ -294,17 +294,20 @@ export class PricingService {
     try {
       if (
         !hasAttribute &&
-        guestCountForSearch > limits.maxGuests + limits.maxChildren
+        guestCountForSearch >
+          limits.maxGuests + limits.maxChildren + limits.maxPets
       ) {
-        const maxTotalGuests = limits.maxGuests + limits.maxChildren;
+        const maxTotalGuests =
+          limits.maxGuests + limits.maxChildren + limits.maxPets;
         this.logger.warn('Number of guests exceeds maximum', this.context, {
           numberOfGuests: guestCountForSearch,
           maxGuests: limits.maxGuests,
           maxChildren: limits.maxChildren,
+          maxPets: limits.maxPets,
           maxTotalGuests,
         });
         throw new BadRequestException(
-          `numberOfGuests cannot exceed ${maxTotalGuests} (maxGuests ${limits.maxGuests} + maxChildren ${limits.maxChildren})`,
+          `numberOfGuests cannot exceed ${maxTotalGuests} (maxGuests ${limits.maxGuests} + maxChildren ${limits.maxChildren} + maxPets ${limits.maxPets})`,
         );
       }
 
@@ -405,17 +408,19 @@ export class PricingService {
     try {
       const { startDate, endDate, numberOfGuests, productCodeId } = dto;
 
-      const { maxGuests, maxChildren } = await this.resolveBookingLimits();
-      const maxTotalGuests = maxGuests + maxChildren;
+      const { maxGuests, maxChildren, maxPets } =
+        await this.resolveBookingLimits();
+      const maxTotalGuests = maxGuests + maxChildren + maxPets;
       if (numberOfGuests > maxTotalGuests) {
         this.logger.warn('Number of guests exceeds maximum', this.context, {
           numberOfGuests,
           maxGuests,
           maxChildren,
+          maxPets,
           maxTotalGuests,
         });
         throw new BadRequestException(
-          `numberOfGuests cannot exceed ${maxTotalGuests} (maxGuests ${maxGuests} + maxChildren ${maxChildren})`,
+          `numberOfGuests cannot exceed ${maxTotalGuests} (maxGuests ${maxGuests} + maxChildren ${maxChildren} + maxPets ${maxPets})`,
         );
       }
 
