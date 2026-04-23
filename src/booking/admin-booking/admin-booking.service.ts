@@ -2861,7 +2861,7 @@ export class AdminBookingService {
     };
   }
 
-  async getBookingsList() {
+  async getActiveBookingsList() {
     this.logger.log('Attempting to find bookings list...', this.context);
 
     const data = await this.bookingDetailsRepo.getBookingsList({

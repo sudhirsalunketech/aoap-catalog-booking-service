@@ -4,6 +4,7 @@ import {
   ActivityBasicInfoDataDto,
   ActivitySlotsData,
   ActivityUnitAvailabilityDto,
+  BookingGuestsListQueryDto,
   CreateActivityDto,
   FindAllActivitiesDto,
   removeAuditFields,
@@ -339,6 +340,26 @@ export class ActivitiesService {
       activityId,
       dto,
     );
+
+    this.logger.log('Fetched activity unit availability details', this.context);
+
+    return {
+      success: true,
+      messgae: 'Fetched activity unit availability details',
+      data: data,
+    };
+  }
+
+  async getBookingGuestsList(
+    bookingId: string,
+    dto: BookingGuestsListQueryDto,
+  ) {
+    this.logger.log('Attempting to get booking guest list...', this.context, {
+      bookingId,
+      dto,
+    });
+
+    const data = await this.activitiesRepo.getBookingGuestsList(bookingId, dto);
 
     this.logger.log('Fetched activity unit availability details', this.context);
 

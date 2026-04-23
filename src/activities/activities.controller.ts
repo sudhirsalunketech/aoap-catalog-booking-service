@@ -3,6 +3,7 @@ import {
   ActivityBasicInfoDataDto,
   ActivitySlotsData,
   ActivityUnitAvailabilityDto,
+  BookingGuestsListQueryDto,
   CreateActivityDto,
   FindAllActivitiesDto,
   UpdateActivityDto,
@@ -35,6 +36,14 @@ export class ActivitiesController {
   @Get(':id')
   async getActivityById(@Param('id') id: string) {
     return this.activitiesService.getActivityById(id);
+  }
+
+  @Get(':bookingId/booking-guests')
+  async getBookingGuestsList(
+    @Param('bookingId') bookingId: string,
+    @Query() dto: BookingGuestsListQueryDto,
+  ) {
+    return this.activitiesService.getBookingGuestsList(bookingId, dto);
   }
 
   @Get(':activityId/units-availability')
