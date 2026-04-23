@@ -3,13 +3,12 @@ import {
   CreateActivityStaffMappingDto,
   FindActivityStaffMappingDto,
   NotificationSendTypeEnum,
-  removeAuditFields,
   UpdateActivityStaffMappingDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import axios from 'axios';
+import axios, { isAxiosError } from 'axios';
 import { concernConfig } from '@/config/config';
 
 @Injectable()
@@ -24,44 +23,113 @@ export class ActivityStaffMappingService {
 
   async findAll(dto: FindActivityStaffMappingDto) {
     this.logger.log('Fetching activity staff mappings...', this.context, dto);
-    const staffActivityMappings =
-      await this.activityStaffMappingRepo.findAll(dto);
+    const staffActivityMappings = await this.activityStaffMappingRepo.findAll(dto);
+    const query = dto as FindActivityStaffMappingDto & {
+      page?: number;
+      limit?: number;
+    };
+    const page = query.page && query.page > 0 ? query.page : 1;
+    const limit = query.limit && query.limit > 0 ? query.limit : 10;
+    const groupedByActivityMap = new Map<
+      string,
+      {
+        activityId: string;
+        name: string | null;
+        type: string | null;
+        timeSlot: string | null;
+        duration: number | null;
+        images: string[];
+        description: string | null;
+        attributes: Record<string, unknown> | null;
+        staffsMapped: Array<{
+          staffId: string;
+          staffName: string;
+          staffImage: string | null;
+          email: string | null;
+          mobile: string | null;
+        }>;
+      }
+    >();
 
-    // Flatten product + activity-type labels for API consumers (nested relations stay on `activity`).
-    const mappingsWithProductAndActivityTypeNames = staffActivityMappings.map(
-      (row) => {
-        const activity = row.activity;
-        return {
-          ...row,
-          productName: activity?.product?.name ?? null,
-          activityTypeName: activity?.activityType?.name ?? null,
-        };
-      },
-    );
+    for (const row of staffActivityMappings) {
+      const activityId = String(row.activityId ?? '');
+      if (!activityId) continue;
+      const activityName = row.activity?.product?.name ?? null;
+      const activityType = row.activity?.activityType?.name ?? null;
+      const startTime = row.activity?.activityStartTime
+        ? this.formatTimeToAmPm(String(row.activity.activityStartTime))
+        : '';
+      const endTime = row.activity?.activityEndTime
+        ? this.formatTimeToAmPm(String(row.activity.activityEndTime))
+        : '';
+      const timeSlot = startTime && endTime
+        ? `${startTime} - ${endTime}`
+        : startTime || endTime || null;
+      const duration = Number(row.activity?.approximateDuration ?? 0) || null;
+      const images = Array.isArray(row.activity?.product?.images)
+        ? row.activity.product.images.filter(
+            (img: unknown): img is string =>
+              typeof img === 'string' && img.trim().length > 0,
+          )
+        : [];
+      const activityDescription =
+        row.activity?.product?.description ??
+        row.activity?.product?.overview ??
+        null;
+      const attributes =
+        (row.activity?.attributes as Record<string, unknown> | undefined) ??
+        (row.activity?.product?.attributes as Record<string, unknown> | undefined) ??
+        null;
+      const staffId = String(row.staffId ?? '');
+      const firstName = row.staff?.firstName ?? '';
+      const lastName = row.staff?.lastName ?? '';
+      const staffName = `${firstName} ${lastName}`.trim() || 'N/A';
+      const staffImage = row.staff?.profileImageUrl ?? null;
+      const email = row.staff?.email ?? null;
+      const mobile = row.staff?.mobile ?? null;
 
-    const cleanedActivityStaffMappingDetail = removeAuditFields(
-      mappingsWithProductAndActivityTypeNames,
-      [
-        'passwordHash',
-        'failedAttempts',
-        'accountLockExpiry',
-        'lastLogin',
-        'staff.staffId',
-        'createdAt',
-        'updatedAt',
-        'createdBy',
-        'updatedBy',
-        'isActive',
-        'activity.isActive',
-        'product.isActive',
-        'activityType.isActive',
-      ],
-    );
+      if (!groupedByActivityMap.has(activityId)) {
+        groupedByActivityMap.set(activityId, {
+          activityId,
+          name: activityName,
+          type: activityType,
+          timeSlot,
+          duration,
+          images,
+          description: activityDescription,
+          attributes,
+          staffsMapped: [],
+        });
+      }
+
+      const grouped = groupedByActivityMap.get(activityId)!;
+      if (!grouped.staffsMapped.some((staff) => staff.staffId === staffId)) {
+        grouped.staffsMapped.push({
+          staffId,
+          staffName,
+          staffImage,
+          email,
+          mobile,
+        });
+      }
+    }
+    const groupedDataAll = Array.from(groupedByActivityMap.values());
+    const total = groupedDataAll.length;
+    const totalPages = Math.ceil(total / limit) || 1;
+    const start = (page - 1) * limit;
+    const end = start + limit;
+    const groupedData = groupedDataAll.slice(start, end);
 
     return {
       success: true,
       message: 'Activity staff mappings fetched successfully',
-      data: cleanedActivityStaffMappingDetail,
+      data: groupedData,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages,
+      },
     };
   }
 
@@ -202,7 +270,9 @@ export class ActivityStaffMappingService {
     activityIds: string[],
     actorStaffId: string | null,
   ) {
-    const existingMappings = await this.activityStaffMappingRepo.findAll({ staffId });
+    const existingMappings = await this.activityStaffMappingRepo.findAll({
+      staffId,
+    });
     const existingByActivityId = new Map(
       existingMappings.map((m) => [String(m.activityId), m]),
     );
@@ -231,7 +301,9 @@ export class ActivityStaffMappingService {
       removed.push({ id: String(mapping.id), activityId });
     }
 
-    const finalMappings = await this.activityStaffMappingRepo.findAll({ staffId });
+    const finalMappings = await this.activityStaffMappingRepo.findAll({
+      staffId,
+    });
 
     this.sendBulkActivityStaffMappingNotifications(
       staffId,
@@ -273,24 +345,21 @@ export class ActivityStaffMappingService {
 
   async sendTestMail(
     staffId: string,
-    activityId: string | undefined,
     activityIds: string[] | undefined,
     action: 'created' | 'updated',
     actorStaffId: string | null,
   ) {
     const normalizedActivityIds = this.normalizeActivityIds({
-      activityId,
       activityIds,
     });
     if (normalizedActivityIds.length === 0) {
       throw new BadRequestException(
-        'activityId or activityIds is required to send test mail.',
+        'activityIds is required to send test mail (non-empty array).',
       );
     }
 
     this.logger.log('Sending test activity mapping notification email', this.context, {
       staffId,
-      activityId: activityId || null,
       activityIds: normalizedActivityIds,
       action,
       actorStaffId,
@@ -329,11 +398,10 @@ export class ActivityStaffMappingService {
       this.config.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
     if (!notificationServiceUrl) {
-      this.logger.warn(
-        'Notification service URL not configured; skipping mapping notifications',
-        this.context,
-      );
-      return;
+      const message =
+        'NOTIFICATION_URL is not configured; cannot send activity mapping emails.';
+      this.logger.error(message, this.context, { staffId, activityId });
+      throw new BadRequestException(message);
     }
 
     const adminEmail =
@@ -344,6 +412,12 @@ export class ActivityStaffMappingService {
       activityId,
     });
     const mapping = mappings[0];
+
+    if (!mapping) {
+      const message = `No activity–staff mapping found for staffId=${staffId} and activityId=${activityId}. Nothing was emailed.`;
+      this.logger.error(message, this.context, { staffId, activityId });
+      throw new BadRequestException(message);
+    }
 
     const staffEmail = mapping?.staff?.email;
     const staffName =
@@ -362,6 +436,8 @@ export class ActivityStaffMappingService {
       formattedStartTime && formattedEndTime
         ? `${formattedStartTime} - ${formattedEndTime}`
         : formattedStartTime || formattedEndTime || 'N/A';
+    const approximateDuration =
+      Number(mapping?.activity?.approximateDuration ?? 0) || null;
     const activityImages = mapping?.activity?.product?.images || [];
     const activityImageUrl =
       activityImages.find((img) => typeof img === 'string' && img.trim()) || '';
@@ -472,19 +548,90 @@ export class ActivityStaffMappingService {
       </div>
     `;
 
+    const assignedOn = new Date().toLocaleString('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const singleClientCard = `
+      <div style="display:flex; border:1px solid #e9e9e9; border-radius:10px; padding:10px; margin: 10px 0; background:#fff;">
+        <div style="width:110px; min-width:110px; margin-right:12px;">
+          ${
+            activityImageUrl
+              ? `<img src="${activityImageUrl}" alt="Activity image" style="width:110px; height:78px; object-fit:cover; border-radius:6px;" />`
+              : `<div style="width:110px; height:78px; border-radius:6px; background:#f4f4f4; display:flex; align-items:center; justify-content:center; color:#777; font-size:12px;">No image</div>`
+          }
+        </div>
+        <div style="flex:1;">
+          <div style="font-size:18px; font-weight:700; color:#222; line-height:1.2;">${activityName}</div>
+          <div style="color:#888; font-size:12px; margin-top:2px;">
+            All inclusive activity${
+              approximateDuration ? ` | Approx Duration: ${approximateDuration}` : ''
+            }
+          </div>
+          <div style="display:flex; margin-top:10px;">
+            <div style="margin-right:28px;">
+              <div style="font-size:10px; color:#9a9a9a; letter-spacing:0.5px;">ACTIVITY TYPE</div>
+              <div style="font-size:14px; color:#222; font-weight:700; margin-top:3px;">${activityTypeName}</div>
+            </div>
+            <div>
+              <div style="font-size:10px; color:#9a9a9a; letter-spacing:0.5px;">TIME SLOT</div>
+              <div style="font-size:14px; color:#222; font-weight:700; margin-top:3px;">${activityTimeSlot}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
     const staffHtml = `
       <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-          <div style="max-width: 660px; margin: 0 auto; padding: 24px;">
-            <div style="text-align:center; color:#7a7a7a; font-size:14px;">Hello, {{staffName}}</div>
-            <h2 style="text-align:center; margin: 8px 0 6px; color: #212121; font-size: 34px; font-weight: 600;">Activity Access <span style="color:#f39a2e; font-style:italic;">Assigned</span></h2>
-            <p style="color:#666; margin: 12px 0 8px 0;">We would like to inform you that access has been granted for a specific activity through the admin panel.</p>
-            <p style="color:#666; margin: 0 0 14px 0;">You are now assigned to handle the following activity:</p>
-            ${commonCard}
-            ${staffCtaSection}
-            <p style="margin-top: 14px;">Please log in to the admin panel to view complete details and manage your assigned activity.</p>
-            <p style="margin-top: 10px;">Kindly ensure that the activity is handled as per the schedule. If you have any questions or need clarification, please contact the admin team.</p>
-            <p style="margin-top: 12px;">Thank you for your cooperation.</p>
+          <div style="max-width: 680px; margin: 0 auto; padding: 22px; background:#ffffff;">
+            <div style="text-align:center; color:#9a9a9a; font-size:12px;">Hello, {{staffName}}</div>
+            <h2 style="text-align:center; margin: 4px 0 4px; color:#1f1f1f; font-size:38px; line-height:1.12; font-weight:700;">
+              You have been assigned to<br/>manage <span style="color:#f39a2e; font-style:italic;">these activities</span>
+            </h2>
+            <p style="text-align:center; color:#737373; margin: 8px 0 14px; font-size:13px;">
+              Admin has mapped the following activities to your profile.<br/>You're now responsible for managing these activities.
+            </p>
+
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%; border:1px solid #ececec; border-radius:10px; margin: 10px 0 12px;">
+              <tr>
+                <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                  <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED TO</div>
+                  <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">{{staffName}}</div>
+                </td>
+                <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                  <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED ON</div>
+                  <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${assignedOn}</div>
+                </td>
+                <td style="width:33%; padding:10px 12px;">
+                  <div style="font-size:10px; color:#999; letter-spacing:0.5px;">TOTAL ACTIVITIES</div>
+                  <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">1 Activity</div>
+                </td>
+              </tr>
+            </table>
+
+            ${singleClientCard}
+
+            <div style="background:#f7f1e6; border-left:3px solid #f39a2e; padding:10px 12px; border-radius:4px; margin-top:12px;">
+              <div style="font-size:12px; font-weight:700; color:#454545;">Note</div>
+              <div style="font-size:12px; color:#666; margin-top:2px;">
+                Please log in to your staff dashboard to review your activities.
+                If you have any questions about a specific activity, contact your admin directly.
+              </div>
+            </div>
+
+            <div style="text-align:center; margin-top:16px;">
+              <div style="font-size:30px; color:#2a2a2a; font-weight:700; line-height:1.15;">Ready to get started?</div>
+              <div style="font-size:13px; color:#787878; margin-top:5px;">View and manage your activities in your staff dashboard.</div>
+              <a href="${adminLoginUrl}" style="display:inline-block; margin-top:12px; background:#f39a2e; color:#fff; text-decoration:none; font-weight:700; font-size:12px; letter-spacing:0.6px; padding:10px 16px; border-radius:2px;">
+                GO TO DASHBOARD
+              </a>
+            </div>
           </div>
         </body>
       </html>
@@ -493,14 +640,49 @@ export class ActivityStaffMappingService {
     const adminHtml = `
       <html>
         <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-          <div style="max-width: 660px; margin: 0 auto; padding: 24px;">
-            <div style="text-align:center; color:#7a7a7a; font-size:14px;">AOAP Admin Notification</div>
-            <h2 style="text-align:center; margin: 8px 0 6px; color: #212121; font-size: 34px; font-weight: 600;">Activity mapping is <span style="color:#f39a2e; font-style:italic;">${titleAction}</span></h2>
-            <p style="text-align:center; color:#666; margin:0 0 14px 0;">A staff mapping was {{action}}. Review details below.</p>
-            ${commonCard}
-            ${detailList}
-            ${adminCta}
-            <p style="font-size: 12px; color: #777;">Internal notification - automated message.</p>
+          <div style="max-width:680px; margin:0 auto; padding:22px; background:#fff;">
+            <div style="text-align:center; color:#9a9a9a; font-size:12px;">Hello, Admin</div>
+            <h2 style="text-align:center; margin:4px 0 4px; color:#1f1f1f; font-size:38px; line-height:1.12; font-weight:700;">
+              You have successfully<br/>assigned <span style="color:#f39a2e; font-style:italic;">these activities</span>
+            </h2>
+            <p style="text-align:center; color:#737373; margin: 8px 0 14px; font-size:13px;">
+              The following activities are now mapped to ${staffName}.<br/>You can update or revoke access anytime.
+            </p>
+
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%; border:1px solid #ececec; border-radius:10px; margin: 10px 0 12px;">
+              <tr>
+                <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                  <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED TO</div>
+                  <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${staffName}</div>
+                </td>
+                <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                  <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED ON</div>
+                  <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${assignedOn}</div>
+                </td>
+                <td style="width:33%; padding:10px 12px;">
+                  <div style="font-size:10px; color:#999; letter-spacing:0.5px;">TOTAL ACTIVITIES</div>
+                  <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">1 Activity</div>
+                </td>
+              </tr>
+            </table>
+
+            ${singleClientCard}
+
+            <div style="background:#f7f1e6; border-left:3px solid #f39a2e; padding:10px 12px; border-radius:4px; margin-top:12px;">
+              <div style="font-size:12px; font-weight:700; color:#454545;">Note</div>
+              <div style="font-size:12px; color:#666; margin-top:2px;">
+                ${staffName} has been notified via email about the new activity assignment.
+                They can log in to their dashboard to view and manage activities.
+              </div>
+            </div>
+
+            <div style="text-align:center; margin-top:16px;">
+              <div style="font-size:30px; color:#2a2a2a; font-weight:700; line-height:1.15;">Want to make changes?</div>
+              <div style="font-size:13px; color:#787878; margin-top:5px;">You can update this staff member's activity access anytime.</div>
+              <a href="${adminLoginUrl}" style="display:inline-block; margin-top:12px; background:#f39a2e; color:#fff; text-decoration:none; font-weight:700; font-size:12px; letter-spacing:0.6px; padding:10px 16px; border-radius:2px;">
+                GO TO DASHBOARD
+              </a>
+            </div>
           </div>
         </body>
       </html>
@@ -563,10 +745,32 @@ export class ActivityStaffMappingService {
     }
 
     if (tasks.length === 0) {
-      return;
+      const message =
+        'No email recipients: staff has no email on file and ADMIN_EMAIL is not set. Configure ADMIN_EMAIL or ensure staff.email is populated.';
+      this.logger.error(message, this.context, {
+        staffId,
+        activityId,
+        staffEmailPresent: Boolean(staffEmail),
+        adminEmailPresent: Boolean(adminEmail),
+      });
+      throw new BadRequestException(message);
     }
 
-    await Promise.all(tasks);
+    try {
+      await Promise.all(tasks);
+    } catch (error: unknown) {
+      const detail = isAxiosError(error)
+        ? `${error.response?.status ?? ''} ${JSON.stringify(error.response?.data ?? error.message)}`.trim()
+        : (error as Error)?.message ?? String(error);
+      this.logger.error(
+        'Notification service rejected activity mapping email',
+        this.context,
+        { staffId, activityId, detail },
+      );
+      throw new BadRequestException(
+        `Failed to send email via notification service: ${detail}`,
+      );
+    }
     this.logger.log('Activity mapping notifications sent successfully', this.context, {
       staffId,
       activityId,
@@ -645,24 +849,42 @@ export class ActivityStaffMappingService {
     actorStaffId: string | null,
   ): Promise<void> {
     const ids = Array.from(new Set(activityIds.map((x) => String(x).trim()).filter(Boolean)));
-    if (ids.length === 0) return;
+    if (ids.length === 0) {
+      throw new BadRequestException('activityIds must be a non-empty list.');
+    }
 
     const notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
-    if (!notificationServiceUrl) return;
+    if (!notificationServiceUrl) {
+      const message =
+        'NOTIFICATION_URL is not configured; cannot send activity mapping emails.';
+      this.logger.error(message, this.context, { staffId, activityIds: ids });
+      throw new BadRequestException(message);
+    }
 
     const adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     const adminLoginUrl = this.resolveAdminLoginUrl();
-    const allStaffMappings = await this.activityStaffMappingRepo.findAll({ staffId });
+    const allStaffMappings = await this.activityStaffMappingRepo.findAll({
+      staffId,
+    });
     const mappingByActivityId = new Map(
       allStaffMappings.map((m) => [String(m.activityId), m]),
     );
     const selectedMappings = ids
       .map((id) => mappingByActivityId.get(id))
       .filter(Boolean);
-    if (selectedMappings.length === 0) return;
+    if (selectedMappings.length === 0) {
+      const missing = ids.filter((id) => !mappingByActivityId.has(id));
+      const message = `No activity–staff mappings found for staffId=${staffId} and activityId(s)=${missing.join(', ')}. Create mappings first, then test mail.`;
+      this.logger.error(message, this.context, {
+        staffId,
+        requestedIds: ids,
+        missingIds: missing,
+      });
+      throw new BadRequestException(message);
+    }
 
     const first = selectedMappings[0];
     const staffEmail = first?.staff?.email || '';
@@ -684,6 +906,8 @@ export class ActivityStaffMappingService {
         ]
           .filter(Boolean)
           .join(' - ') || 'N/A';
+        const approximateDuration =
+          Number(m?.activity?.approximateDuration ?? 0) || null;
 
         const cardImage = activityImageUrl
           ? `<img src="${activityImageUrl}" alt="Activity image" style="width: 140px; height: 100px; object-fit: cover; border-radius: 8px; border: 1px solid #e8e8e8;" />`
@@ -694,7 +918,11 @@ export class ActivityStaffMappingService {
             <div style="min-width:140px; padding-top:4px; margin-right:22px;">${cardImage}</div>
             <div style="flex:1; min-width:0; padding-top:2px; margin-left:2px;">
               <div style="font-size:20px; font-weight:700; color:#212121;">${activityName}</div>
-              <div style="color:#777; font-size:13px; margin-top:8px; margin-bottom:2px;">All inclusive activity</div>
+              <div style="color:#777; font-size:13px; margin-top:8px; margin-bottom:2px;">
+                All inclusive activity${
+                  approximateDuration ? ` | Approx Duration: ${approximateDuration}` : ''
+                }
+              </div>
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;">
                 <tr>
                   <td style="padding-right:34px; padding-bottom:12px; vertical-align:top;">
@@ -721,25 +949,100 @@ export class ActivityStaffMappingService {
 
     const staffSubject = 'Activity Access Assigned - Multiple Activities';
     const adminSubject = `Activity staff mappings ${action}: staff ${staffId} (${selectedMappings.length} activities)`;
+    const assignedOn = new Date().toLocaleString('en-US', {
+      month: 'short',
+      day: '2-digit',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
     const staffHtml = `
       <html><body style="font-family:Arial,sans-serif; color:#333; line-height:1.6;">
-        <div style="max-width:700px; margin:0 auto; padding:20px;">
-          <h2 style="margin:0 0 8px 0;">Hello, ${staffName}</h2>
-          <p>You are assigned to handle multiple activities. Please review details below:</p>
+        <div style="max-width:680px; margin:0 auto; padding:22px; background:#fff;">
+          <div style="text-align:center; color:#9a9a9a; font-size:12px;">Hello, ${staffName}</div>
+          <h2 style="text-align:center; margin:4px 0 4px; color:#1f1f1f; font-size:38px; line-height:1.12; font-weight:700;">
+            You have been assigned to<br/>manage <span style="color:#f39a2e; font-style:italic;">these activities</span>
+          </h2>
+          <p style="text-align:center; color:#737373; margin: 8px 0 14px; font-size:13px;">
+            Admin has mapped the following activities to your profile.<br/>You're now responsible for managing these activities.
+          </p>
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%; border:1px solid #ececec; border-radius:10px; margin: 10px 0 12px;">
+            <tr>
+              <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED TO</div>
+                <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${staffName}</div>
+              </td>
+              <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED ON</div>
+                <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${assignedOn}</div>
+              </td>
+              <td style="width:33%; padding:10px 12px;">
+                <div style="font-size:10px; color:#999; letter-spacing:0.5px;">TOTAL ACTIVITIES</div>
+                <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${selectedMappings.length} Activities</div>
+              </td>
+            </tr>
+          </table>
           ${cardsHtml}
-          <p style="margin-top:14px;">Assigned by: Admin</p>
-          <p><a href="${adminLoginUrl}" style="display:inline-block;background:#f39a2e;color:#fff;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:8px;">ADMIN PANEL LOGIN</a></p>
+          <div style="background:#f7f1e6; border-left:3px solid #f39a2e; padding:10px 12px; border-radius:4px; margin-top:12px;">
+            <div style="font-size:12px; font-weight:700; color:#454545;">Note</div>
+            <div style="font-size:12px; color:#666; margin-top:2px;">
+              Please log in to your staff dashboard to review your activities.
+              If you have any questions about a specific activity, contact your admin directly.
+            </div>
+          </div>
+          <div style="text-align:center; margin-top:16px;">
+            <div style="font-size:30px; color:#2a2a2a; font-weight:700; line-height:1.15;">Ready to get started?</div>
+            <div style="font-size:13px; color:#787878; margin-top:5px;">View and manage your activities in your staff dashboard.</div>
+            <a href="${adminLoginUrl}" style="display:inline-block; margin-top:12px; background:#f39a2e; color:#fff; text-decoration:none; font-weight:700; font-size:12px; letter-spacing:0.6px; padding:10px 16px; border-radius:2px;">
+              GO TO DASHBOARD
+            </a>
+          </div>
         </div>
       </body></html>
     `;
 
     const adminHtml = `
       <html><body style="font-family:Arial,sans-serif; color:#333; line-height:1.6;">
-        <div style="max-width:700px; margin:0 auto; padding:20px;">
-          <h2 style="margin:0 0 8px 0;">Activity mappings ${action}</h2>
-          <p><strong>Staff:</strong> ${staffName} (ID: ${staffId})</p>
+        <div style="max-width:680px; margin:0 auto; padding:22px; background:#fff;">
+          <div style="text-align:center; color:#9a9a9a; font-size:12px;">Hello, Admin</div>
+          <h2 style="text-align:center; margin:4px 0 4px; color:#1f1f1f; font-size:38px; line-height:1.12; font-weight:700;">
+            You have successfully<br/>assigned <span style="color:#f39a2e; font-style:italic;">these activities</span>
+          </h2>
+          <p style="text-align:center; color:#737373; margin: 8px 0 14px; font-size:13px;">
+            The following activities are now mapped to ${staffName}.<br/>You can update or revoke access anytime.
+          </p>
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%; border:1px solid #ececec; border-radius:10px; margin: 10px 0 12px;">
+            <tr>
+              <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED TO</div>
+                <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${staffName}</div>
+              </td>
+              <td style="width:33%; padding:10px 12px; border-right:1px solid #ececec;">
+                <div style="font-size:10px; color:#999; letter-spacing:0.5px;">ASSIGNED ON</div>
+                <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${assignedOn}</div>
+              </td>
+              <td style="width:33%; padding:10px 12px;">
+                <div style="font-size:10px; color:#999; letter-spacing:0.5px;">TOTAL ACTIVITIES</div>
+                <div style="font-size:13px; color:#222; font-weight:600; margin-top:3px;">${selectedMappings.length} Activities</div>
+              </td>
+            </tr>
+          </table>
           ${cardsHtml}
-          <p style="margin-top:14px;">Updated by: ${actorStaffId || 'system'}</p>
+          <div style="background:#f7f1e6; border-left:3px solid #f39a2e; padding:10px 12px; border-radius:4px; margin-top:12px;">
+            <div style="font-size:12px; font-weight:700; color:#454545;">Note</div>
+            <div style="font-size:12px; color:#666; margin-top:2px;">
+              ${staffName} has been notified via email about the new activity assignment.
+              They can log in to their dashboard to view and manage activities.
+            </div>
+          </div>
+          <div style="text-align:center; margin-top:16px;">
+            <div style="font-size:30px; color:#2a2a2a; font-weight:700; line-height:1.15;">Want to make changes?</div>
+            <div style="font-size:13px; color:#787878; margin-top:5px;">You can update this staff member's activity access anytime.</div>
+            <a href="${adminLoginUrl}" style="display:inline-block; margin-top:12px; background:#f39a2e; color:#fff; text-decoration:none; font-weight:700; font-size:12px; letter-spacing:0.6px; padding:10px 16px; border-radius:2px;">
+              GO TO DASHBOARD
+            </a>
+          </div>
         </div>
       </body></html>
     `;
@@ -780,6 +1083,32 @@ export class ActivityStaffMappingService {
         ),
       );
     }
-    if (tasks.length > 0) await Promise.all(tasks);
+    if (tasks.length === 0) {
+      const message =
+        'No email recipients: staff has no email on file and ADMIN_EMAIL is not set.';
+      this.logger.error(message, this.context, {
+        staffId,
+        activityIds: ids,
+        staffEmailPresent: Boolean(staffEmail),
+        adminEmailPresent: Boolean(adminEmail),
+      });
+      throw new BadRequestException(message);
+    }
+
+    try {
+      await Promise.all(tasks);
+    } catch (error: unknown) {
+      const detail = isAxiosError(error)
+        ? `${error.response?.status ?? ''} ${JSON.stringify(error.response?.data ?? error.message)}`.trim()
+        : (error as Error)?.message ?? String(error);
+      this.logger.error(
+        'Notification service rejected bulk activity mapping email',
+        this.context,
+        { staffId, activityIds: ids, detail },
+      );
+      throw new BadRequestException(
+        `Failed to send email via notification service: ${detail}`,
+      );
+    }
   }
 }
