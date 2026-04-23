@@ -72,6 +72,14 @@ export class ActivityStaffMappingController {
     description: 'Filter by activity type id',
     example: '55',
   })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description:
+      'Search by staff name, email, mobile, activity name, staffId, or activityId',
+    example: 'john',
+  })
   async findAll(
     @Req() req: AuthenticatedRequest,
     @Query() dto: FindActivityStaffMappingDto,
