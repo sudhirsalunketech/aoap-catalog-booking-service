@@ -15,14 +15,17 @@ import {
   FindActivityStaffMappingDto,
   UpdateActivityStaffMappingDto,
 } from '@aoap/aoap-data-layer';
-import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ActivityStaffMappingService } from './activity-staff-mapping.service';
 import type { Request } from 'express';
+import { ActivityStaffMappingStatusFilter } from '@aoap/aoap-data-layer';
 
 type AuthenticatedRequest = Request & {
   user?: {
     sub?: string | number;
     userId?: string | number;
+    staffId?: string | number;
+    staff_id?: string | number;
   };
 };
 
@@ -34,7 +37,42 @@ export class ActivityStaffMappingController {
   ) {}
 
   @Get('')
-  async findAll(@Query() dto: FindActivityStaffMappingDto) {
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ActivityStaffMappingStatusFilter,
+    description: 'Filter by status',
+    example: ActivityStaffMappingStatusFilter.ACTIVE,
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number for pagination',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Number of items per page',
+    example: 10,
+  })
+  @ApiQuery({
+    name: 'activityTypeId',
+    required: false,
+    type: String,
+    description: 'Filter by activity type id',
+    example: '55',
+  })
+  async findAll(
+    @Req() req: AuthenticatedRequest,
+    @Query() dto: FindActivityStaffMappingDto,
+  ) {
+    const actorStaffId = this.resolveActorStaffId(req);
+    if (!dto.staffId && actorStaffId) {
+      dto.staffId = actorStaffId;
+    }
     return this.activityStaffMappingService.findAll(dto);
   }
 
@@ -149,9 +187,11 @@ export class ActivityStaffMappingController {
           minItems: 1,
           example: ['101', '102', '103'],
         },
-        // Legacy support (optional): send single activityId.
-        activityId: { type: 'string', example: '101' },
-        action: { type: 'string', enum: ['created', 'updated'], example: 'updated' },
+        action: {
+          type: 'string',
+          enum: ['created', 'updated'],
+          example: 'updated',
+        },
       },
     },
   })
@@ -159,14 +199,12 @@ export class ActivityStaffMappingController {
     @Body()
     body: {
       staffId: string;
-      activityId?: string;
       activityIds?: string[];
       action?: 'created' | 'updated';
     },
   ) {
     return this.activityStaffMappingService.sendTestMail(
       body.staffId,
-      body.activityId,
       body.activityIds,
       body.action ?? 'updated',
       'system',
@@ -180,9 +218,55 @@ export class ActivityStaffMappingController {
 
   private resolveActorStaffId(req: AuthenticatedRequest): string | null {
     const user = req?.user;
-    const rawId = user?.sub ?? user?.userId;
+    const rawStaffHeader =
+      req.headers['x-aoap-sub'] ??
+      req.headers['x-staff-id'] ??
+      req.headers['x-staffid'] ??
+      req.headers['x-aoap-staff-id'] ??
+      req.headers['x-aoap-staffid'];
+    const staffIdFromHeader = Array.isArray(rawStaffHeader)
+      ? rawStaffHeader[0]
+      : rawStaffHeader;
+
+    let rawId: string | number | undefined =
+      user?.staffId ??
+      user?.staff_id ??
+      user?.sub ??
+      user?.userId ??
+      staffIdFromHeader?.toString();
+
+    if (!rawId) {
+      const authHeader = req.headers['authorization'];
+      const bearerToken =
+        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
+      if (bearerToken.startsWith('Bearer ')) {
+        const token = bearerToken.slice(7);
+        try {
+          const payloadPart = token.split('.')[1];
+          if (payloadPart) {
+            const decodedPayload = Buffer.from(payloadPart, 'base64').toString(
+              'utf-8',
+            );
+            const payload = JSON.parse(decodedPayload) as {
+              sub?: string | number;
+              userId?: string | number;
+              staffId?: string | number;
+              staff_id?: string | number;
+            };
+            rawId =
+              payload.staffId ??
+              payload.staff_id ??
+              payload.sub ??
+              payload.userId;
+          }
+        } catch {
+          return null;
+        }
+      }
+    }
+
     if (rawId === undefined || rawId === null) return null;
     const normalized = rawId.toString().trim();
-    return /^\d+$/.test(normalized) ? normalized : null;
+    return normalized || null;
   }
 }
