@@ -185,7 +185,11 @@ export class ActivityStaffMappingController {
           minItems: 1,
           example: ['101', '102', '103'],
         },
-        action: { type: 'string', enum: ['created', 'updated'], example: 'updated' },
+        action: {
+          type: 'string',
+          enum: ['created', 'updated'],
+          example: 'updated',
+        },
       },
     },
   })

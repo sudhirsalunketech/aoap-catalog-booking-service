@@ -33,7 +33,9 @@ export class PricingService {
     private readonly logger: WinstonLogger,
   ) {}
 
-  private parseBookingLimitValue(raw: string | null | undefined): number | null {
+  private parseBookingLimitValue(
+    raw: string | null | undefined,
+  ): number | null {
     if (raw == null) return null;
     const n = Number.parseInt(String(raw).trim(), 10);
     return Number.isFinite(n) && n >= 0 ? n : null;

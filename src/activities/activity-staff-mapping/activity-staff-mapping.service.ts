@@ -23,7 +23,8 @@ export class ActivityStaffMappingService {
 
   async findAll(dto: FindActivityStaffMappingDto) {
     this.logger.log('Fetching activity staff mappings...', this.context, dto);
-    const staffActivityMappings = await this.activityStaffMappingRepo.findAll(dto);
+    const staffActivityMappings =
+      await this.activityStaffMappingRepo.findAll(dto);
     const query = dto as FindActivityStaffMappingDto & {
       page?: number;
       limit?: number;
@@ -62,9 +63,10 @@ export class ActivityStaffMappingService {
       const endTime = row.activity?.activityEndTime
         ? this.formatTimeToAmPm(String(row.activity.activityEndTime))
         : '';
-      const timeSlot = startTime && endTime
-        ? `${startTime} - ${endTime}`
-        : startTime || endTime || null;
+      const timeSlot =
+        startTime && endTime
+          ? `${startTime} - ${endTime}`
+          : startTime || endTime || null;
       const duration = Number(row.activity?.approximateDuration ?? 0) || null;
       const images = Array.isArray(row.activity?.product?.images)
         ? row.activity.product.images.filter(
@@ -78,7 +80,9 @@ export class ActivityStaffMappingService {
         null;
       const attributes =
         (row.activity?.attributes as Record<string, unknown> | undefined) ??
-        (row.activity?.product?.attributes as Record<string, unknown> | undefined) ??
+        (row.activity?.product?.attributes as
+          | Record<string, unknown>
+          | undefined) ??
         null;
       const staffId = String(row.staffId ?? '');
       const firstName = row.staff?.firstName ?? '';
@@ -141,7 +145,11 @@ export class ActivityStaffMappingService {
 
     const requestedActivityIds = this.normalizeActivityIds(dto);
     if (requestedActivityIds.length > 0) {
-      return this.createMultipleForStaff(dto.staffId, requestedActivityIds, actorStaffId);
+      return this.createMultipleForStaff(
+        dto.staffId,
+        requestedActivityIds,
+        actorStaffId,
+      );
     }
 
     const data = await this.activityStaffMappingRepo.create(dto, actorStaffId);
@@ -182,7 +190,11 @@ export class ActivityStaffMappingService {
           'staffId is required when updating multiple activity mappings.',
         );
       }
-      return this.syncStaffActivities(dto.staffId, requestedActivityIds, actorStaffId);
+      return this.syncStaffActivities(
+        dto.staffId,
+        requestedActivityIds,
+        actorStaffId,
+      );
     }
 
     const data = await this.activityStaffMappingRepo.update(
@@ -358,12 +370,16 @@ export class ActivityStaffMappingService {
       );
     }
 
-    this.logger.log('Sending test activity mapping notification email', this.context, {
-      staffId,
-      activityIds: normalizedActivityIds,
-      action,
-      actorStaffId,
-    });
+    this.logger.log(
+      'Sending test activity mapping notification email',
+      this.context,
+      {
+        staffId,
+        activityIds: normalizedActivityIds,
+        action,
+        actorStaffId,
+      },
+    );
 
     if (normalizedActivityIds.length > 1) {
       await this.sendBulkActivityStaffMappingNotifications(
@@ -569,7 +585,9 @@ export class ActivityStaffMappingService {
           <div style="font-size:18px; font-weight:700; color:#222; line-height:1.2;">${activityName}</div>
           <div style="color:#888; font-size:12px; margin-top:2px;">
             All inclusive activity${
-              approximateDuration ? ` | Approx Duration: ${approximateDuration}` : ''
+              approximateDuration
+                ? ` | Approx Duration: ${approximateDuration}`
+                : ''
             }
           </div>
           <div style="display:flex; margin-top:10px;">
@@ -761,7 +779,7 @@ export class ActivityStaffMappingService {
     } catch (error: unknown) {
       const detail = isAxiosError(error)
         ? `${error.response?.status ?? ''} ${JSON.stringify(error.response?.data ?? error.message)}`.trim()
-        : (error as Error)?.message ?? String(error);
+        : ((error as Error)?.message ?? String(error));
       this.logger.error(
         'Notification service rejected activity mapping email',
         this.context,
@@ -771,13 +789,17 @@ export class ActivityStaffMappingService {
         `Failed to send email via notification service: ${detail}`,
       );
     }
-    this.logger.log('Activity mapping notifications sent successfully', this.context, {
-      staffId,
-      activityId,
-      action,
-      staffEmail: staffEmail || null,
-      adminEmail: adminEmail || null,
-    });
+    this.logger.log(
+      'Activity mapping notifications sent successfully',
+      this.context,
+      {
+        staffId,
+        activityId,
+        action,
+        staffEmail: staffEmail || null,
+        adminEmail: adminEmail || null,
+      },
+    );
   }
 
   private resolveAdminLoginUrl(): string {
@@ -836,9 +858,7 @@ export class ActivityStaffMappingService {
         ? [dto.activityIds]
         : [];
     const raw = [...rawFromArray, ...(dto.activityId ? [dto.activityId] : [])];
-    const normalized = raw
-      .map((x) => String(x || '').trim())
-      .filter(Boolean);
+    const normalized = raw.map((x) => String(x || '').trim()).filter(Boolean);
     return Array.from(new Set(normalized));
   }
 
@@ -848,7 +868,9 @@ export class ActivityStaffMappingService {
     action: 'created' | 'updated',
     actorStaffId: string | null,
   ): Promise<void> {
-    const ids = Array.from(new Set(activityIds.map((x) => String(x).trim()).filter(Boolean)));
+    const ids = Array.from(
+      new Set(activityIds.map((x) => String(x).trim()).filter(Boolean)),
+    );
     if (ids.length === 0) {
       throw new BadRequestException('activityIds must be a non-empty list.');
     }
@@ -889,23 +911,27 @@ export class ActivityStaffMappingService {
     const first = selectedMappings[0];
     const staffEmail = first?.staff?.email || '';
     const staffName =
-      [first?.staff?.firstName, first?.staff?.lastName].filter(Boolean).join(' ').trim() ||
-      'Staff';
+      [first?.staff?.firstName, first?.staff?.lastName]
+        .filter(Boolean)
+        .join(' ')
+        .trim() || 'Staff';
 
     const cardsHtml = selectedMappings
       .map((m) => {
-        const activityName = m?.activity?.product?.name || `Activity ${m?.activityId}`;
+        const activityName =
+          m?.activity?.product?.name || `Activity ${m?.activityId}`;
         const activityTypeName = m?.activity?.activityType?.name || 'N/A';
         const activityImageUrl =
           m?.activity?.product?.images?.find(
             (img: unknown) => typeof img === 'string' && img.trim(),
           ) || '';
-        const slot = [
-          this.formatTimeToAmPm(m?.activity?.activityStartTime || ''),
-          this.formatTimeToAmPm(m?.activity?.activityEndTime || ''),
-        ]
-          .filter(Boolean)
-          .join(' - ') || 'N/A';
+        const slot =
+          [
+            this.formatTimeToAmPm(m?.activity?.activityStartTime || ''),
+            this.formatTimeToAmPm(m?.activity?.activityEndTime || ''),
+          ]
+            .filter(Boolean)
+            .join(' - ') || 'N/A';
         const approximateDuration =
           Number(m?.activity?.approximateDuration ?? 0) || null;
 
@@ -920,7 +946,9 @@ export class ActivityStaffMappingService {
               <div style="font-size:20px; font-weight:700; color:#212121;">${activityName}</div>
               <div style="color:#777; font-size:13px; margin-top:8px; margin-bottom:2px;">
                 All inclusive activity${
-                  approximateDuration ? ` | Approx Duration: ${approximateDuration}` : ''
+                  approximateDuration
+                    ? ` | Approx Duration: ${approximateDuration}`
+                    : ''
                 }
               </div>
               <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px;">
@@ -1100,7 +1128,7 @@ export class ActivityStaffMappingService {
     } catch (error: unknown) {
       const detail = isAxiosError(error)
         ? `${error.response?.status ?? ''} ${JSON.stringify(error.response?.data ?? error.message)}`.trim()
-        : (error as Error)?.message ?? String(error);
+        : ((error as Error)?.message ?? String(error));
       this.logger.error(
         'Notification service rejected bulk activity mapping email',
         this.context,
