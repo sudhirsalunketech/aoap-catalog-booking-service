@@ -24,6 +24,8 @@ type AuthenticatedRequest = Request & {
   user?: {
     sub?: string | number;
     userId?: string | number;
+    staffId?: string | number;
+    staff_id?: string | number;
   };
 };
 
@@ -216,9 +218,55 @@ export class ActivityStaffMappingController {
 
   private resolveActorStaffId(req: AuthenticatedRequest): string | null {
     const user = req?.user;
-    const rawId = user?.sub ?? user?.userId;
+    const rawStaffHeader =
+      req.headers['x-aoap-sub'] ??
+      req.headers['x-staff-id'] ??
+      req.headers['x-staffid'] ??
+      req.headers['x-aoap-staff-id'] ??
+      req.headers['x-aoap-staffid'];
+    const staffIdFromHeader = Array.isArray(rawStaffHeader)
+      ? rawStaffHeader[0]
+      : rawStaffHeader;
+
+    let rawId: string | number | undefined =
+      user?.staffId ??
+      user?.staff_id ??
+      user?.sub ??
+      user?.userId ??
+      staffIdFromHeader?.toString();
+
+    if (!rawId) {
+      const authHeader = req.headers['authorization'];
+      const bearerToken =
+        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
+      if (bearerToken.startsWith('Bearer ')) {
+        const token = bearerToken.slice(7);
+        try {
+          const payloadPart = token.split('.')[1];
+          if (payloadPart) {
+            const decodedPayload = Buffer.from(payloadPart, 'base64').toString(
+              'utf-8',
+            );
+            const payload = JSON.parse(decodedPayload) as {
+              sub?: string | number;
+              userId?: string | number;
+              staffId?: string | number;
+              staff_id?: string | number;
+            };
+            rawId =
+              payload.staffId ??
+              payload.staff_id ??
+              payload.sub ??
+              payload.userId;
+          }
+        } catch {
+          return null;
+        }
+      }
+    }
+
     if (rawId === undefined || rawId === null) return null;
     const normalized = rawId.toString().trim();
-    return /^\d+$/.test(normalized) ? normalized : null;
+    return normalized || null;
   }
 }
