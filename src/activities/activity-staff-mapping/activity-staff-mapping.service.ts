@@ -244,7 +244,11 @@ export class ActivityStaffMappingService {
         'activityIds is required and must be non-empty.',
       );
     }
-    return this.syncStaffActivities(staffId, normalizedActivityIds, actorStaffId);
+    return this.syncStaffActivities(
+      staffId,
+      normalizedActivityIds,
+      actorStaffId,
+    );
   }
 
   private async createMultipleForStaff(
