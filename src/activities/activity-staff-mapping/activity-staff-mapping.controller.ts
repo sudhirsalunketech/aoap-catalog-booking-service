@@ -15,7 +15,13 @@ import {
   FindActivityStaffMappingDto,
   UpdateActivityStaffMappingDto,
 } from '@aoap/aoap-data-layer';
-import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ActivityStaffMappingService } from './activity-staff-mapping.service';
 import type { Request } from 'express';
 import { ActivityStaffMappingStatusFilter } from '@aoap/aoap-data-layer';
@@ -24,10 +30,13 @@ type AuthenticatedRequest = Request & {
   user?: {
     sub?: string | number;
     userId?: string | number;
+    staffId?: string | number;
+    staff_id?: string | number;
   };
 };
 
 @ApiTags('Activity Staff Mapping')
+@ApiBearerAuth('JWT-auth')
 @Controller('master/activity-staff-mapping')
 export class ActivityStaffMappingController {
   constructor(
@@ -63,12 +72,25 @@ export class ActivityStaffMappingController {
     description: 'Filter by activity type id',
     example: '55',
   })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description:
+      'Search by staff name, email, mobile, activity name, staffId, or activityId',
+    example: 'john',
+  })
   async findAll(
     @Req() req: AuthenticatedRequest,
     @Query() dto: FindActivityStaffMappingDto,
   ) {
     const actorStaffId = this.resolveActorStaffId(req);
-    if (!dto.staffId && actorStaffId) {
+    if (!actorStaffId) {
+      throw new UnauthorizedException(
+        'Authenticated staff id is required to view activity staff mappings.',
+      );
+    }
+    if (!dto.staffId) {
       dto.staffId = actorStaffId;
     }
     return this.activityStaffMappingService.findAll(dto);
@@ -76,16 +98,15 @@ export class ActivityStaffMappingController {
 
   @Post('')
   @ApiOperation({
-    summary: 'Create or update activity-staff mappings',
+    summary: 'Create or update activity-staff mappings by staffId',
     description:
-      'Single endpoint for both create and update. If `id` is provided in body, it updates that mapping. If `id` is not provided, it creates new mapping(s) for the given `staffId` and `activityIds`.',
+      'Single endpoint for create/update by staffId. Pass `staffId` with `activityIds`; system will sync mappings for that staff (add missing mappings and remove unselected ones).',
   })
   @ApiBody({
     schema: {
       type: 'object',
       required: ['staffId', 'activityIds'],
       properties: {
-        id: { type: 'string', example: '1' },
         staffId: { type: 'string', example: '10' },
         activityIds: {
           type: 'array',
@@ -96,20 +117,11 @@ export class ActivityStaffMappingController {
       },
       examples: [
         {
-          id: 'createExample',
-          summary: 'Create multiple mappings',
+          id: 'syncByStaffExample',
+          summary: 'Sync mappings by staffId',
           value: {
             staffId: '10',
             activityIds: ['101', '102', '103'],
-          },
-        },
-        {
-          id: 'updateExample',
-          summary: 'Update existing mapping via POST',
-          value: {
-            id: '25',
-            staffId: '10',
-            activityIds: ['101', '104'],
           },
         },
       ],
@@ -118,8 +130,7 @@ export class ActivityStaffMappingController {
   async create(
     @Req() req: AuthenticatedRequest,
     @Body()
-    dto: (CreateActivityStaffMappingDto & { activityIds?: string[] }) &
-      (UpdateActivityStaffMappingDto & { id?: string }),
+    dto: CreateActivityStaffMappingDto & { activityIds?: string[] },
   ) {
     const actorStaffId = this.resolveActorStaffId(req);
     if (!actorStaffId) {
@@ -128,14 +139,10 @@ export class ActivityStaffMappingController {
       );
     }
 
-    // Upsert behavior on POST:
-    // - if `id` is provided => update
-    // - otherwise => create
-    if (dto.id) {
-      const { id, ...updatePayload } = dto;
-      return this.activityStaffMappingService.update(
-        id,
-        updatePayload,
+    if (dto.activityIds && dto.activityIds.length > 0) {
+      return this.activityStaffMappingService.syncByStaffId(
+        dto.staffId,
+        dto.activityIds,
         actorStaffId,
       );
     }
@@ -216,9 +223,55 @@ export class ActivityStaffMappingController {
 
   private resolveActorStaffId(req: AuthenticatedRequest): string | null {
     const user = req?.user;
-    const rawId = user?.sub ?? user?.userId;
+    const rawStaffHeader =
+      req.headers['x-aoap-sub'] ??
+      req.headers['x-staff-id'] ??
+      req.headers['x-staffid'] ??
+      req.headers['x-aoap-staff-id'] ??
+      req.headers['x-aoap-staffid'];
+    const staffIdFromHeader = Array.isArray(rawStaffHeader)
+      ? rawStaffHeader[0]
+      : rawStaffHeader;
+
+    let rawId: string | number | undefined =
+      user?.staffId ??
+      user?.staff_id ??
+      user?.sub ??
+      user?.userId ??
+      staffIdFromHeader?.toString();
+
+    if (!rawId) {
+      const authHeader = req.headers['authorization'];
+      const bearerToken =
+        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
+      if (bearerToken.startsWith('Bearer ')) {
+        const token = bearerToken.slice(7);
+        try {
+          const payloadPart = token.split('.')[1];
+          if (payloadPart) {
+            const decodedPayload = Buffer.from(payloadPart, 'base64').toString(
+              'utf-8',
+            );
+            const payload = JSON.parse(decodedPayload) as {
+              sub?: string | number;
+              userId?: string | number;
+              staffId?: string | number;
+              staff_id?: string | number;
+            };
+            rawId =
+              payload.staffId ??
+              payload.staff_id ??
+              payload.sub ??
+              payload.userId;
+          }
+        } catch {
+          return null;
+        }
+      }
+    }
+
     if (rawId === undefined || rawId === null) return null;
     const normalized = rawId.toString().trim();
-    return /^\d+$/.test(normalized) ? normalized : null;
+    return normalized || null;
   }
 }

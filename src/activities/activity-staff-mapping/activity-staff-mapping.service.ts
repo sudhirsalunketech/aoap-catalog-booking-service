@@ -35,10 +35,15 @@ export class ActivityStaffMappingService {
       string,
       {
         activityId: string;
+        productId: string | null;
         name: string | null;
         type: string | null;
+        startTime: string | null;
+        endTime: string | null;
         timeSlot: string | null;
         duration: number | null;
+        capacity: number | null;
+        isPublish: number | null;
         images: string[];
         description: string | null;
         attributes: Record<string, unknown> | null;
@@ -55,6 +60,9 @@ export class ActivityStaffMappingService {
     for (const row of staffActivityMappings) {
       const activityId = String(row.activityId ?? '');
       if (!activityId) continue;
+      const productId = row.activity?.productId
+        ? String(row.activity.productId)
+        : null;
       const activityName = row.activity?.product?.name ?? null;
       const activityType = row.activity?.activityType?.name ?? null;
       const startTime = row.activity?.activityStartTime
@@ -68,6 +76,12 @@ export class ActivityStaffMappingService {
           ? `${startTime} - ${endTime}`
           : startTime || endTime || null;
       const duration = Number(row.activity?.approximateDuration ?? 0) || null;
+      const capacity = Number(row.activity?.totalCapacity ?? 0) || null;
+      const isPublish =
+        row.activity?.product?.isPublished === undefined ||
+        row.activity?.product?.isPublished === null
+          ? null
+          : Number(row.activity.product.isPublished);
       const images = Array.isArray(row.activity?.product?.images)
         ? row.activity.product.images.filter(
             (img: unknown): img is string =>
@@ -95,10 +109,15 @@ export class ActivityStaffMappingService {
       if (!groupedByActivityMap.has(activityId)) {
         groupedByActivityMap.set(activityId, {
           activityId,
+          productId,
           name: activityName,
           type: activityType,
+          startTime: startTime || null,
+          endTime: endTime || null,
           timeSlot,
           duration,
+          capacity,
+          isPublish,
           images,
           description: activityDescription,
           attributes,
@@ -123,10 +142,16 @@ export class ActivityStaffMappingService {
     const start = (page - 1) * limit;
     const end = start + limit;
     const groupedData = groupedDataAll.slice(start, end);
+    const responseMessage =
+      total === 0
+        ? dto.staffId
+          ? `No activity staff mapping found for staffId ${dto.staffId}`
+          : 'No activity staff mappings found'
+        : 'Activity staff mappings fetched successfully';
 
     return {
       success: true,
-      message: 'Activity staff mappings fetched successfully',
+      message: responseMessage,
       data: groupedData,
       pagination: {
         page,
@@ -220,6 +245,29 @@ export class ActivityStaffMappingService {
       message: 'Activity staff mapping updated successfully',
       data,
     };
+  }
+
+  async syncByStaffId(
+    staffId: string,
+    activityIds: string[],
+    actorStaffId: string | null,
+  ) {
+    const normalizedActivityIds = Array.from(
+      new Set(activityIds.map((x) => String(x || '').trim()).filter(Boolean)),
+    );
+    if (!staffId || !staffId.trim()) {
+      throw new BadRequestException('staffId is required.');
+    }
+    if (normalizedActivityIds.length === 0) {
+      throw new BadRequestException(
+        'activityIds is required and must be non-empty.',
+      );
+    }
+    return this.syncStaffActivities(
+      staffId,
+      normalizedActivityIds,
+      actorStaffId,
+    );
   }
 
   private async createMultipleForStaff(
@@ -416,7 +464,10 @@ export class ActivityStaffMappingService {
     if (!notificationServiceUrl) {
       const message =
         'NOTIFICATION_URL is not configured; cannot send activity mapping emails.';
-      this.logger.error(message, this.context, { staffId, activityId });
+      this.logger.error(message, undefined, this.context, {
+        staffId,
+        activityId,
+      });
       throw new BadRequestException(message);
     }
 
@@ -431,7 +482,10 @@ export class ActivityStaffMappingService {
 
     if (!mapping) {
       const message = `No activity–staff mapping found for staffId=${staffId} and activityId=${activityId}. Nothing was emailed.`;
-      this.logger.error(message, this.context, { staffId, activityId });
+      this.logger.error(message, undefined, this.context, {
+        staffId,
+        activityId,
+      });
       throw new BadRequestException(message);
     }
 
@@ -765,7 +819,7 @@ export class ActivityStaffMappingService {
     if (tasks.length === 0) {
       const message =
         'No email recipients: staff has no email on file and ADMIN_EMAIL is not set. Configure ADMIN_EMAIL or ensure staff.email is populated.';
-      this.logger.error(message, this.context, {
+      this.logger.error(message, undefined, this.context, {
         staffId,
         activityId,
         staffEmailPresent: Boolean(staffEmail),
@@ -782,6 +836,7 @@ export class ActivityStaffMappingService {
         : ((error as Error)?.message ?? String(error));
       this.logger.error(
         'Notification service rejected activity mapping email',
+        undefined,
         this.context,
         { staffId, activityId, detail },
       );
@@ -881,7 +936,10 @@ export class ActivityStaffMappingService {
     if (!notificationServiceUrl) {
       const message =
         'NOTIFICATION_URL is not configured; cannot send activity mapping emails.';
-      this.logger.error(message, this.context, { staffId, activityIds: ids });
+      this.logger.error(message, undefined, this.context, {
+        staffId,
+        activityIds: ids,
+      });
       throw new BadRequestException(message);
     }
 
@@ -900,7 +958,7 @@ export class ActivityStaffMappingService {
     if (selectedMappings.length === 0) {
       const missing = ids.filter((id) => !mappingByActivityId.has(id));
       const message = `No activity–staff mappings found for staffId=${staffId} and activityId(s)=${missing.join(', ')}. Create mappings first, then test mail.`;
-      this.logger.error(message, this.context, {
+      this.logger.error(message, undefined, this.context, {
         staffId,
         requestedIds: ids,
         missingIds: missing,
@@ -1114,7 +1172,7 @@ export class ActivityStaffMappingService {
     if (tasks.length === 0) {
       const message =
         'No email recipients: staff has no email on file and ADMIN_EMAIL is not set.';
-      this.logger.error(message, this.context, {
+      this.logger.error(message, undefined, this.context, {
         staffId,
         activityIds: ids,
         staffEmailPresent: Boolean(staffEmail),
@@ -1131,6 +1189,7 @@ export class ActivityStaffMappingService {
         : ((error as Error)?.message ?? String(error));
       this.logger.error(
         'Notification service rejected bulk activity mapping email',
+        undefined,
         this.context,
         { staffId, activityIds: ids, detail },
       );
