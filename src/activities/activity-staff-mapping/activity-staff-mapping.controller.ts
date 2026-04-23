@@ -15,7 +15,13 @@ import {
   FindActivityStaffMappingDto,
   UpdateActivityStaffMappingDto,
 } from '@aoap/aoap-data-layer';
-import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ActivityStaffMappingService } from './activity-staff-mapping.service';
 import type { Request } from 'express';
 import { ActivityStaffMappingStatusFilter } from '@aoap/aoap-data-layer';
@@ -30,6 +36,7 @@ type AuthenticatedRequest = Request & {
 };
 
 @ApiTags('Activity Staff Mapping')
+@ApiBearerAuth('JWT-auth')
 @Controller('master/activity-staff-mapping')
 export class ActivityStaffMappingController {
   constructor(
@@ -70,7 +77,12 @@ export class ActivityStaffMappingController {
     @Query() dto: FindActivityStaffMappingDto,
   ) {
     const actorStaffId = this.resolveActorStaffId(req);
-    if (!dto.staffId && actorStaffId) {
+    if (!actorStaffId) {
+      throw new UnauthorizedException(
+        'Authenticated staff id is required to view activity staff mappings.',
+      );
+    }
+    if (!dto.staffId) {
       dto.staffId = actorStaffId;
     }
     return this.activityStaffMappingService.findAll(dto);

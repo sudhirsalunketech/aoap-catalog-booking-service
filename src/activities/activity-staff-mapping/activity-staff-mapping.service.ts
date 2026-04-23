@@ -123,10 +123,16 @@ export class ActivityStaffMappingService {
     const start = (page - 1) * limit;
     const end = start + limit;
     const groupedData = groupedDataAll.slice(start, end);
+    const responseMessage =
+      total === 0
+        ? dto.staffId
+          ? `No activity staff mapping found for staffId ${dto.staffId}`
+          : 'No activity staff mappings found'
+        : 'Activity staff mappings fetched successfully';
 
     return {
       success: true,
-      message: 'Activity staff mappings fetched successfully',
+      message: responseMessage,
       data: groupedData,
       pagination: {
         page,
@@ -416,7 +422,10 @@ export class ActivityStaffMappingService {
     if (!notificationServiceUrl) {
       const message =
         'NOTIFICATION_URL is not configured; cannot send activity mapping emails.';
-      this.logger.error(message, this.context, { staffId, activityId });
+      this.logger.error(message, undefined, this.context, {
+        staffId,
+        activityId,
+      });
       throw new BadRequestException(message);
     }
 
@@ -431,7 +440,10 @@ export class ActivityStaffMappingService {
 
     if (!mapping) {
       const message = `No activity–staff mapping found for staffId=${staffId} and activityId=${activityId}. Nothing was emailed.`;
-      this.logger.error(message, this.context, { staffId, activityId });
+      this.logger.error(message, undefined, this.context, {
+        staffId,
+        activityId,
+      });
       throw new BadRequestException(message);
     }
 
@@ -765,7 +777,7 @@ export class ActivityStaffMappingService {
     if (tasks.length === 0) {
       const message =
         'No email recipients: staff has no email on file and ADMIN_EMAIL is not set. Configure ADMIN_EMAIL or ensure staff.email is populated.';
-      this.logger.error(message, this.context, {
+      this.logger.error(message, undefined, this.context, {
         staffId,
         activityId,
         staffEmailPresent: Boolean(staffEmail),
@@ -782,6 +794,7 @@ export class ActivityStaffMappingService {
         : ((error as Error)?.message ?? String(error));
       this.logger.error(
         'Notification service rejected activity mapping email',
+        undefined,
         this.context,
         { staffId, activityId, detail },
       );
@@ -881,7 +894,10 @@ export class ActivityStaffMappingService {
     if (!notificationServiceUrl) {
       const message =
         'NOTIFICATION_URL is not configured; cannot send activity mapping emails.';
-      this.logger.error(message, this.context, { staffId, activityIds: ids });
+      this.logger.error(message, undefined, this.context, {
+        staffId,
+        activityIds: ids,
+      });
       throw new BadRequestException(message);
     }
 
@@ -900,7 +916,7 @@ export class ActivityStaffMappingService {
     if (selectedMappings.length === 0) {
       const missing = ids.filter((id) => !mappingByActivityId.has(id));
       const message = `No activity–staff mappings found for staffId=${staffId} and activityId(s)=${missing.join(', ')}. Create mappings first, then test mail.`;
-      this.logger.error(message, this.context, {
+      this.logger.error(message, undefined, this.context, {
         staffId,
         requestedIds: ids,
         missingIds: missing,
@@ -1114,7 +1130,7 @@ export class ActivityStaffMappingService {
     if (tasks.length === 0) {
       const message =
         'No email recipients: staff has no email on file and ADMIN_EMAIL is not set.';
-      this.logger.error(message, this.context, {
+      this.logger.error(message, undefined, this.context, {
         staffId,
         activityIds: ids,
         staffEmailPresent: Boolean(staffEmail),
@@ -1131,6 +1147,7 @@ export class ActivityStaffMappingService {
         : ((error as Error)?.message ?? String(error));
       this.logger.error(
         'Notification service rejected bulk activity mapping email',
+        undefined,
         this.context,
         { staffId, activityIds: ids, detail },
       );
