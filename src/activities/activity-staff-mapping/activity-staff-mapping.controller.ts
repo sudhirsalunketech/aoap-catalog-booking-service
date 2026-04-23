@@ -15,9 +15,10 @@ import {
   FindActivityStaffMappingDto,
   UpdateActivityStaffMappingDto,
 } from '@aoap/aoap-data-layer';
-import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ActivityStaffMappingService } from './activity-staff-mapping.service';
 import type { Request } from 'express';
+import { ActivityStaffMappingStatusFilter } from '@aoap/aoap-data-layer';
 
 type AuthenticatedRequest = Request & {
   user?: {
@@ -34,7 +35,42 @@ export class ActivityStaffMappingController {
   ) {}
 
   @Get('')
-  async findAll(@Query() dto: FindActivityStaffMappingDto) {
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ActivityStaffMappingStatusFilter,
+    description: 'Filter by status',
+    example: ActivityStaffMappingStatusFilter.ACTIVE,
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number for pagination',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Number of items per page',
+    example: 10,
+  })
+  @ApiQuery({
+    name: 'activityTypeId',
+    required: false,
+    type: String,
+    description: 'Filter by activity type id',
+    example: '55',
+  })
+  async findAll(
+    @Req() req: AuthenticatedRequest,
+    @Query() dto: FindActivityStaffMappingDto,
+  ) {
+    const actorStaffId = this.resolveActorStaffId(req);
+    if (!dto.staffId && actorStaffId) {
+      dto.staffId = actorStaffId;
+    }
     return this.activityStaffMappingService.findAll(dto);
   }
 
@@ -149,9 +185,11 @@ export class ActivityStaffMappingController {
           minItems: 1,
           example: ['101', '102', '103'],
         },
-        // Legacy support (optional): send single activityId.
-        activityId: { type: 'string', example: '101' },
-        action: { type: 'string', enum: ['created', 'updated'], example: 'updated' },
+        action: {
+          type: 'string',
+          enum: ['created', 'updated'],
+          example: 'updated',
+        },
       },
     },
   })
@@ -159,14 +197,12 @@ export class ActivityStaffMappingController {
     @Body()
     body: {
       staffId: string;
-      activityId?: string;
       activityIds?: string[];
       action?: 'created' | 'updated';
     },
   ) {
     return this.activityStaffMappingService.sendTestMail(
       body.staffId,
-      body.activityId,
       body.activityIds,
       body.action ?? 'updated',
       'system',
