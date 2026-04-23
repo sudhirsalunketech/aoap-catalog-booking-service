@@ -228,6 +228,25 @@ export class ActivityStaffMappingService {
     };
   }
 
+  async syncByStaffId(
+    staffId: string,
+    activityIds: string[],
+    actorStaffId: string | null,
+  ) {
+    const normalizedActivityIds = Array.from(
+      new Set(activityIds.map((x) => String(x || '').trim()).filter(Boolean)),
+    );
+    if (!staffId || !staffId.trim()) {
+      throw new BadRequestException('staffId is required.');
+    }
+    if (normalizedActivityIds.length === 0) {
+      throw new BadRequestException(
+        'activityIds is required and must be non-empty.',
+      );
+    }
+    return this.syncStaffActivities(staffId, normalizedActivityIds, actorStaffId);
+  }
+
   private async createMultipleForStaff(
     staffId: string,
     activityIds: string[],
