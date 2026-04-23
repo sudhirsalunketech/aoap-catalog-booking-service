@@ -35,10 +35,15 @@ export class ActivityStaffMappingService {
       string,
       {
         activityId: string;
+        productId: string | null;
         name: string | null;
         type: string | null;
+        startTime: string | null;
+        endTime: string | null;
         timeSlot: string | null;
         duration: number | null;
+        capacity: number | null;
+        isPublish: number | null;
         images: string[];
         description: string | null;
         attributes: Record<string, unknown> | null;
@@ -55,6 +60,9 @@ export class ActivityStaffMappingService {
     for (const row of staffActivityMappings) {
       const activityId = String(row.activityId ?? '');
       if (!activityId) continue;
+      const productId = row.activity?.productId
+        ? String(row.activity.productId)
+        : null;
       const activityName = row.activity?.product?.name ?? null;
       const activityType = row.activity?.activityType?.name ?? null;
       const startTime = row.activity?.activityStartTime
@@ -68,6 +76,12 @@ export class ActivityStaffMappingService {
           ? `${startTime} - ${endTime}`
           : startTime || endTime || null;
       const duration = Number(row.activity?.approximateDuration ?? 0) || null;
+      const capacity = Number(row.activity?.totalCapacity ?? 0) || null;
+      const isPublish =
+        row.activity?.product?.isPublished === undefined ||
+        row.activity?.product?.isPublished === null
+          ? null
+          : Number(row.activity.product.isPublished);
       const images = Array.isArray(row.activity?.product?.images)
         ? row.activity.product.images.filter(
             (img: unknown): img is string =>
@@ -95,10 +109,15 @@ export class ActivityStaffMappingService {
       if (!groupedByActivityMap.has(activityId)) {
         groupedByActivityMap.set(activityId, {
           activityId,
+          productId,
           name: activityName,
           type: activityType,
+          startTime: startTime || null,
+          endTime: endTime || null,
           timeSlot,
           duration,
+          capacity,
+          isPublish,
           images,
           description: activityDescription,
           attributes,
