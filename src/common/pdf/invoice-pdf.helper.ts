@@ -485,8 +485,16 @@ export class InvoicePdfHelper {
       const buttonY = y + 116;
       const buttonW = 149;
       const buttonH = 40;
+      const noteYBase = buttonY + 58;
+      const footerTopBase = noteYBase + 104;
+      const systemLineYBase = footerTopBase + 66;
+      // Keep the "System generated on ..." line on page 1 by shifting
+      // the entire bottom section upward when invoice rows are long.
+      const maxSystemLineY = 735;
+      const overflowShift = Math.max(0, systemLineYBase - maxSystemLineY);
+      const adjustedButtonY = buttonY - overflowShift;
       doc
-        .rect(buttonX, buttonY, buttonW, buttonH)
+        .rect(buttonX, adjustedButtonY, buttonW, buttonH)
         .fill(isPaid ? '#12B76A' : '#E40046');
       // Paid: stronger emphasis (heavier weight + slightly larger than Pay CTA).
       const paidLabelSize = 13;
@@ -495,15 +503,15 @@ export class InvoicePdfHelper {
         .font('Helvetica-Bold')
         .fontSize(isPaid ? paidLabelSize : payLabelSize)
         .fillColor('#ffffff')
-        .text(amountButtonText, buttonX, buttonY + (isPaid ? 12 : 14), {
+        .text(amountButtonText, buttonX, adjustedButtonY + (isPaid ? 12 : 14), {
           width: buttonW,
           align: 'center',
         });
       if (!isPaid && paymentUrl) {
-        doc.link(buttonX, buttonY, buttonW, buttonH, paymentUrl);
+        doc.link(buttonX, adjustedButtonY, buttonW, buttonH, paymentUrl);
       }
 
-      const noteY = buttonY + 58;
+      const noteY = adjustedButtonY + 58;
       doc.rect(40, noteY, 515, 82).fill('#FFFBEF');
       doc.rect(40, noteY, 3, 82).fill('#F6A623');
       doc

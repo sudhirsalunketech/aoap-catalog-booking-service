@@ -78,6 +78,7 @@ export class AdminBookingGuestService {
         type: dto.type,
         isActive: dto.isActive,
         updatedBy: dto.updatedBy,
+        bookingUnitId: dto.bookingUnitId,
       },
     });
 
