@@ -345,7 +345,7 @@ export class ActivitiesService {
 
     return {
       success: true,
-      messgae: 'Fetched activity unit availability details',
+      message: 'Fetched activity unit availability details',
       data: data,
     };
   }
@@ -365,7 +365,7 @@ export class ActivitiesService {
 
     return {
       success: true,
-      messgae: 'Fetched activity unit availability details',
+      message: 'Fetched activity unit availability details',
       data: data,
     };
   }

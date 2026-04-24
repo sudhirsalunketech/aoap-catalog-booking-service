@@ -1,6 +1,5 @@
 import {
   ActivityAssignmentRepo,
-  ActivityUnitAvailabilityDto,
   CreateMultipleActivityAssignmentsDto,
   FindActivityAssignmentDataDto,
   FindBookingActivityAssigmentDataDto,
@@ -37,7 +36,7 @@ export class ActivitiesAssignmentService {
 
     return {
       success: true,
-      messgae: 'Found booking activity assignment data',
+      message: 'Found booking activity assignment data',
       data: cleanedData,
     };
   }
@@ -58,7 +57,7 @@ export class ActivitiesAssignmentService {
 
     return {
       success: true,
-      messgae: 'Found activity assignment data',
+      message: 'Found activity assignment data',
       data: cleanedData,
     };
   }
@@ -77,7 +76,7 @@ export class ActivitiesAssignmentService {
 
     return {
       success: true,
-      messgae: 'Created activity assignment data',
+      message: 'Created activity assignment data',
       data: data,
     };
   }
@@ -101,7 +100,7 @@ export class ActivitiesAssignmentService {
 
     return {
       success: true,
-      messgae: 'Updated activity assignment data',
+      message: 'Updated activity assignment data',
       data: data,
     };
   }
