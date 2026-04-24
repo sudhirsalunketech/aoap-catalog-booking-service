@@ -104,4 +104,26 @@ export class ActivitiesAssignmentService {
       data: data,
     };
   }
+
+  async deleteActivityAssignment(assignmentId: string, bookingId?: string) {
+    this.logger.log(
+      'Attempting to delete activity assignment...',
+      this.context,
+      { assignmentId, bookingId },
+    );
+
+    await this.activityAssignmentRepo.deleteActivityAssignment(
+      assignmentId,
+      bookingId,
+    );
+
+    this.logger.log('Deleted activity assignment', this.context, {
+      assignmentId,
+    });
+
+    return {
+      success: true,
+      message: 'Activity assignment removed successfully',
+    };
+  }
 }

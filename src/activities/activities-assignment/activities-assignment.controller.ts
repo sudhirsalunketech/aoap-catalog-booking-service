@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ActivitiesAssignmentService } from './activities-assignment.service';
 import {
   CreateMultipleActivityAssignmentsDto,
@@ -43,5 +52,10 @@ export class ActivitiesAssignmentController {
       assignmentId,
       dto,
     );
+  }
+
+  @Delete(':assignmentId')
+  async deleteActivityAssignment(@Param('assignmentId') assignmentId: string) {
+    return this.activityScheduleService.deleteActivityAssignment(assignmentId);
   }
 }
