@@ -1,6 +1,10 @@
 import {
   ActivitiesRepo,
+  ActivityAdditionalDataDto,
+  ActivityBasicInfoDataDto,
   ActivitySlotsData,
+  ActivityUnitAvailabilityDto,
+  BookingGuestsListQueryDto,
   CreateActivityDto,
   FindAllActivitiesDto,
   removeAuditFields,
@@ -128,6 +132,83 @@ export class ActivitiesService {
     };
   }
 
+  async createActivityBasicInfo(dto: ActivityBasicInfoDataDto) {
+    this.logger.log(
+      'Attempting to create activity basic information...',
+      this.context,
+      dto,
+    );
+
+    const activityBasicInfo =
+      await this.activitiesRepo.createActivityBasicInfo(dto);
+
+    this.logger.log(
+      'Activity basic information created successfully',
+      this.context,
+      dto,
+    );
+
+    return {
+      success: true,
+      message: 'Activity basic information created successfully',
+      data: activityBasicInfo,
+    };
+  }
+
+  async updateActivityBasicInfo(
+    activityId: string,
+    dto: ActivityBasicInfoDataDto,
+  ) {
+    this.logger.log(
+      'Attempting to update activity basic information...',
+      this.context,
+      dto,
+    );
+
+    const activityBasicInfo = await this.activitiesRepo.updateActivityBasicInfo(
+      activityId,
+      dto,
+    );
+
+    this.logger.log(
+      'Activity basic information updated successfully',
+      this.context,
+      dto,
+    );
+
+    return {
+      success: true,
+      message: 'Activity basic information updated successfully',
+      data: activityBasicInfo,
+    };
+  }
+
+  async updateActivityAdditionalInfo(
+    activityId: string,
+    dto: ActivityAdditionalDataDto,
+  ) {
+    this.logger.log(
+      'Attempting to update activity additional information...',
+      this.context,
+      dto,
+    );
+
+    const activityAdditionalInfo =
+      await this.activitiesRepo.updateActivityAdditionalInfo(activityId, dto);
+
+    this.logger.log(
+      'Activity additional information updated successfully',
+      this.context,
+      dto,
+    );
+
+    return {
+      success: true,
+      message: 'Activity additional information updated successfully',
+      data: activityAdditionalInfo,
+    };
+  }
+
   async updateActivity(
     id: string,
     dto: UpdateActivityDto,
@@ -239,6 +320,53 @@ export class ActivitiesService {
       success: true,
       message: 'Activity updated successfully',
       data: result,
+    };
+  }
+
+  async getActivityUnitAvailability(
+    activityId: string,
+    dto: ActivityUnitAvailabilityDto,
+  ) {
+    this.logger.log(
+      'Attempting to get activity units availability details...',
+      this.context,
+      {
+        activityId,
+        dto,
+      },
+    );
+
+    const data = await this.activitiesRepo.getActivityUnitAvailability(
+      activityId,
+      dto,
+    );
+
+    this.logger.log('Fetched activity unit availability details', this.context);
+
+    return {
+      success: true,
+      message: 'Fetched activity unit availability details',
+      data: data,
+    };
+  }
+
+  async getBookingGuestsList(
+    bookingId: string,
+    dto: BookingGuestsListQueryDto,
+  ) {
+    this.logger.log('Attempting to get booking guest list...', this.context, {
+      bookingId,
+      dto,
+    });
+
+    const data = await this.activitiesRepo.getBookingGuestsList(bookingId, dto);
+
+    this.logger.log('Fetched activity unit availability details', this.context);
+
+    return {
+      success: true,
+      message: 'Fetched activity unit availability details',
+      data: data,
     };
   }
 

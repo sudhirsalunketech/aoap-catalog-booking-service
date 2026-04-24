@@ -1102,8 +1102,8 @@ export class AdminBookingController {
   }
 
   @Get('list')
-  async getBookingList() {
-    return this.adminBookingService.getBookingsList();
+  async getActiveBookingList() {
+    return this.adminBookingService.getActiveBookingsList();
   }
 
   @Get(':bookingId/booking-guests')

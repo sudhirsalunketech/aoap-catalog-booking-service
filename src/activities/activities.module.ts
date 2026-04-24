@@ -7,6 +7,7 @@ import { ActivitiesController } from './activities.controller';
 import { ActivitiesService } from './activities.service';
 import { ActivitiesAssignmentModule } from './activities-assignment/activities-assignment.module';
 import { ActivityStaffMappingModule } from './activity-staff-mapping/activity-staff-mapping.module';
+import { ActivitiesSlotsModule } from './activities-slots/activities-slots.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { ActivityStaffMappingModule } from './activity-staff-mapping/activity-st
     S3Module,
     ActivitiesAssignmentModule,
     ActivityStaffMappingModule,
+    ActivitiesSlotsModule,
   ],
   controllers: [ActivitiesController],
   providers: [ActivitiesService],
