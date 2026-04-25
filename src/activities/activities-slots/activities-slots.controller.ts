@@ -1,4 +1,12 @@
-import { Body, Controller, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ActivitiesSlotsService } from './activities-slots.service';
 import {
   CreateActivitySlotsDto,
@@ -8,6 +16,11 @@ import {
 @Controller('master/activities/slots')
 export class ActivitiesSlotsController {
   constructor(private readonly activitiesSlotsRepo: ActivitiesSlotsService) {}
+
+  @Get(':slotId')
+  async getSlotById(@Param('slotId') slotId: string) {
+    return this.activitiesSlotsRepo.getSlotById(slotId);
+  }
 
   @Post('')
   async createSlot(@Body() dto: CreateActivitySlotsDto) {
@@ -20,5 +33,10 @@ export class ActivitiesSlotsController {
     @Body() dto: UpdateActivitySlotsDto,
   ) {
     return this.activitiesSlotsRepo.updateSlot(slotId, dto);
+  }
+
+  @Delete(':slotId')
+  async deleteSlot(@Param('slotId') slotId: string) {
+    return this.activitiesSlotsRepo.deleteSlot(slotId);
   }
 }
