@@ -13,7 +13,11 @@ import {
   UpdateActivityDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
@@ -442,12 +446,10 @@ export class ActivitiesService {
       currentDate <= endDate;
       currentDate.setDate(currentDate.getDate() + 1)
     ) {
-      const availability = await this.activitiesRepo.getActivityUnitAvailability(
-        dto.activityId,
-        {
+      const availability =
+        await this.activitiesRepo.getActivityUnitAvailability(dto.activityId, {
           date: new Date(currentDate),
-        },
-      );
+        });
 
       assignedBookedCount += Number(availability.totalBooked || 0);
     }

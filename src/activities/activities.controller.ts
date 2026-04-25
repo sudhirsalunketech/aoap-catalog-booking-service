@@ -154,7 +154,10 @@ export class ActivitiesController {
     },
   })
   async getActivitySlotAvailabilitySummary(
-    @Req() req: Request & { user?: { sub?: string | number; userId?: string | number } },
+    @Req()
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
     @Body() dto: ActivitySlotAvailabilitySummaryDto,
   ) {
     this.ensureAuthenticatedRequest(req);
@@ -206,7 +209,9 @@ export class ActivitiesController {
   }
 
   private ensureAuthenticatedRequest(
-    req: Request & { user?: { sub?: string | number; userId?: string | number } },
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
   ): void {
     const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
     const rawGuestIdHeader =
