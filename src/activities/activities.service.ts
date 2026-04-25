@@ -2,6 +2,7 @@ import {
   ActivitiesRepo,
   ActivityAdditionalDataDto,
   ActivityBasicInfoDataDto,
+  ActivitySlotAvailabilitySummaryDto,
   ActivitySlotsData,
   ActivityUnitAvailabilityDto,
   BookingGuestsListQueryDto,
@@ -12,7 +13,7 @@ import {
   UpdateActivityDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
@@ -368,6 +369,149 @@ export class ActivitiesService {
       message: 'Fetched activity unit availability details',
       data: data,
     };
+  }
+
+  async getActivitySlotAvailabilitySummary(
+    dto: ActivitySlotAvailabilitySummaryDto,
+  ) {
+    const payload = dto as ActivitySlotAvailabilitySummaryDto &
+      Record<string, unknown>;
+
+    if ('startDateTime' in payload || 'endDateTime' in payload) {
+      throw new BadRequestException(
+        'Use startDate and endDate only. startDateTime and endDateTime are not supported.',
+      );
+    }
+
+    if (!dto.startDate || !dto.endDate) {
+      throw new BadRequestException('startDate and endDate are required');
+    }
+
+    const startDateTime = this.parseSummaryDateInput(dto.startDate, 'start');
+    const endDateTime = this.parseSummaryDateInput(dto.endDate, 'end');
+
+    if (startDateTime > endDateTime) {
+      throw new BadRequestException(
+        'startDate must be less than or equal to endDate',
+      );
+    }
+
+    this.logger.log(
+      'Attempting to fetch activity slot availability summary...',
+      this.context,
+      dto,
+    );
+
+    // Reuse existing activity fetch to ensure activity exists.
+    const activity = await this.activitiesRepo.getActivityById(dto.activityId);
+
+    if (!activity.isActive || !activity.product?.isActive) {
+      throw new ConflictException('Activity is inactive');
+    }
+
+    // Capacity priority:
+    // 1) Sum active slot-master capacities if configured
+    // 2) Fallback to activity totalCapacity
+    const activeSlotMasters = (activity.slotsMasters || []).filter(
+      (slot) => slot.isActive,
+    );
+
+    const totalSlotCountFromMaster = activeSlotMasters.reduce(
+      (sum, slot) =>
+        slot.slotCapacity > 0 && Number.isFinite(slot.slotCapacity)
+          ? sum + slot.slotCapacity
+          : sum,
+      0,
+    );
+
+    const totalSlotCount =
+      totalSlotCountFromMaster > 0
+        ? totalSlotCountFromMaster
+        : Math.max(0, Number(activity.totalCapacity || 0));
+
+    const startDate = new Date(startDateTime);
+    startDate.setHours(0, 0, 0, 0);
+
+    const endDate = new Date(endDateTime);
+    endDate.setHours(0, 0, 0, 0);
+
+    let assignedBookedCount = 0;
+
+    for (
+      let currentDate = new Date(startDate);
+      currentDate <= endDate;
+      currentDate.setDate(currentDate.getDate() + 1)
+    ) {
+      const availability = await this.activitiesRepo.getActivityUnitAvailability(
+        dto.activityId,
+        {
+          date: new Date(currentDate),
+        },
+      );
+
+      assignedBookedCount += Number(availability.totalBooked || 0);
+    }
+
+    const availableSlotCount = Math.max(
+      totalSlotCount - assignedBookedCount,
+      0,
+    );
+
+    const utilizationPercent =
+      totalSlotCount > 0
+        ? Number(((assignedBookedCount / totalSlotCount) * 100).toFixed(2))
+        : 0;
+
+    const data = {
+      activityId: String(dto.activityId),
+      activityName: String(activity.product?.name || ''),
+      activityStatus: 'ACTIVE',
+      totalSlotCount,
+      assignedBookedCount,
+      availableSlotCount,
+      utilizationPercent,
+    };
+
+    this.logger.log(
+      'Fetched activity slot availability summary successfully',
+      this.context,
+      data,
+    );
+
+    return {
+      success: true,
+      message: 'Activity slot availability summary fetched successfully',
+      data,
+    };
+  }
+
+  private parseSummaryDateInput(
+    input: string,
+    boundary: 'start' | 'end',
+  ): Date {
+    const raw = String(input || '').trim();
+    const dateOnlyPattern = /^\d{4}-\d{2}-\d{2}$/;
+
+    if (dateOnlyPattern.test(raw)) {
+      const normalized =
+        boundary === 'start' ? `${raw}T00:00:00` : `${raw}T23:59:59`;
+      const parsed = new Date(normalized);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new BadRequestException(
+          'Invalid date format for startDate or endDate',
+        );
+      }
+      return parsed;
+    }
+
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException(
+        'Invalid date format for startDate or endDate',
+      );
+    }
+
+    return parsed;
   }
 
   private extractS3KeyFromUrl(url: string): string | null {
