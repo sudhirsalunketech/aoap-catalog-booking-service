@@ -21,6 +21,29 @@ export class ActivityStaffMappingService {
     private readonly config: ConfigService,
   ) {}
 
+  async findStaffMappedActivityIds(dto: FindActivityStaffMappingDto) {
+    this.logger.log(
+      'Fetching activity staff mapped activity ids...',
+      this.context,
+      dto,
+    );
+
+    const data =
+      await this.activityStaffMappingRepo.findStaffMappedActivityIds(dto);
+
+    this.logger.log(
+      'Fetched activity staff mapped activity ids successfully',
+      this.context,
+      dto,
+    );
+
+    return {
+      success: true,
+      message: 'Fetched activity staff mapped activity ids successfully',
+      data: data,
+    };
+  }
+
   async findAll(dto: FindActivityStaffMappingDto) {
     this.logger.log('Fetching activity staff mappings...', this.context, dto);
     const staffActivityMappings =
