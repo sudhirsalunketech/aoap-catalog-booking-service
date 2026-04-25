@@ -43,6 +43,23 @@ export class ActivityStaffMappingController {
     private readonly activityStaffMappingService: ActivityStaffMappingService,
   ) {}
 
+  @Get('activity-ids')
+  async findStaffMappedActivityIds(
+    @Req() req: AuthenticatedRequest,
+    @Query() dto: FindActivityStaffMappingDto,
+  ) {
+    const actorStaffId = this.resolveActorStaffId(req);
+    if (!actorStaffId) {
+      throw new UnauthorizedException(
+        'Authenticated staff id is required to view activity staff mappings.',
+      );
+    }
+    if (!dto.staffId) {
+      dto.staffId = actorStaffId;
+    }
+    return this.activityStaffMappingService.findStaffMappedActivityIds(dto);
+  }
+
   @Get('')
   @ApiQuery({
     name: 'status',
