@@ -111,9 +111,13 @@ export class ActivitiesAssignmentService {
     sentCount?: number;
     failedCount?: number;
   }> {
-    this.logger.log('Preparing activities-assignment mail dispatch', this.context, {
-      templateVariant,
-    });
+    this.logger.log(
+      'Preparing activities-assignment mail dispatch',
+      this.context,
+      {
+        templateVariant,
+      },
+    );
     const flattened = this.flattenObjects([dto, createdData]);
     let guestEmail = this.pickFirstString(flattened, [
       'guestEmail',
@@ -143,8 +147,9 @@ export class ActivitiesAssignmentService {
     for (const bookingGuestId of bookingGuestIds) {
       try {
         // eslint-disable-next-line no-await-in-loop
-        const bookingGuest = await this.bookingGuestsRepo.findById(bookingGuestId);
-        if(bookingGuest !== null){
+        const bookingGuest =
+          await this.bookingGuestsRepo.findById(bookingGuestId);
+        if (bookingGuest !== null) {
           const email = bookingGuest?.email?.trim();
           if (!email) continue;
           const resolvedName =
@@ -220,15 +225,20 @@ export class ActivitiesAssignmentService {
     let resolvedDateText = dateText;
     let resolvedTimeText = timeText;
     if (
-      (!resolvedDateText || resolvedDateText === 'N/A' || !resolvedTimeText || resolvedTimeText === 'N/A') &&
+      (!resolvedDateText ||
+        resolvedDateText === 'N/A' ||
+        !resolvedTimeText ||
+        resolvedTimeText === 'N/A') &&
       this.pickFirstString(flattened, ['activitySlotId', 'slotId'])
     ) {
       const slotEnriched = await this.enrichDateTimeFromSlot(
         this.pickFirstString(flattened, ['activitySlotId', 'slotId']) as string,
         resolvedDateText,
       );
-      if (slotEnriched.dateText !== 'N/A') resolvedDateText = slotEnriched.dateText;
-      if (slotEnriched.timeText !== 'N/A') resolvedTimeText = slotEnriched.timeText;
+      if (slotEnriched.dateText !== 'N/A')
+        resolvedDateText = slotEnriched.dateText;
+      if (slotEnriched.timeText !== 'N/A')
+        resolvedTimeText = slotEnriched.timeText;
     }
     const formattedDateText = this.formatDateForMail(resolvedDateText);
     const formattedTimeText = this.formatTimeRangeForMail(resolvedTimeText);
@@ -283,11 +293,15 @@ export class ActivitiesAssignmentService {
     const noteText = isCancelled
       ? 'If this cancellation was not initiated by you, please contact our support team immediately.'
       : 'Please arrive 15 minutes early to check in and complete your safety briefing.';
-    const ctaHeading = isCancelled ? 'Ready to reschedule?' : 'Need directions?';
+    const ctaHeading = isCancelled
+      ? 'Ready to reschedule?'
+      : 'Need directions?';
     const ctaSubText = isCancelled
       ? "We'd love to have you back on the track. Book a new session anytime."
       : `We're at ${locationText} - find us on the map before you head out.`;
-    const ctaButtonText = isCancelled ? 'Contact Admin' : 'View Maps & Directions';
+    const ctaButtonText = isCancelled
+      ? 'Contact Admin'
+      : 'View Maps & Directions';
     const supportEmail =
       this.config.get<string>('SUPPORT_EMAIL') ||
       this.config.get<string>('CONTACT_ADMIN_EMAIL') ||
@@ -305,12 +319,16 @@ export class ActivitiesAssignmentService {
     let sentCount = 0;
     let failedCount = 0;
     let firstErrorReason = '';
-    this.logger.log('Starting activities-assignment mail send loop', this.context, {
-      templateVariant,
-      status,
-      recipientCount: recipients.length,
-      recipients: recipients.map((r) => r.email),
-    });
+    this.logger.log(
+      'Starting activities-assignment mail send loop',
+      this.context,
+      {
+        templateVariant,
+        status,
+        recipientCount: recipients.length,
+        recipients: recipients.map((r) => r.email),
+      },
+    );
 
     for (const recipient of recipients) {
       const badgeImageHtml = `
@@ -401,11 +419,15 @@ export class ActivitiesAssignmentService {
       };
 
       try {
-        this.logger.log('Sending activities-assignment mail to recipient', this.context, {
-          templateVariant,
-          status,
-          email: recipient.email,
-        });
+        this.logger.log(
+          'Sending activities-assignment mail to recipient',
+          this.context,
+          {
+            templateVariant,
+            status,
+            email: recipient.email,
+          },
+        );
         // eslint-disable-next-line no-await-in-loop
         const response = await axios.post(
           `${notificationServiceUrl}/api/notification/send`,
@@ -453,10 +475,14 @@ export class ActivitiesAssignmentService {
         sentCount,
         failedCount,
       };
-      this.logger.log('Completed activities-assignment mail dispatch', this.context, {
-        templateVariant,
-        ...result,
-      });
+      this.logger.log(
+        'Completed activities-assignment mail dispatch',
+        this.context,
+        {
+          templateVariant,
+          ...result,
+        },
+      );
       return result;
     }
 
@@ -469,10 +495,14 @@ export class ActivitiesAssignmentService {
         sentCount,
         failedCount,
       };
-      this.logger.warn('Completed activities-assignment mail dispatch with partial failure', this.context, {
-        templateVariant,
-        ...result,
-      });
+      this.logger.warn(
+        'Completed activities-assignment mail dispatch with partial failure',
+        this.context,
+        {
+          templateVariant,
+          ...result,
+        },
+      );
       return result;
     }
 
@@ -501,7 +531,9 @@ export class ActivitiesAssignmentService {
     createdData: Record<string, any>,
   ): string[] {
     const fromDtoItems = Array.isArray(dto?.items)
-      ? dto.items.map((i: any) => String(i?.guestId ?? '').trim()).filter(Boolean)
+      ? dto.items
+          .map((i: any) => String(i?.guestId ?? '').trim())
+          .filter(Boolean)
       : [];
     const fromCreatedItems = Array.isArray(createdData?.items)
       ? createdData.items
@@ -631,9 +663,13 @@ export class ActivitiesAssignmentService {
         }
       }
     } catch (error) {
-      this.logger.warn('Failed resolving fallback image for mail card', this.context, {
-        error: error instanceof Error ? error.message : String(error),
-      });
+      this.logger.warn(
+        'Failed resolving fallback image for mail card',
+        this.context,
+        {
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
     }
     return '';
   }
@@ -657,7 +693,8 @@ export class ActivitiesAssignmentService {
         : currentDateText || 'N/A';
       const start = String(slot.slotStartTime || '').trim();
       const end = String(slot.slotEndTime || '').trim();
-      const timeText = start && end ? `${start} - ${end}` : start || end || 'N/A';
+      const timeText =
+        start && end ? `${start} - ${end}` : start || end || 'N/A';
       return { dateText, timeText };
     } catch {
       return { dateText: currentDateText || 'N/A', timeText: 'N/A' };
@@ -684,7 +721,9 @@ export class ActivitiesAssignmentService {
       data as any,
     );
 
-    const normalizedStatus = String((dto as any)?.activityStatus || '').toUpperCase();
+    const normalizedStatus = String(
+      (dto as any)?.activityStatus || '',
+    ).toUpperCase();
     const normalizedAction = String((dto as any)?.action || '').toUpperCase();
     const normalizedComment = String(dto.comment || '').toUpperCase();
     const isCancelledUpdate =
@@ -901,14 +940,10 @@ export class ActivitiesAssignmentService {
 
       return payload;
     } catch (error) {
-      this.logger.warn(
-        'Failed to prepare delete mail payload',
-        this.context,
-        {
-          assignmentId,
-          error: error instanceof Error ? error.message : String(error),
-        },
-      );
+      this.logger.warn('Failed to prepare delete mail payload', this.context, {
+        assignmentId,
+        error: error instanceof Error ? error.message : String(error),
+      });
       return base;
     }
   }

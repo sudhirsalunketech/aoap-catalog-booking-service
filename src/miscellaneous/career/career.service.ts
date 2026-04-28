@@ -285,7 +285,7 @@ export class CareerService {
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
 
   <!-- Header -->
-  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+  <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
     <h2 style="margin:0; font-size:24px; font-weight:600;">Thank you for your application</h2>
   </div>
 
@@ -463,7 +463,7 @@ export class CareerService {
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
 
   <!-- Header -->
-  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+  <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
     <h2 style="margin:0; font-size:24px; font-weight:600;">New Career Application Received</h2>
     <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
       You have received a new career application from your website.
