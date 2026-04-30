@@ -1,5 +1,6 @@
 import { BookingSpecialRequestsController } from '@/booking/booking-special-requests.controller';
 import {
+  ActivitiesModule,
   BookingsModule,
   CartModule,
   GuestsModule,
@@ -38,6 +39,7 @@ import { BookingRequestsModule } from './booking-requests/booking-requests.modul
     AdminUpcomingBookingsModule,
     AdminTestimonialsModule,
     BookingRequestsModule,
+    ActivitiesModule,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // StaffUsersModule,
   ],

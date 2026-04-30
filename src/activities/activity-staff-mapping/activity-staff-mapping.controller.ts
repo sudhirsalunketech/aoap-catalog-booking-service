@@ -14,6 +14,7 @@ import {
   CreateActivityStaffMappingDto,
   FindActivityStaffMappingDto,
   UpdateActivityStaffMappingDto,
+  StatusEnum,
 } from '@aoap/aoap-data-layer';
 import {
   ApiBearerAuth,
@@ -24,7 +25,6 @@ import {
 } from '@nestjs/swagger';
 import { ActivityStaffMappingService } from './activity-staff-mapping.service';
 import type { Request } from 'express';
-import { ActivityStaffMappingStatusFilter } from '@aoap/aoap-data-layer';
 
 type AuthenticatedRequest = Request & {
   user?: {
@@ -64,9 +64,9 @@ export class ActivityStaffMappingController {
   @ApiQuery({
     name: 'status',
     required: false,
-    enum: ActivityStaffMappingStatusFilter,
+    enum: StatusEnum,
     description: 'Filter by status',
-    example: ActivityStaffMappingStatusFilter.ACTIVE,
+    example: StatusEnum.ACTIVE,
   })
   @ApiQuery({
     name: 'page',
