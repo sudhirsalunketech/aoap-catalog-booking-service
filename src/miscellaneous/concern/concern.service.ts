@@ -338,7 +338,7 @@ export class ConcernService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header { 
-              background-color: #8B4513; 
+              background-color: #F5A623; 
               color: #ffffff;
               padding: 30px 20px; 
               text-align: center;

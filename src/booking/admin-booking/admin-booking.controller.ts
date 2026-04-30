@@ -700,6 +700,18 @@ export class AdminBookingController {
     },
   })
   @ApiResponse({
+    status: 409,
+    description:
+      'Conflict - Unit already booked for selected date range in pending/payment/confirmed booking',
+    schema: {
+      example: {
+        statusCode: 409,
+        message: 'Unit already booked for selected date range',
+        error: 'Conflict',
+      },
+    },
+  })
+  @ApiResponse({
     status: 401,
     description: 'Unauthorized - Invalid or missing authentication token',
     schema: {
@@ -1102,8 +1114,8 @@ export class AdminBookingController {
   }
 
   @Get('list')
-  async getBookingList() {
-    return this.adminBookingService.getBookingsList();
+  async getActiveBookingList() {
+    return this.adminBookingService.getActiveBookingsList();
   }
 
   @Get(':bookingId/booking-guests')
