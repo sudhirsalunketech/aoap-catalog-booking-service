@@ -540,6 +540,18 @@ export class CartController {
     status: 404,
     description: 'Cart not found',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Conflict - Unit already booked for selected date range (pending/payment/confirmed booking exists)',
+    schema: {
+      example: {
+        statusCode: 409,
+        message: 'Unit already booked for selected date range',
+        error: 'Conflict',
+      },
+    },
+  })
   async createCheckoutSession(@Body() dto: CreateCheckoutSessionDto) {
     return await this.cartService.createCheckoutSession(dto);
   }
