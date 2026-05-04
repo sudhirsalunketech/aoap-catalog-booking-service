@@ -1,8 +1,10 @@
 import {
+  ActivitiesRepo,
   Booking,
   BookingDetailDto,
   BookingListFilterDto,
   BookingsRepo,
+  BookingStatusEnum,
   CreateBookingDto,
   PaymentRepo,
   PaymentResponseDto,
@@ -29,6 +31,7 @@ export class BookingService {
     private readonly paymentRepo: PaymentRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
+    private readonly activitiesRepo: ActivitiesRepo,
   ) {}
 
   async getAdminBookings(filters: BookingListFilterDto) {
@@ -354,7 +357,37 @@ export class BookingService {
       paymentOption: dto.paymentOption,
       userId,
     });
-    return this.paymentRepo.processPayment(dto, userId);
+
+    const result = await this.paymentRepo.processPayment(dto, userId);
+
+    // trigger only on completed+fully settled payment
+    const shouldAssignFood =
+      String(result.status).toUpperCase() === BookingStatusEnum.CONFIRMED &&
+      Number(result.remainingBalance || 0) <= 0 &&
+      !!result.bookingId;
+
+    if (shouldAssignFood) {
+      try {
+        await this.activitiesRepo.assignFoodActivityToBooking({
+          bookingId: String(result.bookingId),
+          createdBy: userId || 'system',
+        });
+
+        this.logger.log('Auto food assignment completed', this.context, {
+          bookingId: result.bookingId,
+        });
+      } catch (error) {
+        // keep payment success unaffected
+        this.logger.error(
+          'Auto food assignment failed after payment success',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { bookingId: result.bookingId },
+        );
+      }
+    }
+
+    return result;
   }
 
   async getBookingPayments(bookingId: string) {

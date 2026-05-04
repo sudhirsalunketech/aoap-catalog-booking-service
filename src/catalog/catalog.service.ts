@@ -608,6 +608,42 @@ export class ProductCatalogService {
 
   async updateProductCatalogUnits(dto: UpdateProductUnitsDto) {
     this.logger.log('Attempting to upsert product units...', this.context, dto);
+
+    const existingUnits = await this.productCatalogRepo.getUnitsByProduct(
+      dto.productId,
+    );
+    const existingUnitMap = new Map(
+      existingUnits.map((u) => [Number(u.unitId), u]),
+    );
+
+    for (const unit of dto.units) {
+      const existing = unit.unitId
+        ? existingUnitMap.get(Number(unit.unitId))
+        : undefined;
+      const existingImages = Array.isArray(existing?.images)
+        ? existing.images
+        : [];
+
+      const newImages = unit.images || [];
+      const deletedImages = unit.deletedImages || [];
+      let finalImages = Array.from(new Set([...existingImages, ...newImages]));
+
+      if (deletedImages.length > 0) {
+        await Promise.allSettled(
+          deletedImages.map(async (url: string) => {
+            const key = this.extractS3KeyFromUrl(url);
+            if (!key) return;
+            await this.s3.deleteObject(key);
+          }),
+        );
+
+        const deletedSet = new Set(deletedImages);
+        finalImages = finalImages.filter((url) => !deletedSet.has(url));
+      }
+
+      unit.images = finalImages;
+    }
+
     const updatedUnits = await this.productCatalogRepo.updateProductUnits(dto);
 
     const units = updatedUnits.map((u) => ({
@@ -622,6 +658,7 @@ export class ProductCatalogService {
     this.logger.log('Product units upserted successfully', this.context, {
       units: units.length,
     });
+
     return {
       success: true,
       message: 'Product units upserted successfully',
@@ -1211,6 +1248,58 @@ export class ProductCatalogService {
       data: {
         productImages: uniqueImages,
       },
+    };
+  }
+
+  async uploadProductUnitImages(files: Express.Multer.File[]) {
+    return this.uploadImagesToFolder(files, 'product-units');
+  }
+
+  // Helpers functions
+  private extractS3KeyFromUrl(url: string): string | null {
+    try {
+      if (url.includes('.amazonaws.com/'))
+        return url.split('.amazonaws.com/')[1];
+      if (url.startsWith('public/')) return url;
+      return new URL(url).pathname.substring(1);
+    } catch {
+      return null;
+    }
+  }
+
+  private async uploadImagesToFolder(
+    files: Express.Multer.File[],
+    folder: 'product-masters' | 'product-units',
+  ) {
+    this.logger.log('Attempting to upload images...', this.context, {
+      folder,
+      fileCount: files?.length || 0,
+    });
+
+    const uploadedUrls: string[] = [];
+
+    if (Array.isArray(files) && files.length > 0) {
+      for (const file of files) {
+        const parts = file.originalname?.split('.') || [];
+        const extension = parts[parts.length - 1] || 'jpg';
+        const key = `public/catalog/${folder}/${uuidv4()}.${extension}`;
+
+        this.logger.log('Uploading image...', this.context, { key });
+
+        const response = await this.s3.putObject(key, file.buffer);
+        uploadedUrls.push(response.url);
+      }
+    }
+
+    this.logger.log('Images uploaded successfully', this.context, {
+      folder,
+      uploadedCount: uploadedUrls.length,
+    });
+
+    return {
+      success: true,
+      message: 'Images uploaded successfully',
+      data: { uploadedUrls },
     };
   }
 }

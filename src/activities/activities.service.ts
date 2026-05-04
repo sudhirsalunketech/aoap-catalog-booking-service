@@ -8,6 +8,7 @@ import {
   BookingGuestsListQueryDto,
   CreateActivityDto,
   FindAllActivitiesDto,
+  FindAssignableActivities,
   removeAuditFields,
   S3Service,
   UpdateActivityDto,
@@ -66,6 +67,33 @@ export class ActivitiesService {
     return {
       success: true,
       message: 'Activities fetched successfully',
+      data: cleanedData,
+      total,
+    };
+  }
+
+  async getAllAssignableActivities(dto: FindAssignableActivities) {
+    this.logger.log('Fetching all assignable activities', this.context);
+
+    const result = await this.activitiesRepo.getAllAssignableActivities(dto);
+
+    const data = result.data || [];
+    const total = result.total || 0;
+
+    const cleanedData = removeAuditFields(data);
+
+    this.logger.log(
+      'Assignable activities fetched successfully',
+      this.context,
+      {
+        count: cleanedData?.length,
+        total: total,
+      },
+    );
+
+    return {
+      success: true,
+      message: 'Assignable activities fetched successfully',
       data: cleanedData,
       total,
     };
