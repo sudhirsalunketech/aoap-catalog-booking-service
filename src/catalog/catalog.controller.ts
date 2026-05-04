@@ -442,7 +442,7 @@ export class ProductCatalogController {
     return await this.catalogService.uploadImages(files);
   }
 
-  @Post('upload/images/units')
+  @Post('units/upload/images')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
   @ApiOperation({ summary: 'Upload product unit images to S3' })
   @ApiConsumes('multipart/form-data')
