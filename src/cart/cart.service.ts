@@ -386,13 +386,49 @@ export class CartService {
           .replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
 
+      const guestFullName = [dto.firstName, dto.lastName]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .join(' ');
+      const addressParts = [
+        dto.addressLine1,
+        dto.addressLine2,
+        [dto.city, dto.state].filter(Boolean).join(', '),
+        dto.postalCode,
+        dto.country,
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      const addressLine =
+        addressParts.length > 0 ? addressParts.join(', ') : '';
+      const guestDetailsRows: string[] = [];
+      if (guestFullName) {
+        guestDetailsRows.push(
+          `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase; width:32%;">Name</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(guestFullName)}</td></tr>`,
+        );
+      }
+      guestDetailsRows.push(
+        `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase;">Email</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(dto.email)}</td></tr>`,
+        `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase;">Phone</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(dto.phone)}</td></tr>`,
+      );
+      if (addressLine) {
+        guestDetailsRows.push(
+          `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase; vertical-align:top;">Address</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222; line-height:1.4;">${escapeHtmlText(addressLine)}</td></tr>`,
+        );
+      }
+      if (dto.dob) {
+        guestDetailsRows.push(
+          `<tr><td style="padding:6px 0; font-size:11px; color:#9ca3af; text-transform:uppercase;">Date of birth</td><td style="padding:6px 0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(dto.dob)}</td></tr>`,
+        );
+      }
+      const guestDetailsHtml = `<div style="border: 1px solid #ececec; border-radius: 6px; padding: 12px 14px; margin-bottom: 12px;">
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Guest details on file</p>
+                <table style="width: 100%; border-collapse: collapse;">${guestDetailsRows.join('')}</table>
+              </div>`;
+
       const stayDatesBannerHtml =
         cartItems.length > 1
-          ? `<div style="border: 1px solid #ececec; border-radius: 6px; padding: 11px 12px; margin-bottom: 9px; text-align: center;">
-              <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Your cart</p>
-              <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">${roomCount} accommodations</p>
-              <p style="margin: 6px 0 0 0; font-size: 12px; color: #7a7a7a; line-height: 1.4;">Check-in, check-out, and unit details for each stay are listed below.</p>
-            </div>`
+          ? ''
           : `<div style="border: 1px solid #ececec; border-radius: 6px; padding: 11px 12px; margin-bottom: 9px;">
               <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                 <tr>
@@ -476,14 +512,24 @@ export class CartService {
           ? Number(((taxAmount / roomCharges) * 100).toFixed(1))
           : 0;
 
+      const staySubjectSuffix =
+        roomCount <= 0
+          ? ''
+          : roomCount === 1
+            ? ' · 1 accommodation'
+            : ` · ${roomCount} accommodations`;
+      const emailSubject = `Guest Information Added to Cart${staySubjectSuffix}`;
+
       const emailContent = `
         <html>
           <body style="font-family: Arial, sans-serif; background-color: #efefef; margin: 0; padding: 16px; color: #2d2d2d;">
             <div style="max-width: 620px; margin: 0 auto; background: #ffffff; border: 1px solid #e7e7e7;">
               <div style="padding: 18px 22px;">
-                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Cart confirmation</p>
-                <h1 style="margin: 0; font-size: 47px; line-height: 1.03; font-weight: 700; color: #2b2b2b;">Your cart<br/>is <span style="color:#f5a623; font-style: italic;">updated.</span></h1>
-                <p style="margin: 11px 0 16px 0; font-size: 12px; color: #7a7a7a; line-height: 1.45;">Hello {{firstName}}, your guest details were added successfully. Please review your cart and complete payment.</p>
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Guest information</p>
+                <h1 style="margin: 0; font-size: 47px; line-height: 1.03; font-weight: 700; color: #2b2b2b;">Guest details<br/>were <span style="color:#f5a623; font-style: italic;">saved.</span></h1>
+                <p style="margin: 11px 0 16px 0; font-size: 12px; color: #7a7a7a; line-height: 1.45;">Hello {{firstName}}, your guest details were added successfully. Please review your selections and complete payment.</p>
+
+                {{guestDetailsHtml}}
 
                 {{stayDatesBannerHtml}}
 
@@ -542,10 +588,11 @@ export class CartService {
       const notificationPayload = {
         to: [dto.email],
         type: 'EMAIL',
-        subject: 'Guest Information Added to Cart',
+        subject: emailSubject,
         content: emailContent,
         keywords: {
           firstName: dto.firstName,
+          guestDetailsHtml,
           stayDatesBannerHtml,
           accommodationsListHtml,
           adults: String(adults || 0),

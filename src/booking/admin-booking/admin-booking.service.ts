@@ -1999,7 +1999,7 @@ export class AdminBookingService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header { 
-              background-color: #20B2AA; 
+              background-color: #F5A623; 
               color: #ffffff;
               padding: 30px 20px; 
               text-align: center;
@@ -2046,7 +2046,7 @@ export class AdminBookingService {
               text-align: center;
             }
             a {
-              color: #007bff;
+              color: #F5A623;
               text-decoration: none;
             }
             a:hover {
@@ -2233,7 +2233,7 @@ export class AdminBookingService {
           bookingDetail,
           guest,
         );
-        const subject = `New Booking Created - ${
+        const subject = `New Booking Created - Booking #${
           bookingDetail.bookingCode || bookingDetail.bookingId
         }`;
 
@@ -2253,7 +2253,7 @@ export class AdminBookingService {
               mobile: guest.mobile || '',
               status: bookingDetail.status || 'CONFIRMED',
             },
-            withGeneralTemplate: true,
+            withGeneralTemplate: false,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
             attachments: invoiceAttachmentUrl
               ? [
@@ -2303,7 +2303,7 @@ export class AdminBookingService {
             requestPayload: {
               to: [this.adminEmail],
               type: 'EMAIL',
-              subject: `New Booking Created - ${
+              subject: `New Booking Created - Booking #${
                 bookingDetail.bookingCode || bookingDetail.bookingId
               }`,
               hasContent: !!this.buildAdminBookingEmailContent(
@@ -2331,7 +2331,7 @@ export class AdminBookingService {
       bookingDetail,
       guest,
     );
-    const subject = `New Booking Created - ${
+    const subject = `New Booking Created - Booking #${
       bookingDetail.bookingCode || bookingDetail.bookingId
     }`;
 
@@ -2372,6 +2372,20 @@ export class AdminBookingService {
     });
 
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
+    const webBaseUrl =
+      this.config.get<string>('WEB_BASE_URL') ||
+      this.config.get<string>('FRONTEND_URL') ||
+      'http://localhost:3000';
+    const base = String(webBaseUrl).replace(/\/$/, '');
+    const rawLogo = String(
+      this.config.get<string>('AOAP_LOGO_PATH') ||
+        this.config.get<string>('AOAP_INVOICE_LOGO_PATH') ||
+        this.config.get<string>('EMAIL_LOGO_URL') ||
+        '',
+    ).trim();
+    const logoMailUrl = /^https?:\/\//i.test(rawLogo)
+      ? rawLogo
+      : `${base}/images/AOA-icon-blk-text-transparent.webp`;
     const checkInDate = bookingDetail.checkInDate
       ? new Date(bookingDetail.checkInDate).toLocaleDateString('en-US', {
           month: 'short',
@@ -2436,18 +2450,29 @@ export class AdminBookingService {
 
     return `
 <html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>New booking created</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;1,700&family=Poppins:ital,wght@0,400;0,600;0,700&display=swap" rel="stylesheet" />
+  </head>
   <body style="margin:0; padding:20px 14px; background-color:#F9FAFB; font-family:'Poppins','Montserrat',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif; color:#1f2937;">
     <div style="max-width:600px; margin:0 auto; background:#FFFFFF; border:1px solid #E5E7EB; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
       <div style="padding:20px 22px 24px;">
         <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:14px;">
           <tr>
-            <td style="vertical-align:middle; font-size:10px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">Admin booking notification</td>
+            <td style="vertical-align:middle;">
+              <img src="${esc(logoMailUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
+            </td>
             <td style="text-align:right; vertical-align:middle; font-size:11px; font-weight:600; color:#F59E0B; letter-spacing:0.02em; white-space:nowrap;">
               <span style="color:#F59E0B; font-size:12px; line-height:0; vertical-align:middle;">●</span> New Booking Created
             </td>
           </tr>
         </table>
 
+        <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">Booking notification</p>
         <h1 style="margin:0; font-size:32px; line-height:1.08; font-weight:700; color:#1f2937; letter-spacing:-0.03em;">
           New booking<br/>is <span style="color:#F59E0B; font-style:italic; font-weight:700;">created.</span>
         </h1>
@@ -2504,20 +2529,6 @@ export class AdminBookingService {
             </tr>
           </table>
         </div>
-
-        ${
-          unitsHtml
-            ? `<p style="margin:0 0 8px 0; font-size:9px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">Booking details</p>
-               <table role="presentation" style="width:100%; border-collapse:collapse; border:1px solid #E5E7EB; border-radius:8px; overflow:hidden; margin-bottom:14px;">
-                 <tr>
-                   <td style="padding:8px 10px; background:#FEF3C7; font-size:9px; letter-spacing:0.1em; color:#9ca3af; text-transform:uppercase;">Unit</td>
-                   <td style="padding:8px 10px; background:#FEF3C7; font-size:9px; letter-spacing:0.1em; color:#9ca3af; text-transform:uppercase;">Dates</td>
-                   <td style="padding:8px 10px; background:#FEF3C7; font-size:9px; letter-spacing:0.1em; color:#9ca3af; text-transform:uppercase; text-align:right;">Occupancy</td>
-                 </tr>
-                 ${unitsHtml}
-               </table>`
-            : ''
-        }
 
         <p style="margin:12px 0 0 0; font-size:10px; color:#6b7280; text-align:center;">
           Created at: ${esc(submissionDate)}<br/>

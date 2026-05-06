@@ -187,7 +187,7 @@ export function buildGuestBookingConfirmationEmailHtml(
     bookingDetail.bookingCode || bookingDetail.bookingId || '',
   );
 
-  let bookingDetailsUrl = `${base}/booking-details?booking-id=${encodeURIComponent(bookingIdStr)}`;
+  let bookingDetailsUrl = `${base}/booking-details?booking_code=${encodeURIComponent(bookingCodeForMail)}`;
   const detailsTmpl = config.get<string>('BOOKING_DETAILS_LINK')?.trim();
   if (detailsTmpl) {
     bookingDetailsUrl = detailsTmpl
@@ -233,12 +233,12 @@ export function buildGuestBookingConfirmationEmailHtml(
     : [];
   const firstUnit = unitsForContact[0] || {};
   const policyIn =
-    (firstUnit as any)?.policySnapshot?.checkInTime ||
+    (firstUnit as any)?.policySnapshot?.checkInTime ??
     (firstUnit as any)?.policy_snapshot?.checkInTime;
   const policyOut =
-    (firstUnit as any)?.policySnapshot?.checkOutTime ||
+    (firstUnit as any)?.policySnapshot?.checkOutTime ??
     (firstUnit as any)?.policy_snapshot?.checkOutTime;
-  const checkInTimeStr = formatPolicyTime(policyIn, '12:00 PM');
+  const checkInTimeStr = formatPolicyTime(policyIn, '3:00 PM');
   const checkOutTimeStr = formatPolicyTime(policyOut, '11:00 AM');
 
   const partySize =
@@ -316,27 +316,11 @@ export function buildGuestBookingConfirmationEmailHtml(
           .map((us) => {
             const u0 = us[0];
             const title = String(u0?.product?.name || 'Your accommodation');
-            const prodCode = String(
-              u0?.product?.productCode ||
-                u0?.product?.sku ||
-                u0?.product?.code ||
-                '',
-            ).trim();
             const detailsBody = productDetailsPrimaryForGroup(u0);
-            const codeRefHtml = prodCode
-              ? `<p style="margin:6px 0 0 0; font-size:8px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Reference code</p>
-                        <p style="margin:2px 0 0 0; font-size:10px; color:${mailTextMuted};">${esc(prodCode)}</p>`
+            const productDetailsBlockHtml = detailsBody
+              ? `<p style="margin:4px 0 0 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Product details</p>
+                        <p style="margin:2px 0 0 0; font-size:11px; font-weight:600; color:#4b5563; line-height:1.45;">${esc(detailsBody)}</p>`
               : '';
-            const productDetailsBlockHtml =
-              detailsBody || codeRefHtml
-                ? `<p style="margin:4px 0 0 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Product details</p>
-                        ${
-                          detailsBody
-                            ? `<p style="margin:2px 0 0 0; font-size:11px; font-weight:600; color:#4b5563; line-height:1.45;">${esc(detailsBody)}</p>`
-                            : ''
-                        }
-                        ${codeRefHtml}`
-                : '';
             const img = resolveUnitImageUrl(u0);
             const addr = resolveUnitAddressLine(u0);
             const mapsQuery = encodeURIComponent(addr || "America's Outdoor Adventure Park");
@@ -368,10 +352,19 @@ export function buildGuestBookingConfirmationEmailHtml(
                 const childrenCount = Math.max(0, Number(attr.child ?? 0));
                 const petsCount = Math.max(0, Number(attr.pet ?? 0));
                 const breakdown = `${adultsCount} Adult${adultsCount === 1 ? '' : 's'}, ${childrenCount} Child${childrenCount === 1 ? '' : 'ren'}, ${petsCount} Pet${petsCount === 1 ? '' : 's'}`;
+                const polIn =
+                  (u as any)?.policySnapshot?.checkInTime ??
+                  (u as any)?.policy_snapshot?.checkInTime;
+                const polOut =
+                  (u as any)?.policySnapshot?.checkOutTime ??
+                  (u as any)?.policy_snapshot?.checkOutTime;
+                const cabinCheckIn = formatPolicyTime(polIn, '3:00 PM');
+                const cabinCheckOut = formatPolicyTime(polOut, '11:00 AM');
+                const cabinTimesHtml = `<span style="display:block;margin-top:6px;font-size:11px;color:${mailTextMuted};line-height:1.4;">Check-in from ${esc(cabinCheckIn)} · Check-out by ${esc(cabinCheckOut)}</span>`;
                 const linePrice = resolveUnitLinePrice(u, bookingDetail, roomCharge);
                 return `<tr>
                       <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:600;">UNIT ${esc(unitLabel)}</td>
-                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextMuted};">${esc(breakdown)}</td>
+                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextMuted};">${esc(breakdown)}${cabinTimesHtml}</td>
                       <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:700; text-align:right;">${esc(moneyInvoice(linePrice))}</td>
                     </tr>`;
               })
@@ -435,8 +428,8 @@ export function buildGuestBookingConfirmationEmailHtml(
                     </td>
                   </tr>
                   <tr>
-                    <td style="padding:4px 0 8px; font-size:13px; text-align:center;">
-                      <a href="${esc(signWaiverUrl)}" style="color:${mailOrange}; font-weight:700; text-decoration:underline;">${esc(signWaiverLinkText)}</a>
+                    <td style="padding:8px 0 16px; text-align:center;">
+                      <a href="${esc(signWaiverUrl)}" style="display:inline-block; text-align:center; background:${mailOrange}; color:#fff; text-decoration:none; font-size:11px; font-weight:700; letter-spacing:0.06em; padding:12px 24px; border-radius:8px;">${esc(signWaiverLinkText)}</a>
                     </td>
                   </tr>`
                       : ''
