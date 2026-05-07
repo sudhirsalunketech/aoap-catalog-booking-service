@@ -442,6 +442,29 @@ export class ProductCatalogController {
     return await this.catalogService.uploadImages(files);
   }
 
+  @Post('units/upload/images')
+  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
+  @ApiOperation({ summary: 'Upload product unit images to S3' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        images: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Unit images uploaded successfully',
+  })
+  async uploadProductUnitImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return this.catalogService.uploadProductUnitImages(files);
+  }
+
   // Update product images - delete and update new images
   @Put('images')
   @ApiOperation({ summary: 'Update product images' })

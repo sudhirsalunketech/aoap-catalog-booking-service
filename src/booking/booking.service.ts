@@ -1,8 +1,10 @@
 import {
+  ActivitiesRepo,
   Booking,
   BookingDetailDto,
   BookingListFilterDto,
   BookingsRepo,
+  BookingStatusEnum,
   CreateBookingDto,
   PaymentRepo,
   PaymentResponseDto,
@@ -29,6 +31,7 @@ export class BookingService {
     private readonly paymentRepo: PaymentRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
+    private readonly activitiesRepo: ActivitiesRepo,
   ) {}
 
   async getAdminBookings(filters: BookingListFilterDto) {
@@ -123,6 +126,13 @@ export class BookingService {
           const notificationServiceUrl =
             this.config.get<string>('NOTIFICATION_URL') ||
             'http://localhost:9595';
+          const adminEmailsRaw =
+            this.config.get<string>('ADMIN_EMAIL') ||
+            'sudhir@odyssey-resorts.com';
+          const adminEmails = String(adminEmailsRaw)
+            .split(/[;,]/g)
+            .map((s) => s.trim())
+            .filter(Boolean);
 
           // Format dates for display
           const formatDateForDisplay = (date: Date | string) => {
@@ -266,6 +276,13 @@ export class BookingService {
               totalGuests: bookingDetail.totalGuests || 0,
             },
           };
+          const adminNotificationPayload =
+            adminEmails.length > 0
+              ? {
+                  ...notificationPayload,
+                  to: adminEmails,
+                }
+              : null;
 
           this.logger.log(
             'Sending booking confirmation notification in background...',
@@ -328,6 +345,43 @@ export class BookingService {
                 },
               );
             });
+
+          if (adminNotificationPayload) {
+            axios
+              .post(
+                `${notificationServiceUrl}/api/notification/send`,
+                adminNotificationPayload,
+                {
+                  timeout: 10000,
+                  headers: {
+                    'Content-Type': 'application/json',
+                  },
+                },
+              )
+              .then((response) => {
+                this.logger.log(
+                  'Admin booking confirmation notification sent successfully',
+                  this.context,
+                  {
+                    emails: adminEmails,
+                    bookingCode: bookingDetail.bookingCode,
+                    response: response.data,
+                  },
+                );
+              })
+              .catch((error: any) => {
+                this.logger.error(
+                  'Failed to send admin booking confirmation notification',
+                  error.stack || error.message,
+                  this.context,
+                  {
+                    emails: adminEmails,
+                    bookingCode: bookingDetail.bookingCode,
+                    error: error.message,
+                  },
+                );
+              });
+          }
         }
       }
     } catch (error) {
@@ -354,7 +408,37 @@ export class BookingService {
       paymentOption: dto.paymentOption,
       userId,
     });
-    return this.paymentRepo.processPayment(dto, userId);
+
+    const result = await this.paymentRepo.processPayment(dto, userId);
+
+    // trigger only on completed+fully settled payment
+    const shouldAssignFood =
+      String(result.status).toUpperCase() === BookingStatusEnum.CONFIRMED &&
+      Number(result.remainingBalance || 0) <= 0 &&
+      !!result.bookingId;
+
+    if (shouldAssignFood) {
+      try {
+        await this.activitiesRepo.assignFoodActivityToBooking({
+          bookingId: String(result.bookingId),
+          createdBy: userId || 'system',
+        });
+
+        this.logger.log('Auto food assignment completed', this.context, {
+          bookingId: result.bookingId,
+        });
+      } catch (error) {
+        // keep payment success unaffected
+        this.logger.error(
+          'Auto food assignment failed after payment success',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { bookingId: result.bookingId },
+        );
+      }
+    }
+
+    return result;
   }
 
   async getBookingPayments(bookingId: string) {

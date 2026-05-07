@@ -1,5 +1,8 @@
 import {
+  ActivitiesRepo,
+  ActivityAssignment,
   ActivityAssignmentRepo,
+  ActivitySlotsRepo,
   BookingGuestsRepo,
   CreateMultipleActivityAssignmentsDto,
   FindActivityAssignmentDataDto,
@@ -21,6 +24,7 @@ export class ActivitiesAssignmentService {
   constructor(
     private readonly logger: WinstonLogger,
     private readonly activityAssignmentRepo: ActivityAssignmentRepo,
+    private readonly activitiesRepo: ActivitiesRepo,
     private readonly bookingGuestsRepo: BookingGuestsRepo,
     private readonly config: ConfigService,
   ) {}
@@ -798,34 +802,125 @@ export class ActivitiesAssignmentService {
       { assignmentId, bookingId },
     );
 
-    // Fetch assignment + guest context BEFORE hard delete.
-    const deleteMailDto = await this.prepareDeleteMailPayload(
-      assignmentId,
-      bookingId,
-    );
+    const deletedActivityAssignment =
+      await this.activityAssignmentRepo.deleteActivityAssignment(
+        assignmentId,
+        bookingId,
+      );
 
-    await this.activityAssignmentRepo.deleteActivityAssignment(
-      assignmentId,
-      bookingId,
-    );
-
-    const mailStatus = await this.sendGuestActivityScheduledMail(
-      deleteMailDto as any,
-      deleteMailDto as any,
-      'cancelled',
-      'delete',
-    );
+    this.sendGuestActivityDeleteMail(deletedActivityAssignment);
 
     this.logger.log('Deleted activity assignment', this.context, {
       assignmentId,
-      mailStatus,
     });
 
     return {
       success: true,
       message: 'Activity assignment removed successfully',
-      mailStatus,
     };
+  }
+
+  private async sendGuestActivityDeleteMail(dto: ActivityAssignment) {
+    let payload: Record<string, any> = {
+      action: 'CANCELLED',
+      bookingId: dto.bookingId,
+    };
+
+    try {
+      const guest = await this.bookingGuestsRepo.findById(dto.guestId);
+      const activity = await this.activitiesRepo.getActivityById(
+        dto.activityId,
+      );
+      const slot = activity.slots?.find(
+        (slot) => String(slot.activitySlotId) === String(dto.activitySlotId),
+      );
+      const units = activity.product?.units || [];
+      const activityProduct = activity.product || undefined;
+      const activityUnit = units.length > 0 ? units[0] : undefined;
+
+      const guestName =
+        [guest?.firstName, guest?.lastName].filter(Boolean).join(' ').trim() ||
+        'Guest';
+      const slotStart = slot?.slotStartTime || '';
+      const slotEnd = slot?.slotEndTime || '';
+      const timeRange =
+        slotStart && slotEnd
+          ? `${slotStart} - ${slotEnd}`
+          : slotStart || slotEnd || '';
+
+      const unitImageUrl = Array.isArray(activityUnit?.images)
+        ? String(activityUnit.images[0] || '')
+        : '';
+      const productImageUrl = Array.isArray(activityProduct?.images)
+        ? String(activityProduct.images[0] || '')
+        : '';
+
+      const imageUrl = unitImageUrl || productImageUrl;
+
+      payload = {
+        ...payload,
+        activityAssignmentId: dto.activityAssignmentId,
+        guestId: dto.guestId,
+        bookingId: dto.bookingId,
+        activityId: dto.activityId,
+        activityDate: dto.activityDate,
+        activitySlotId: dto.activitySlotId,
+        productId: dto.productId,
+        unitId: dto.unitId,
+        comment: dto.comment,
+        guestEmail: guest?.email || '',
+        guestName,
+        firstName: guest?.firstName || '',
+        activityName: activityProduct?.name || 'Activity Slot',
+        productName: activityProduct?.name || 'Activity Slot',
+        unitImage: unitImageUrl,
+        unitImageUrl,
+        productImage: productImageUrl,
+        timeRange,
+        activityImageUrl: imageUrl,
+      };
+
+      if (!payload.guestEmail && payload.guestId) {
+        try {
+          const bookingGuest = await this.bookingGuestsRepo.findById(
+            String(payload.guestId),
+          );
+          if (bookingGuest?.email) {
+            payload.guestEmail = bookingGuest.email;
+          }
+          if (!payload.guestName) {
+            payload.guestName =
+              [bookingGuest?.firstName, bookingGuest?.lastName]
+                .filter(Boolean)
+                .join(' ')
+                .trim() || 'Guest';
+          }
+        } catch (error) {
+          this.logger.warn(
+            'Failed to enrich delete mail payload from booking guest repository',
+            this.context,
+            {
+              dto,
+              guestId: payload.guestId,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          );
+        }
+      }
+    } catch (error) {
+      this.logger.warn('Failed to prepare delete mail payload', this.context, {
+        dto,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    // async send guest delete activity mail in background
+    this.sendGuestActivityScheduledMail(
+      payload as any,
+      payload as any,
+      'cancelled',
+      'delete',
+    );
   }
 
   private async prepareDeleteMailPayload(
