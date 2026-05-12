@@ -6,6 +6,8 @@ import {
   HttpStatus,
   Post,
   Put,
+  Patch,
+  Param,
   BadRequestException,
   Query,
   UnauthorizedException,
@@ -14,6 +16,7 @@ import {
 import {
   ApiBody,
   ApiOperation,
+  ApiParam,
   ApiQuery,
   ApiResponse,
   ApiTags,
@@ -24,6 +27,7 @@ import {
   CreateBookingGuestDto,
   GuestsRepo,
   UpdateBookingGuestDto,
+  UpdateBookingGuestWaiverDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { AdminBookingGuestService } from './admin-booking-guest/admin-booking-guest.service';
@@ -198,7 +202,7 @@ export class BookingUnitGuestController {
   @ApiOperation({
     summary: 'Update a booking unit guest',
     description:
-      'Updates an existing booking guest by bookingGuestId. Optional fields: firstName, lastName, email, phone, type, isActive. updatedBy is set from the authenticated user if not provided.',
+      'Updates an existing booking guest by bookingGuestId. Optional fields: firstName, lastName, email, phone, type, isActive, waiverSigned. updatedBy is set from the authenticated user if not provided.',
   })
   @ApiBody({
     description: 'Booking guest ID and fields to update',
@@ -213,6 +217,7 @@ export class BookingUnitGuestController {
         phone: { type: 'string', example: '+1234567890' },
         type: { type: 'string', example: 'ADULT' },
         isActive: { type: 'boolean', example: true },
+        waiverSigned: { type: 'boolean', example: true },
         updatedBy: { type: 'string', example: 'Jane Doe' },
       },
     },
@@ -232,6 +237,43 @@ export class BookingUnitGuestController {
       dto.updatedBy = await this.resolveActorDisplay(guestId);
     }
     return this.adminBookingGuestService.updateBookingGuest(dto);
+  }
+
+  @Patch('guests/:bookingGuestId/waiver')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Update waiver signed status for a booking unit guest',
+    description:
+      'Sets booking.booking_guests.waiver_signed. Requires Bearer token; updatedBy defaults from the authenticated user.',
+  })
+  @ApiParam({
+    name: 'bookingGuestId',
+    description: 'Booking guest ID',
+    example: '1',
+  })
+  @ApiBody({ type: UpdateBookingGuestWaiverDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Waiver status updated',
+  })
+  @ApiResponse({ status: 401, description: 'User not identified from token' })
+  @ApiResponse({ status: 404, description: 'Booking guest not found' })
+  async updateBookingUnitGuestWaiver(
+    @Req() req: Request,
+    @Param('bookingGuestId') bookingGuestId: string,
+    @Body() body: UpdateBookingGuestWaiverDto,
+  ): Promise<BookingGuest> {
+    const guestId = this.getGuestIdFromBearerToken(req);
+    if (!guestId) {
+      throw new UnauthorizedException('User not identified from token');
+    }
+    const updatedBy =
+      body.updatedBy ?? (await this.resolveActorDisplay(guestId));
+    return this.adminBookingGuestService.updateBookingGuest({
+      bookingGuestId,
+      waiverSigned: body.waiverSigned,
+      updatedBy,
+    });
   }
 
   @Get('guests')
@@ -271,6 +313,7 @@ export class BookingUnitGuestController {
                 phone: '+1234567890',
                 type: 'ADULT',
                 isActive: true,
+                waiverSigned: false,
               },
             ],
           },
