@@ -1,12 +1,14 @@
 import { ApiTags } from '@nestjs/swagger';
-import { Body, Controller, Get, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Post, Put, Query, Res } from '@nestjs/common';
 import { AdminFrontDeskService } from './admin-front-desk.service';
 import {
+  ExportRequestDto,
   FindArrivalBookingsDto,
   FindDepartureBookingsDto,
   FindWhoIsInTheParkBookingsDto,
   UpdateFrontDeskBookingStatusDto,
 } from '@aoap/aoap-data-layer';
+import { type Response } from 'express';
 
 @ApiTags('Admin Front Desk')
 @Controller('admin/front-desk')
@@ -33,5 +35,65 @@ export class AdminFrontDeskController {
     @Body() dto: UpdateFrontDeskBookingStatusDto,
   ) {
     return this.adminfrontDeskService.updateFrontDeskBookingStatus(dto);
+  }
+
+  @Post('arrivals/export')
+  async exportArrivals(
+    @Query() query: FindArrivalBookingsDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.adminfrontDeskService.exportArrivals(
+      query,
+      body,
+    );
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
+  }
+
+  @Post('departures/export')
+  async exportDepartures(
+    @Query() query: FindDepartureBookingsDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.adminfrontDeskService.exportDepartures(
+      query,
+      body,
+    );
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
+  }
+
+  @Post('who-is-in-the-park/export')
+  async exportWhoIsInThePark(
+    @Query() query: FindWhoIsInTheParkBookingsDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.adminfrontDeskService.exportWhoIsInThePark(
+      query,
+      body,
+    );
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }
