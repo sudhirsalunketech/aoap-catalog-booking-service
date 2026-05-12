@@ -1,10 +1,11 @@
 import { ApiTags } from '@nestjs/swagger';
-import { Controller, Get, Query } from '@nestjs/common';
+import { Body, Controller, Get, Put, Query } from '@nestjs/common';
 import { AdminFrontDeskService } from './admin-front-desk.service';
 import {
   FindArrivalBookingsDto,
   FindDepartureBookingsDto,
   FindWhoIsInTheParkBookingsDto,
+  UpdateFrontDeskBookingStatusDto,
 } from '@aoap/aoap-data-layer';
 
 @ApiTags('Admin Front Desk')
@@ -25,5 +26,12 @@ export class AdminFrontDeskController {
   @Get('who-is-in-the-park')
   async getWhoIsInThePark(@Query() dto: FindWhoIsInTheParkBookingsDto) {
     return this.adminfrontDeskService.getWhoIsInThePark(dto);
+  }
+
+  @Put('update-status')
+  async updateFrontDeskBookingStatus(
+    @Body() dto: UpdateFrontDeskBookingStatusDto,
+  ) {
+    return this.adminfrontDeskService.updateFrontDeskBookingStatus(dto);
   }
 }

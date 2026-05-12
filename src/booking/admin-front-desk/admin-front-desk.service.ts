@@ -3,6 +3,7 @@ import {
   FindArrivalBookingsDto,
   FindDepartureBookingsDto,
   FindWhoIsInTheParkBookingsDto,
+  UpdateFrontDeskBookingStatusDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -88,6 +89,28 @@ export class AdminFrontDeskService {
       message: 'Found who is in the park bookings successfully!',
       data,
       total,
+    };
+  }
+
+  async updateFrontDeskBookingStatus(dto: UpdateFrontDeskBookingStatusDto) {
+    this.logger.log(
+      'Attempting to update front desk booking status...',
+      this.context,
+      {
+        dto,
+      },
+    );
+
+    const result = await this.bookingFrontDeskService.updateBookingStatus(dto);
+
+    this.logger.log('Updated booking(s) status successfully', this.context, {
+      dataCount: result?.length,
+    });
+
+    return {
+      success: true,
+      message: 'Updated booking(s) status successfully',
+      data: result,
     };
   }
 }
