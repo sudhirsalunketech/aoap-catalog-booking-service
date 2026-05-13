@@ -23,6 +23,8 @@ import {
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
   WinstonLogger,
+  CreateAdminHoldBookingDto,
+  BookingAdminHoldRepo,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -54,6 +56,7 @@ export class AdminBookingService {
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
     private readonly cartRepo: CartRepo,
+    private readonly bookingAdminHoldRepo: BookingAdminHoldRepo,
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
@@ -2767,6 +2770,19 @@ export class AdminBookingService {
       success: true,
       message: 'Found booking guests list successfully',
       data,
+    };
+  }
+
+  async createAdminHoldBooking(dto: CreateAdminHoldBookingDto){
+    this.logger.log('Attempting to create booking admin hold...', this.context);
+
+    await this.bookingAdminHoldRepo.createAdminHoldBooking(dto);
+
+    this.logger.log('Created admin hold booking successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Created admin hold booking successfully',
     };
   }
 }

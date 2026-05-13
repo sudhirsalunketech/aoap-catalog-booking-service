@@ -6,6 +6,7 @@ import {
   AdminUpdateBookingDto,
   Booking,
   CancelBookingDto,
+  CreateAdminHoldBookingDto,
   GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
@@ -1151,4 +1152,10 @@ export class AdminBookingController {
     );
     res.send(result.buffer);
   }
+
+  @Post('admin-hold')
+  async createAdminHoldBooking(@Body() dto: CreateAdminHoldBookingDto){
+    return this.adminBookingService.createAdminHoldBooking(dto);
+  }
+
 }
