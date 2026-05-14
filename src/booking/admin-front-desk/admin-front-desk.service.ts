@@ -1,7 +1,8 @@
 import {
-  Booking,
   BookingFrontDeskRepo,
   BookingStatusEnum,
+  BookingStatusRepo,
+  BookingUnit,
   ExportRepo,
   ExportRequestDto,
   FindArrivalBookingsDto,
@@ -21,7 +22,7 @@ type BookingExportData = {
   guest: string;
   email?: string;
   mobile?: string;
-  units: string;
+  unit: string;
   checkInDate: Date | null;
   checkOutDate: Date | null;
   totalGuests: number;
@@ -35,6 +36,7 @@ export class AdminFrontDeskService {
 
   constructor(
     private readonly bookingFrontDeskService: BookingFrontDeskRepo,
+    private readonly bookingStatusService: BookingStatusRepo,
     private readonly logger: WinstonLogger,
     private readonly exportService: ExportRepo,
   ) {}
@@ -123,7 +125,7 @@ export class AdminFrontDeskService {
       },
     );
 
-    const result = await this.bookingFrontDeskService.updateBookingStatus(dto);
+    const result = await this.bookingStatusService.updateBookingUnitStatus(dto);
 
     this.logger.log('Updated booking(s) status successfully', this.context, {
       dataCount: result?.length,
@@ -296,10 +298,12 @@ export class AdminFrontDeskService {
 
   // ====== Helpers data ======
 
-  private getBookingExportData(bookingsData: Booking[]) {
+  private getBookingExportData(bookingUnitsData: BookingUnit[]) {
     const cleanedData: BookingExportData[] = [];
 
-    for (const booking of bookingsData) {
+    for (const bookingUnit of bookingUnitsData) {
+      const booking = bookingUnit.booking;
+
       // Booking meta data
       const bookingCode = booking.bookingCode;
       const status: BookingStatusEnum = booking.status as BookingStatusEnum;
@@ -317,14 +321,8 @@ export class AdminFrontDeskService {
 
       // Units related data
       const unitNames: string[] = [];
-      const units = booking.units || [];
-
-      for (const unit of units) {
-        const unitName = unit.unit?.name?.trim();
-        if (unitName) {
-          unitNames.push(unitName);
-        }
-      }
+      if (bookingUnit.product?.name) unitNames.push(bookingUnit.product.name);
+      if (bookingUnit.unit?.name) unitNames.push(bookingUnit.unit.name);
 
       // Booking dates
       const checkInDate = booking.checkInDate;
@@ -344,7 +342,7 @@ export class AdminFrontDeskService {
         guest: joinBy(guestValues),
         email: guestEmail,
         mobile: guestMobile,
-        units: joinBy(unitNames, ','),
+        unit: joinBy(unitNames, ','),
         checkInDate,
         checkOutDate,
         totalGuests,

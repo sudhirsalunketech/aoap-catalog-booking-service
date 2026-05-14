@@ -25,6 +25,7 @@ import {
   WinstonLogger,
   CreateAdminHoldBookingDto,
   BookingAdminHoldRepo,
+  BookingStatusRepo,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -57,6 +58,7 @@ export class AdminBookingService {
     private readonly config: ConfigService,
     private readonly cartRepo: CartRepo,
     private readonly bookingAdminHoldRepo: BookingAdminHoldRepo,
+    private readonly bookingStatusService: BookingStatusRepo,
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
@@ -2571,27 +2573,20 @@ export class AdminBookingService {
    */
   async updateBookingStatus(dto: UpdateBookingStatusDto) {
     this.logger.log('Creating booking history record...', this.context, {
-      bookingId: dto.bookingId,
+      bookingIds: dto.bookingIds,
       notes: dto.notes,
       bookingStatus: dto.bookingStatus,
     });
 
     // update booking status
-    await this.bookingsRepo.updateBookingStatus({
-      bookingId: dto.bookingId,
-      bookingStatus: dto.bookingStatus,
-      notes: dto.notes,
-    });
-
-    // Create booking history record
-    await this.bookingsRepo.createBookingHistory({
-      bookingId: dto.bookingId,
+    await this.bookingStatusService.updateBookingStatus({
+      bookingIds: dto.bookingIds,
       bookingStatus: dto.bookingStatus,
       notes: dto.notes,
     });
 
     this.logger.log('Booking history record created', this.context, {
-      bookingId: dto.bookingId,
+      bookingIds: dto.bookingIds,
       bookingStatus: dto.bookingStatus,
       notes: dto.notes,
     });
