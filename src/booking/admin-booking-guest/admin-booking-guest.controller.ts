@@ -135,10 +135,14 @@ export class AdminBookingGuestController {
     @Param('bookingGuestId') bookingGuestId: string,
     @Body() body: UpdateBookingGuestWaiverDto,
   ): Promise<BookingGuest> {
-    this.logger.log('Updating booking guest waiver via admin', this.constructor.name, {
-      bookingGuestId,
-      waiverSigned: body.waiverSigned,
-    });
+    this.logger.log(
+      'Updating booking guest waiver via admin',
+      this.constructor.name,
+      {
+        bookingGuestId,
+        waiverSigned: body.waiverSigned,
+      },
+    );
 
     return await this.adminBookingGuestService.updateBookingGuest({
       bookingGuestId,

@@ -1154,8 +1154,7 @@ export class AdminBookingController {
   }
 
   @Post('admin-hold')
-  async createAdminHoldBooking(@Body() dto: CreateAdminHoldBookingDto){
+  async createAdminHoldBooking(@Body() dto: CreateAdminHoldBookingDto) {
     return this.adminBookingService.createAdminHoldBooking(dto);
   }
-
 }
