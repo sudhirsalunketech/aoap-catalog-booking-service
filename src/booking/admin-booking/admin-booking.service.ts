@@ -2433,7 +2433,9 @@ export class AdminBookingService {
         const startDate = unit.startDate
           ? formatDateForDisplay(unit.startDate)
           : 'N/A';
-        const endDate = unit.endDate ? formatDateForDisplay(unit.endDate) : 'N/A';
+        const endDate = unit.endDate
+          ? formatDateForDisplay(unit.endDate)
+          : 'N/A';
         const guestsCount = unit.guestsCount || 0;
         const quantity = unit.quantity || 1;
         const attr = unit.attribute ?? {};
@@ -2773,7 +2775,7 @@ export class AdminBookingService {
     };
   }
 
-  async createAdminHoldBooking(dto: CreateAdminHoldBookingDto){
+  async createAdminHoldBooking(dto: CreateAdminHoldBookingDto) {
     this.logger.log('Attempting to create booking admin hold...', this.context);
 
     await this.bookingAdminHoldRepo.createAdminHoldBooking(dto);
