@@ -127,6 +127,8 @@ export class ContactService {
         phoneNo: sub.phoneNo,
         email: sub.email,
         message: sub.message,
+        referralSource: sub.referralSource ?? null,
+        visitReason: sub.visitReason ?? null,
         smsConsent: sub.smsConsent,
         privacyConsent: sub.privacyConsent,
         status: sub.status,
@@ -165,6 +167,8 @@ export class ContactService {
           phoneNo: sub.phoneNo,
           email: sub.email,
           message: sub.message,
+          referralSource: sub.referralSource ?? null,
+          visitReason: sub.visitReason ?? null,
           smsConsent: sub.smsConsent,
           privacyConsent: sub.privacyConsent,
           status: sub.status,
@@ -303,6 +307,12 @@ export class ContactService {
               lastName: dto.lastName,
               phoneNo: dto.phoneNo,
               email: dto.email,
+              ...(dto.referralSource?.trim() && {
+                referralSource: dto.referralSource.trim(),
+              }),
+              ...(dto.visitReason?.trim() && {
+                visitReason: dto.visitReason.trim(),
+              }),
             },
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
@@ -443,10 +453,45 @@ export class ContactService {
     });
   }
 
+  private escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   /**
    * Build HTML email content for admin notification
    */
   private buildEmailContent(dto: SubmitContactDto): string {
+    const referral = dto.referralSource?.trim();
+    const visit = dto.visitReason?.trim();
+    const optionalFieldRows = [
+      referral
+        ? `
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Referral source:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${this.escapeHtml(referral)}
+        </td>
+      </tr>`
+        : '',
+      visit
+        ? `
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Visit reason:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${this.escapeHtml(visit)}
+        </td>
+      </tr>`
+        : '',
+    ].join('');
+
     const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
@@ -511,7 +556,7 @@ export class ContactService {
           </a>
         </td>
       </tr>
-
+      ${optionalFieldRows}
       <tr>
         <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
           Message:
