@@ -256,7 +256,9 @@ export class InvoicePdfHelper {
         width: number,
         suffix = '…',
       ): string => {
-        const raw = String(text ?? '').replace(/\s+/g, ' ').trim();
+        const raw = String(text ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (!raw) return '';
         if (doc.widthOfString(raw) <= width) return raw;
         const suf = suffix;
@@ -286,13 +288,16 @@ export class InvoicePdfHelper {
         while (lo < hi) {
           const mid = Math.ceil((lo + hi) / 2);
           const candidate = `${raw.slice(0, mid).trimEnd()}…`;
-          if (doc.heightOfString(candidate, { width: opts.width }) <= maxH) lo = mid;
+          if (doc.heightOfString(candidate, { width: opts.width }) <= maxH)
+            lo = mid;
           else hi = mid - 1;
         }
         return `${raw.slice(0, Math.max(0, lo)).trimEnd()}…`;
       };
       const fitOneLine = (text: string, width: number) => {
-        const raw = String(text ?? '').replace(/\s+/g, ' ').trim();
+        const raw = String(text ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (!raw) return { text: '', fontSize: 10 };
         const baseSize = 12;
         // Try shrinking down to min size before ellipsizing.
@@ -433,13 +438,11 @@ export class InvoicePdfHelper {
         if ((guestName || '').trim()) {
           doc.fillColor('#000000').font('Helvetica-Bold').fontSize(12);
           const fitted = fitOneLine(String(guestName), 200);
-          doc
-            .fontSize(fitted.fontSize)
-            .text(fitted.text, 355, fromNameY, {
-              width: 200,
-              align: 'right',
-              lineBreak: false,
-            });
+          doc.fontSize(fitted.fontSize).text(fitted.text, 355, fromNameY, {
+            width: 200,
+            align: 'right',
+            lineBreak: false,
+          });
           guestColumnBottom = Math.max(guestColumnBottom, fromNameY + 22);
         }
 

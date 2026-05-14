@@ -103,7 +103,8 @@ function resolveUnitLinePrice(
     }
   }
   const rs = unit?.rateSnapshot;
-  if (rs && typeof rs.totalMinPrice === 'number') return Number(rs.totalMinPrice);
+  if (rs && typeof rs.totalMinPrice === 'number')
+    return Number(rs.totalMinPrice);
   if (rs && typeof rs.lineTotal === 'number') return Number(rs.lineTotal);
   const units = bookingDetail?.units || [];
   const n = units.length;
@@ -187,7 +188,7 @@ export function buildGuestBookingConfirmationEmailHtml(
     bookingDetail.bookingCode || bookingDetail.bookingId || '',
   );
 
-  let bookingDetailsUrl = `${base}/booking-details?booking_code=${encodeURIComponent(bookingCodeForMail)}`;
+  let bookingDetailsUrl = `${base}/booking-details?booking-code=${encodeURIComponent(bookingCodeForMail)}`;
   const detailsTmpl = config.get<string>('BOOKING_DETAILS_LINK')?.trim();
   if (detailsTmpl) {
     bookingDetailsUrl = detailsTmpl
@@ -269,9 +270,7 @@ export function buildGuestBookingConfirmationEmailHtml(
   const currency = String(pricing.currency || 'USD').toUpperCase();
 
   const taxPercent =
-    roomCharge > 0
-      ? Number(((taxAmount / roomCharge) * 100).toFixed(1))
-      : 0;
+    roomCharge > 0 ? Number(((taxAmount / roomCharge) * 100).toFixed(1)) : 0;
 
   const moneyInvoice = (value: number) => {
     const n = Number(value || 0).toLocaleString('en-US', {
@@ -323,7 +322,9 @@ export function buildGuestBookingConfirmationEmailHtml(
               : '';
             const img = resolveUnitImageUrl(u0);
             const addr = resolveUnitAddressLine(u0);
-            const mapsQuery = encodeURIComponent(addr || "America's Outdoor Adventure Park");
+            const mapsQuery = encodeURIComponent(
+              addr || "America's Outdoor Adventure Park",
+            );
             const mapViewHtml =
               addr.trim().length > 0
                 ? `<a href="https://www.google.com/maps/search/?api=1&query=${mapsQuery}" style="color:${mailOrange}; font-weight:700; font-size:11px; text-decoration:none; letter-spacing:0.06em;">MAP VIEW</a>`
@@ -361,7 +362,11 @@ export function buildGuestBookingConfirmationEmailHtml(
                 const cabinCheckIn = formatPolicyTime(polIn, '3:00 PM');
                 const cabinCheckOut = formatPolicyTime(polOut, '11:00 AM');
                 const cabinTimesHtml = `<span style="display:block;margin-top:6px;font-size:11px;color:${mailTextMuted};line-height:1.4;">Check-in from ${esc(cabinCheckIn)} · Check-out by ${esc(cabinCheckOut)}</span>`;
-                const linePrice = resolveUnitLinePrice(u, bookingDetail, roomCharge);
+                const linePrice = resolveUnitLinePrice(
+                  u,
+                  bookingDetail,
+                  roomCharge,
+                );
                 return `<tr>
                       <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:600;">UNIT ${esc(unitLabel)}</td>
                       <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextMuted};">${esc(breakdown)}${cabinTimesHtml}</td>
@@ -446,11 +451,13 @@ export function buildGuestBookingConfirmationEmailHtml(
                 </table>`
       : '';
 
-  const statusLabel = isPaymentPending ? 'Payment Pending' : 'Booking Confirmed';
-  const topKicker = isPaymentPending ? 'Payment required' : 'Booking confirmation';
-  const titleMain = isPaymentPending
-    ? 'Complete payment'
-    : 'Your adventure';
+  const statusLabel = isPaymentPending
+    ? 'Payment Pending'
+    : 'Booking Confirmed';
+  const topKicker = isPaymentPending
+    ? 'Payment required'
+    : 'Booking confirmation';
+  const titleMain = isPaymentPending ? 'Complete payment' : 'Your adventure';
   const titleAccent = isPaymentPending ? 'to book your stay.' : 'confirmed.';
   const introText = isPaymentPending
     ? `Hello ${esc(firstName)}, one step left - complete your payment to confirm your stay at America's Outdoor Adventure Park.`
