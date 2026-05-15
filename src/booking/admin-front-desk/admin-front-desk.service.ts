@@ -11,7 +11,7 @@ import {
   joinBy,
   PaymentStatusEnum,
   PrepareExportOptions,
-  UpdateFrontDeskBookingStatusDto,
+  UpdateBookingUnitStatusDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
@@ -116,7 +116,7 @@ export class AdminFrontDeskService {
     };
   }
 
-  async updateFrontDeskBookingStatus(dto: UpdateFrontDeskBookingStatusDto) {
+  async updateFrontDeskBookingStatus(dto: UpdateBookingUnitStatusDto) {
     this.logger.log(
       'Attempting to update front desk booking status...',
       this.context,
@@ -306,7 +306,7 @@ export class AdminFrontDeskService {
 
       // Booking meta data
       const bookingCode = booking.bookingCode;
-      const status: BookingStatusEnum = booking.status as BookingStatusEnum;
+      const status: BookingStatusEnum = booking.status;
 
       // Guest related data
       const guestFirstName = booking.guest?.profile?.firstName;
