@@ -6,7 +6,7 @@ import {
   FindArrivalBookingsDto,
   FindDepartureBookingsDto,
   FindWhoIsInTheParkBookingsDto,
-  UpdateFrontDeskBookingStatusDto,
+  UpdateBookingUnitStatusDto,
 } from '@aoap/aoap-data-layer';
 import { type Response } from 'express';
 
@@ -31,9 +31,7 @@ export class AdminFrontDeskController {
   }
 
   @Put('update-status')
-  async updateFrontDeskBookingStatus(
-    @Body() dto: UpdateFrontDeskBookingStatusDto,
-  ) {
+  async updateFrontDeskBookingStatus(@Body() dto: UpdateBookingUnitStatusDto) {
     return this.adminfrontDeskService.updateFrontDeskBookingStatus(dto);
   }
 
