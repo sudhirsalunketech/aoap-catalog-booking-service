@@ -41,7 +41,7 @@ export class ContactController {
   @ApiOperation({
     summary: 'Submit contact form',
     description:
-      'Submit a contact form. The form collects first name, last name, phone number, email, message, and consent options. The data will be logged to a file and an email notification will be sent to the admin.',
+      'Submit a contact form. The form collects first name, last name, phone number, email, message, optional referral source and visit reason, and consent options. An email notification will be sent to the admin.',
   })
   @ApiBody({
     type: SubmitContactDto,
@@ -55,6 +55,8 @@ export class ContactController {
           phoneNo: '+11234567890',
           email: 'john.doe@example.com',
           message: 'I would like to know more about your services.',
+          referralSource: 'Social media',
+          visitReason: 'Planning a weekend trip',
           smsConsent: true,
           privacyConsent: true,
         },

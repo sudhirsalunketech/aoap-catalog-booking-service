@@ -240,7 +240,7 @@ export class BookingTestimonialService {
 
     return `
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:Arial,sans-serif; color:#333;">
-  <div style="background-color:#8B4513; color:#ffffff; padding:24px; text-align:center;">
+  <div style="background-color:#F5A623; color:#ffffff; padding:24px; text-align:center;">
     <h2 style="margin:0;">Booking Testimonial ${actionLabel}</h2>
   </div>
   <div style="padding:24px;">
@@ -289,7 +289,7 @@ export class BookingTestimonialService {
 
     return `
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:Arial,sans-serif; color:#333;">
-  <div style="background-color:#8B4513; color:#ffffff; padding:24px; text-align:center;">
+  <div style="background-color:#F5A623; color:#ffffff; padding:24px; text-align:center;">
     <h2 style="margin:0;">${title}</h2>
   </div>
   <div style="padding:24px;">

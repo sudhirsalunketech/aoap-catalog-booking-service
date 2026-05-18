@@ -46,6 +46,7 @@ export class AdminBookingGuestService {
         phone: bookingGuest.phone,
         type: bookingGuest.type,
         isActive: bookingGuest.isActive,
+        waiverSigned: bookingGuest.waiverSigned,
         createdAt: bookingGuest.createdAt,
         createdBy: bookingGuest.createdBy,
       });
@@ -77,7 +78,9 @@ export class AdminBookingGuestService {
         phone: dto.phone,
         type: dto.type,
         isActive: dto.isActive,
+        waiverSigned: dto.waiverSigned,
         updatedBy: dto.updatedBy,
+        bookingUnitId: dto.bookingUnitId,
       },
     });
 
@@ -93,6 +96,7 @@ export class AdminBookingGuestService {
         phone: bookingGuest.phone,
         type: bookingGuest.type,
         isActive: bookingGuest.isActive,
+        waiverSigned: bookingGuest.waiverSigned,
         updatedAt: bookingGuest.updatedAt,
         updatedBy: bookingGuest.updatedBy,
       });
@@ -141,6 +145,7 @@ export class AdminBookingGuestService {
         phone: bookingGuest.phone,
         type: bookingGuest.type,
         isActive: bookingGuest.isActive,
+        waiverSigned: bookingGuest.waiverSigned,
       });
 
       return bookingGuest;

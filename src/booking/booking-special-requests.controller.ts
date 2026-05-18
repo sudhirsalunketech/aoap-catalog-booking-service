@@ -442,13 +442,23 @@ export class BookingSpecialRequestsController {
     const productName =
       String((bookingDetail as any)?.units?.[0]?.product?.name || '').trim() ||
       'Booking';
+    const keywords = {
+      bookingCode,
+      productName,
+      guestName,
+      guestEmail: guestEmail || '-',
+      guestPhone: guestPhone || '-',
+      subject,
+      message,
+    };
 
     const adminContent = `
-<div style="max-width:700px; margin:20px auto; background:#fff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,.1); font-family:Arial,sans-serif; color:#333;">
-  <div style="background:#8B4513; color:#fff; padding:24px; text-align:center;">
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+  <div style="background:#F5A623; color:#fff; padding:24px; text-align:center;">
     <h2 style="margin:0;">New Special Request Submitted</h2>
   </div>
   <div style="padding:24px;">
+    <p style="margin:0 0 12px 0;">A guest submitted a special request for review.</p>
     <table style="width:100%; border-collapse:collapse;">
       <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa; width:210px;"><strong>Booking Code</strong></td><td style="padding:10px; border:1px solid #eee;">${bookingCode}</td></tr>
       <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Product</strong></td><td style="padding:10px; border:1px solid #eee;">${productName}</td></tr>
@@ -458,17 +468,18 @@ export class BookingSpecialRequestsController {
       <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Subject</strong></td><td style="padding:10px; border:1px solid #eee;">${subject}</td></tr>
       <tr><td style="padding:10px; border:1px solid #eee; background:#f8f9fa;"><strong>Message</strong></td><td style="padding:10px; border:1px solid #eee; white-space:pre-wrap;">${message}</td></tr>
     </table>
+    <p style="margin-top:16px; font-size:12px; color:#666;">Internal notification - automated message.</p>
   </div>
 </div>`;
 
     const clientContent = `
-<div style="max-width:700px; margin:20px auto; background:#fff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,.1); font-family:Arial,sans-serif; color:#333;">
-  <div style="background:#8B4513; color:#fff; padding:24px; text-align:center;">
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+  <div style="background:#F5A623; color:#fff; padding:24px; text-align:center;">
     <h2 style="margin:0;">Thank you for your special request</h2>
   </div>
   <div style="padding:24px;">
-    <p>Dear ${guestName},</p>
-    <p>We have received your request successfully. Our team will review and get back to you shortly.</p>
+    <p style="margin:0 0 15px 0;">Dear ${guestName},</p>
+    <p style="margin:0 0 15px 0;">We have received your request successfully. Our team will review and get back to you shortly.</p>
     <div style="margin-top:12px; border:1px solid #eee; border-radius:8px; overflow:hidden;">
       <div style="background:#f8f9fa; padding:10px 12px; font-weight:600;">Your Request</div>
       <table style="width:100%; border-collapse:collapse;">
@@ -478,7 +489,8 @@ export class BookingSpecialRequestsController {
         <tr><td style="padding:10px 12px; border-top:1px solid #eee; vertical-align:top;"><strong>Message</strong></td><td style="padding:10px 12px; border-top:1px solid #eee; white-space:pre-wrap;">${message}</td></tr>
       </table>
     </div>
-    <p style="margin-top:16px;">Thank you,<br/>AOAP Team</p>
+    <p style="margin:18px 0 0 0;">Thank you,<br/>AOAP Team</p>
+    <p style="margin:10px 0 0 0; font-size:12px; color:#777;">This is an automated confirmation - please do not reply directly to this email.</p>
   </div>
 </div>`;
 
@@ -493,6 +505,7 @@ export class BookingSpecialRequestsController {
             type: 'EMAIL',
             subject: `Special Request - ${productName} (${bookingCode})`,
             content: adminContent,
+            keywords,
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           }),
@@ -509,6 +522,7 @@ export class BookingSpecialRequestsController {
             type: 'EMAIL',
             subject: `We received your special request (${bookingCode})`,
             content: clientContent,
+            keywords,
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.CLIENT,
           }),

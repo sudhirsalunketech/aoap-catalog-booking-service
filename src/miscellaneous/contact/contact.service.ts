@@ -127,6 +127,8 @@ export class ContactService {
         phoneNo: sub.phoneNo,
         email: sub.email,
         message: sub.message,
+        referralSource: sub.referralSource ?? null,
+        visitReason: sub.visitReason ?? null,
         smsConsent: sub.smsConsent,
         privacyConsent: sub.privacyConsent,
         status: sub.status,
@@ -165,6 +167,8 @@ export class ContactService {
           phoneNo: sub.phoneNo,
           email: sub.email,
           message: sub.message,
+          referralSource: sub.referralSource ?? null,
+          visitReason: sub.visitReason ?? null,
           smsConsent: sub.smsConsent,
           privacyConsent: sub.privacyConsent,
           status: sub.status,
@@ -303,6 +307,12 @@ export class ContactService {
               lastName: dto.lastName,
               phoneNo: dto.phoneNo,
               email: dto.email,
+              ...(dto.referralSource?.trim() && {
+                referralSource: dto.referralSource.trim(),
+              }),
+              ...(dto.visitReason?.trim() && {
+                visitReason: dto.visitReason.trim(),
+              }),
             },
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
@@ -443,10 +453,45 @@ export class ContactService {
     });
   }
 
+  private escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   /**
    * Build HTML email content for admin notification
    */
   private buildEmailContent(dto: SubmitContactDto): string {
+    const referral = dto.referralSource?.trim();
+    const visit = dto.visitReason?.trim();
+    const optionalFieldRows = [
+      referral
+        ? `
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Referral source:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${this.escapeHtml(referral)}
+        </td>
+      </tr>`
+        : '',
+      visit
+        ? `
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Visit reason:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          ${this.escapeHtml(visit)}
+        </td>
+      </tr>`
+        : '',
+    ].join('');
+
     const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
@@ -461,7 +506,7 @@ export class ContactService {
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
 
   <!-- Header -->
-  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+  <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
     <h2 style="margin:0; font-size:24px; font-weight:600;">New Contact Form Submission</h2>
     <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
       You have received a new contact form submission from your website.
@@ -511,7 +556,7 @@ export class ContactService {
           </a>
         </td>
       </tr>
-
+      ${optionalFieldRows}
       <tr>
         <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
           Message:
@@ -575,7 +620,7 @@ export class ContactService {
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
 
   <!-- Header -->
-  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
+  <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
     <h2 style="margin:0; font-size:24px; font-weight:600;">Thank you for contacting us</h2>
   </div>
 

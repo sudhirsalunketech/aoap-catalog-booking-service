@@ -7,7 +7,9 @@ import {
   AdminCreateBookingDto,
   AdminUpdateBookingDto,
   Booking,
+  BookingDetailsRepo,
   BookingsRepo,
+  BookingStatusEnum,
   CancelBookingDto,
   CartRepo,
   Guest,
@@ -21,6 +23,9 @@ import {
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
   WinstonLogger,
+  CreateAdminHoldBookingDto,
+  BookingAdminHoldRepo,
+  BookingStatusRepo,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -34,6 +39,8 @@ import axios from 'axios';
 import fs from 'fs';
 import { DeepPartial } from 'typeorm';
 
+import { buildGuestBookingConfirmationEmailHtml } from './guest-booking-confirmation-email';
+
 @Injectable()
 export class AdminBookingService {
   private readonly context = AdminBookingService.name;
@@ -43,12 +50,15 @@ export class AdminBookingService {
   constructor(
     private readonly guestsRepo: GuestsRepo,
     private readonly bookingsRepo: BookingsRepo,
+    private readonly bookingDetailsRepo: BookingDetailsRepo,
     private readonly s3: S3Service,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // private readonly staffRepo: UsersServiceRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
     private readonly cartRepo: CartRepo,
+    private readonly bookingAdminHoldRepo: BookingAdminHoldRepo,
+    private readonly bookingStatusService: BookingStatusRepo,
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
@@ -492,6 +502,8 @@ export class AdminBookingService {
         firstName: profile?.firstName || 'N/A',
         lastName: profile?.lastName || 'N/A',
       },
+      withGeneralTemplate: true,
+      sendNotificationTo: NotificationSendTypeEnum.CLIENT,
     };
 
     // Admin notification payload
@@ -655,7 +667,7 @@ export class AdminBookingService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header {
-              background-color: #8B4513;
+              background-color: #F5A623;
               color: #ffffff;
               padding: 30px 20px;
               text-align: center;
@@ -1488,16 +1500,7 @@ export class AdminBookingService {
   ): Promise<Buffer> {
     const stripeCheckoutUrl =
       (await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined;
-    const defaultLogoPath =
-      '/home/sudhir-salunke/.cursor/projects/home-sudhir-salunke-aoap/assets/image-d65ce0dd-3672-4b49-ac6f-27f9d7d8a9f6.png';
-    const logoPath =
-      this.config.get<string>('AOAP_INVOICE_LOGO_PATH') || defaultLogoPath;
-    let logoBuffer: Buffer | null = null;
-    try {
-      logoBuffer = await fs.promises.readFile(logoPath);
-    } catch {
-      logoBuffer = null;
-    }
+    const logoBuffer = await this.loadInvoiceLogoBuffer();
 
     return InvoicePdfHelper.createBookingInvoicePdf({
       bookingDetail: {
@@ -1507,6 +1510,42 @@ export class AdminBookingService {
       guest,
       logoBuffer,
     });
+  }
+
+  private getDefaultInvoiceLogoUrl(): string {
+    const envFolder = this.getInvoiceS3EnvFolder();
+    // Stage can share dev logo bucket/object unless explicitly configured.
+    const bucket = envFolder === 'prod' ? 'aoap-prod' : 'aoap-dev';
+    return `https://${bucket}.s3.amazonaws.com/aoap-logo.png`;
+  }
+
+  private async loadInvoiceLogoBuffer(): Promise<Buffer | null> {
+    const configuredSource = (
+      this.config.get<string>('AOAP_LOGO_PATH') ||
+      this.config.get<string>('AOAP_INVOICE_LOGO_PATH') ||
+      ''
+    ).trim();
+    const source = configuredSource || this.getDefaultInvoiceLogoUrl();
+    if (!source) return null;
+
+    try {
+      if (/^https?:\/\//i.test(source)) {
+        const response = await axios.get<ArrayBuffer>(source, {
+          responseType: 'arraybuffer',
+          timeout: 15000,
+          validateStatus: (status) => status >= 200 && status < 300,
+        });
+        return Buffer.from(response.data);
+      }
+
+      return await fs.promises.readFile(source);
+    } catch (error: any) {
+      this.logger.warn(
+        `Invoice logo could not be loaded from ${source}: ${error?.message || error}`,
+        this.context,
+      );
+      return null;
+    }
   }
 
   private async resolveInvoicePaymentUrl(
@@ -1640,172 +1679,94 @@ export class AdminBookingService {
       return;
     }
 
-    // Format dates for display
-    const formatDateForDisplay = (date: Date | string) => {
-      if (!date) return 'N/A';
-      const d = new Date(date);
-      return d.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-      });
-    };
-
-    const formatDateShort = (date: Date | string) => {
-      if (!date) return 'N/A';
-      const d = new Date(date);
-      const day = d.getDate();
-      const month = d.getMonth() + 1;
-      const year = d.getFullYear();
-      return `${day}/${month}/${year}`;
-    };
-
-    const checkInDateFormatted = bookingDetail.checkInDate
-      ? formatDateForDisplay(bookingDetail.checkInDate)
-      : '';
-    const checkOutDateFormatted = bookingDetail.checkOutDate
-      ? formatDateForDisplay(bookingDetail.checkOutDate)
-      : '';
-    const checkInDateShort = bookingDetail.checkInDate
-      ? formatDateShort(bookingDetail.checkInDate)
-      : '';
-    const checkOutDateShort = bookingDetail.checkOutDate
-      ? formatDateShort(bookingDetail.checkOutDate)
-      : '';
-
-    // Build units HTML (with one product/unit image per card)
-    let unitsHtml = '';
-    if (bookingDetail.units && bookingDetail.units.length > 0) {
-      bookingDetail.units.forEach((unit: any) => {
-        const productName = unit.product?.name || 'Product';
-        const unitName = unit.unit?.name || unit.unit?.unitCode || 'Unit';
-        const startDate = unit.startDate
-          ? formatDateForDisplay(unit.startDate)
-          : 'N/A';
-        const endDate = unit.endDate
-          ? formatDateForDisplay(unit.endDate)
-          : 'N/A';
-        const guestsCount = unit.guestsCount || 0;
-        const quantity = unit.quantity || 1;
-        // Attribute per unit: adult, child, pet (order: adult, child, pet)
-        const attr = unit.attribute ?? {};
-        const attrParts: string[] = [];
-        if (attr.adult != null) attrParts.push(`adult: ${attr.adult}`);
-        if (attr.child != null) attrParts.push(`child: ${attr.child}`);
-        if (attr.pet != null) attrParts.push(`pet: ${attr.pet}`);
-        const attributeLine =
-          attrParts.length > 0
-            ? `<p style="margin: 8px 0; color: #555;"><strong>Guest Details:</strong> ${attrParts.join(', ')}</p>`
-            : '';
-        // First product/unit image: from productImages (DTO) or product.images/product.media
-        const firstImageUrl =
-          unit.productImages?.[0]?.url ??
-          (Array.isArray(unit.product?.images)
-            ? typeof unit.product.images[0] === 'string'
-              ? unit.product.images[0]
-              : unit.product.images[0]?.url
-            : null);
-        const imageHtml = firstImageUrl
-          ? `<img src="${firstImageUrl}" alt="${productName}" style="width: 100%; max-width: 320px; height: auto; border-radius: 8px; margin-bottom: 15px; display: block; object-fit: cover;" />`
-          : '';
-
-        unitsHtml += `
-          <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px; background-color: #ffffff;">
-            ${imageHtml}
-            <h3 style="color: #2c3e50; margin-top: 0; margin-bottom: 15px; font-size: 18px;">${productName}</h3>
-            <p style="margin: 8px 0; color: #555;"><strong>Unit:</strong> ${unitName}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Check-in Date:</strong> ${startDate}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Check-out Date:</strong> ${endDate}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Number of Guests:</strong> ${guestsCount}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Quantity:</strong> ${quantity}</p>
-            ${attributeLine}
-          </div>
-        `;
-      });
+    let effectiveInvoiceAttachmentUrl = invoiceAttachmentUrl;
+    let effectiveInvoiceFilename = invoiceFilename;
+    if (!effectiveInvoiceAttachmentUrl) {
+      try {
+        const invoice = await this.createAndStoreBookingInvoice(
+          bookingDetail,
+          guest,
+        );
+        effectiveInvoiceAttachmentUrl = invoice.invoiceAttachmentUrl;
+        effectiveInvoiceFilename = invoice.invoiceFilename;
+      } catch (error) {
+        this.logger.warn(
+          'Could not generate invoice attachment for booking notification',
+          this.context,
+          {
+            bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
+            error: error instanceof Error ? error.message : String(error),
+          },
+        );
+      }
     }
 
-    // Guest notification payload
+    const bookingCodeStr = String(
+      bookingDetail.bookingCode || bookingDetail.bookingId || '',
+    );
+    const statusUpper = String(bookingDetail?.status || '').toUpperCase();
+    const completedPayments = Array.isArray(bookingDetail?.payments)
+      ? bookingDetail.payments.filter(
+          (p: any) =>
+            String(p?.status || '').toUpperCase() === 'COMPLETED' &&
+            p?.isActive !== false,
+        )
+      : [];
+    const totalPaid = completedPayments.reduce(
+      (sum: number, p: any) => sum + Number(p?.amount || 0),
+      0,
+    );
+    const totalAmount = Number(
+      bookingDetail?.pricing?.totalAmount || bookingDetail?.totalAmount || 0,
+    );
+    const remainingBalanceRaw =
+      bookingDetail?.remainingBalance != null
+        ? Number(bookingDetail.remainingBalance)
+        : Math.max(0, totalAmount - totalPaid);
+    const isPaymentPending =
+      remainingBalanceRaw > 0.5 ||
+      ['PENDING', 'UNPAID', 'PARTIALLY_PAID'].includes(statusUpper);
+    const paymentUrl = isPaymentPending
+      ? await this.resolveInvoicePaymentUrl(bookingDetail)
+      : null;
+
+    const confirmationHtml = buildGuestBookingConfirmationEmailHtml(
+      this.config,
+      bookingDetail,
+      guest,
+      (bd, g) => this.resolveGuestDisplayName(bd, g),
+      {
+        isPaymentPending,
+        paymentUrl,
+      },
+    );
+
+    // Guest notification payload (AOAP-branded layout; matches payment-service confirmation styling)
     const guestNotificationPayload = {
       to: [guestEmail],
       bcc: concernConfig.notificationBcc,
       type: 'EMAIL',
-      subject: 'Booking Confirmation - Booking #{{bookingCode}}',
-      content: `
-        <html>
-          <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          </head>
-          <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333333; margin: 0; padding: 0; background-color: #f5f5f5;">
-            <div style="max-width: 600px; margin: 0 auto; padding: 0; background-color: #ffffff;">
-              <!-- Header -->
-              <div style="background-color: #ffffff; padding: 30px 20px; border-bottom: 1px solid #e0e0e0;">
-                <h1 style="color: #2c3e50; margin: 0; font-size: 28px; font-weight: 600;">Booking Confirmation</h1>
-              </div>
-              
-              <!-- Content -->
-              <div style="padding: 30px 20px;">
-                <p style="margin: 0 0 20px 0; font-size: 16px; color: #555555;">Hello {{guestName}},</p>
-                <p style="margin: 0 0 25px 0; font-size: 16px; color: #555555;">Your booking has been confirmed! Here are the details:</p>
-                
-                <!-- Booking Summary Box -->
-                <div style="background-color: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin: 25px 0;">
-                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Booking Code:</strong> <span style="color: #555555;">{{bookingCode}}</span></p>
-                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Status:</strong> <span style="color: #555555;">{{bookingStatus}}</span></p>
-                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Total Amount:</strong> <span style="color: #555555;">{{currency}} {{totalAmount}}</span></p>
-                  <p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Total Guests:</strong> <span style="color: #555555;">{{totalGuests}}</span></p>
-                  ${
-                    checkInDateFormatted
-                      ? `<p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Check-in Date:</strong> <span style="color: #555555;">${checkInDateShort}</span></p>`
-                      : ''
-                  }
-                  ${
-                    checkOutDateFormatted
-                      ? `<p style="margin: 10px 0; font-size: 15px; color: #333333;"><strong style="color: #2c3e50;">Check-out Date:</strong> <span style="color: #555555;">${checkOutDateShort}</span></p>`
-                      : ''
-                  }
-                </div>
-
-                <!-- Booking Details Section -->
-                <h2 style="color: #2c3e50; margin: 30px 0 20px 0; font-size: 20px; font-weight: 600;">Booking Details:</h2>
-                ${unitsHtml}
-
-                ${
-                  bookingDetail.specialRequests
-                    ? `<div style="background-color: #fff3cd; border: 1px solid #ffc107; border-radius: 8px; padding: 15px; margin: 25px 0;">
-                         <p style="margin: 0 0 10px 0; font-size: 15px; font-weight: 600; color: #856404;"><strong>Special Requests:</strong></p>
-                         <p style="margin: 0; font-size: 15px; color: #856404;">${bookingDetail.specialRequests}</p>
-                       </div>`
-                    : ''
-                }
-
-                <p style="margin: 30px 0 20px 0; font-size: 16px; color: #555555;">Thank you for your booking! We look forward to serving you.</p>
-                
-                <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e0e0e0;">
-                  <p style="margin: 0; font-size: 14px; color: #888888;">Best regards,<br>The Team</p>
-                </div>
-              </div>
-            </div>
-          </body>
-        </html>
-      `,
+      subject: isPaymentPending
+        ? `Complete Your Payment - Booking #${bookingCodeStr}`
+        : `Booking Confirmation - Booking #${bookingCodeStr}`,
+      content: confirmationHtml,
       keywords: {
-        guestName: guestName,
-        bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
+        guestName,
+        bookingCode: bookingCodeStr,
         bookingStatus: bookingDetail.status || 'CONFIRMED',
         totalAmount: bookingDetail.totalAmount?.toFixed(2) || '0.00',
         currency: bookingDetail.pricing?.currency || 'USD',
         totalGuests: bookingDetail.totalGuests || 0,
       },
-      withGeneralTemplate: true,
+      withGeneralTemplate: false,
       sendNotificationTo: NotificationSendTypeEnum.CLIENT,
-      attachments: invoiceAttachmentUrl
+      attachments: effectiveInvoiceAttachmentUrl
         ? [
             {
-              filename:
-                invoiceFilename ||
-                `INV-${bookingDetail.bookingCode || bookingDetail.bookingId}.pdf`,
-              url: invoiceAttachmentUrl,
+              filename: effectiveInvoiceFilename
+                ? effectiveInvoiceFilename
+                : `INV-${bookingDetail.bookingCode || bookingDetail.bookingId}.pdf`,
+              url: effectiveInvoiceAttachmentUrl,
               contentType: 'application/pdf',
             },
           ]
@@ -1858,8 +1819,8 @@ export class AdminBookingService {
     this.sendAdminBookingNotification(
       bookingDetail,
       guest,
-      invoiceAttachmentUrl,
-      invoiceFilename,
+      effectiveInvoiceAttachmentUrl,
+      effectiveInvoiceFilename,
     ).catch((error) => {
       this.logger.error(
         'Failed to send admin booking notification',
@@ -2043,7 +2004,7 @@ export class AdminBookingService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header { 
-              background-color: #20B2AA; 
+              background-color: #F5A623; 
               color: #ffffff;
               padding: 30px 20px; 
               text-align: center;
@@ -2090,7 +2051,7 @@ export class AdminBookingService {
               text-align: center;
             }
             a {
-              color: #007bff;
+              color: #F5A623;
               text-decoration: none;
             }
             a:hover {
@@ -2277,7 +2238,7 @@ export class AdminBookingService {
           bookingDetail,
           guest,
         );
-        const subject = `New Booking Created - ${
+        const subject = `New Booking Created - Booking #${
           bookingDetail.bookingCode || bookingDetail.bookingId
         }`;
 
@@ -2297,7 +2258,7 @@ export class AdminBookingService {
               mobile: guest.mobile || '',
               status: bookingDetail.status || 'CONFIRMED',
             },
-            withGeneralTemplate: true,
+            withGeneralTemplate: false,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
             attachments: invoiceAttachmentUrl
               ? [
@@ -2347,7 +2308,7 @@ export class AdminBookingService {
             requestPayload: {
               to: [this.adminEmail],
               type: 'EMAIL',
-              subject: `New Booking Created - ${
+              subject: `New Booking Created - Booking #${
                 bookingDetail.bookingCode || bookingDetail.bookingId
               }`,
               hasContent: !!this.buildAdminBookingEmailContent(
@@ -2375,7 +2336,7 @@ export class AdminBookingService {
       bookingDetail,
       guest,
     );
-    const subject = `New Booking Created - ${
+    const subject = `New Booking Created - Booking #${
       bookingDetail.bookingCode || bookingDetail.bookingId
     }`;
 
@@ -2398,6 +2359,13 @@ export class AdminBookingService {
     bookingDetail: any,
     guest: Guest,
   ): string {
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
     const submissionDate = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
@@ -2409,31 +2377,42 @@ export class AdminBookingService {
     });
 
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
-
+    const webBaseUrl =
+      this.config.get<string>('WEB_BASE_URL') ||
+      this.config.get<string>('FRONTEND_URL') ||
+      'http://localhost:3000';
+    const base = String(webBaseUrl).replace(/\/$/, '');
+    const rawLogo = String(
+      this.config.get<string>('AOAP_LOGO_PATH') ||
+        this.config.get<string>('AOAP_INVOICE_LOGO_PATH') ||
+        this.config.get<string>('EMAIL_LOGO_URL') ||
+        '',
+    ).trim();
+    const logoMailUrl = /^https?:\/\//i.test(rawLogo)
+      ? rawLogo
+      : `${base}/images/AOA-icon-blk-text-transparent.webp`;
     const checkInDate = bookingDetail.checkInDate
       ? new Date(bookingDetail.checkInDate).toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: '2-digit',
+          month: 'short',
           day: '2-digit',
+          year: 'numeric',
         })
-      : 'N/A';
-
+      : '-';
     const checkOutDate = bookingDetail.checkOutDate
       ? new Date(bookingDetail.checkOutDate).toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: '2-digit',
+          month: 'short',
           day: '2-digit',
+          year: 'numeric',
         })
-      : 'N/A';
+      : '-';
 
     const totalAmount =
       bookingDetail.totalAmount != null
-        ? bookingDetail.totalAmount.toFixed(2)
+        ? Number(bookingDetail.totalAmount).toFixed(2)
         : '0.00';
     const currency = bookingDetail.pricing?.currency || 'USD';
     const totalGuests = bookingDetail.totalGuests || 0;
 
-    // Build units HTML (product, unit, package, image, dates, guests)
     const formatDateForDisplay = (date: Date | string) => {
       if (!date) return 'N/A';
       const d = new Date(date);
@@ -2444,14 +2423,15 @@ export class AdminBookingService {
       });
     };
 
-    let unitsHtml = '';
-    const unitNames: string[] = [];
-    if (bookingDetail.units && bookingDetail.units.length > 0) {
-      bookingDetail.units.forEach((unit: any) => {
+    const units = Array.isArray(bookingDetail.units) ? bookingDetail.units : [];
+    const unitNames = units
+      .map((u: any) => String(u?.unit?.name || u?.unit?.unitCode || '').trim())
+      .filter(Boolean);
+
+    const unitsHtml = units
+      .map((unit: any) => {
         const productName = unit.product?.name || 'Product';
         const unitName = unit.unit?.name || unit.unit?.unitCode || 'Unit';
-        unitNames.push(unitName);
-        const packageName = unit.package?.name || unit.packageName || '';
         const startDate = unit.startDate
           ? formatDateForDisplay(unit.startDate)
           : 'N/A';
@@ -2465,173 +2445,106 @@ export class AdminBookingService {
         if (attr.adult != null) attrParts.push(`adult: ${attr.adult}`);
         if (attr.child != null) attrParts.push(`child: ${attr.child}`);
         if (attr.pet != null) attrParts.push(`pet: ${attr.pet}`);
-        const attributeLine =
-          attrParts.length > 0
-            ? `<p style="margin: 8px 0; color: #555;"><strong>Guest Details:</strong> ${attrParts.join(', ')}</p>`
-            : '';
-
-        // Collect all product images for horizontal scroll
-        const imageUrls: string[] = [];
-        if (Array.isArray(unit.productImages)) {
-          unit.productImages.forEach((img: any) => {
-            if (img?.url) imageUrls.push(img.url);
-          });
-        }
-        if (Array.isArray(unit.product?.images)) {
-          unit.product.images.forEach((img: any) => {
-            if (typeof img === 'string' && img) {
-              imageUrls.push(img);
-            } else if (img?.url) {
-              imageUrls.push(img.url);
-            }
-          });
-        }
-        const uniqueImageUrls = [...new Set(imageUrls)];
-        const imagesHtml =
-          uniqueImageUrls.length > 0
-            ? `<div style="overflow-x:auto; white-space:nowrap; margin-bottom:15px;">
-              ${uniqueImageUrls
-                .map(
-                  (url) =>
-                    `<img src="${url}" alt="${productName}" style="width: 100%; max-width: 260px; height: auto; border-radius: 8px; margin-right: 10px; display: inline-block; object-fit: cover;" />`,
-                )
-                .join('')}
-            </div>`
-            : '';
-
-        const packageLine = packageName
-          ? `<p style="margin: 8px 0; color: #555;"><strong>Package:</strong> ${packageName}</p>`
-          : '';
-
-        unitsHtml += `
-          <div style="border: 1px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px; background-color: #ffffff;">
-            ${imagesHtml}
-            <h3 style="color: #2c3e50; margin-top: 0; margin-bottom: 15px; font-size: 18px;">${productName}</h3>
-            <p style="margin: 8px 0; color: #555;"><strong>Unit:</strong> ${unitName}</p>
-            ${packageLine}
-            <p style="margin: 8px 0; color: #555;"><strong>Check-in Date:</strong> ${startDate}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Check-out Date:</strong> ${endDate}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Number of Guests:</strong> ${guestsCount}</p>
-            <p style="margin: 8px 0; color: #555;"><strong>Quantity:</strong> ${quantity}</p>
-            ${attributeLine}
-          </div>
-        `;
-      });
-    }
+        const attrLine = attrParts.length ? ` | ${attrParts.join(', ')}` : '';
+        return `
+          <tr>
+            <td style="padding:10px; border-top:1px solid #E5E7EB; font-size:12px; color:#1f2937; font-weight:600;">${esc(productName)} - ${esc(unitName)}</td>
+            <td style="padding:10px; border-top:1px solid #E5E7EB; font-size:12px; color:#6b7280;">${esc(startDate)} to ${esc(endDate)}</td>
+            <td style="padding:10px; border-top:1px solid #E5E7EB; font-size:12px; color:#1f2937; text-align:right;">${guestsCount} guest(s), qty ${quantity}${esc(attrLine)}</td>
+          </tr>`;
+      })
+      .join('');
 
     return `
-<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>New booking created</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;1,700&family=Poppins:ital,wght@0,400;0,600;0,700&display=swap" rel="stylesheet" />
+  </head>
+  <body style="margin:0; padding:20px 14px; background-color:#F9FAFB; font-family:'Poppins','Montserrat',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,Helvetica,sans-serif; color:#1f2937;">
+    <div style="max-width:600px; margin:0 auto; background:#FFFFFF; border:1px solid #E5E7EB; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+      <div style="padding:20px 22px 24px;">
+        <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:14px;">
+          <tr>
+            <td style="vertical-align:middle;">
+              <img src="${esc(logoMailUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
+            </td>
+            <td style="text-align:right; vertical-align:middle; font-size:11px; font-weight:600; color:#F59E0B; letter-spacing:0.02em; white-space:nowrap;">
+              <span style="color:#F59E0B; font-size:12px; line-height:0; vertical-align:middle;">●</span> New Booking Created
+            </td>
+          </tr>
+        </table>
 
-  <!-- Header -->
-  <div style="background-color:#8B4513; color:#ffffff; padding:30px 20px; text-align:center;">
-    <h2 style="margin:0; font-size:24px; font-weight:600;">New Booking Created</h2>
-    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
-      A new booking has been created in the system.
-    </p>
-  </div>
+        <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">Booking notification</p>
+        <h1 style="margin:0; font-size:32px; line-height:1.08; font-weight:700; color:#1f2937; letter-spacing:-0.03em;">
+          New booking<br/>is <span style="color:#F59E0B; font-style:italic; font-weight:700;">created.</span>
+        </h1>
+        <p style="margin:12px 0 16px 0; font-size:13px; color:#6b7280; line-height:1.55;">
+          A booking was created from admin panel. Review the booking snapshot below.
+        </p>
 
-  <!-- Content -->
-  <div style="padding:30px;">
+        <div style="background:#FEF3C7; border-radius:8px; padding:12px 16px; margin-bottom:12px; border:1px solid #E5E7EB;">
+          <table role="presentation" style="width:100%; border-collapse:collapse;">
+            <tr>
+              <td style="padding:0; vertical-align:middle;">
+                <p style="margin:0; font-size:9px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">Booking code</p>
+              </td>
+              <td style="padding:0; text-align:right; vertical-align:middle;">
+                <p style="margin:0; font-size:15px; font-weight:700; letter-spacing:0.06em; color:#1f2937; text-transform:uppercase;">${esc(bookingDetail.bookingCode || bookingDetail.bookingId || '')}</p>
+              </td>
+            </tr>
+          </table>
+        </div>
 
-    <table style="width:100%; border-collapse:collapse; margin:0 0 25px 0;">
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057; width:250px;">
-          Booking Code:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          <strong>${bookingDetail.bookingCode || bookingDetail.bookingId}</strong>
-        </td>
-      </tr>
+        <div style="border:1px solid #E5E7EB; border-radius:8px; padding:12px 14px; margin-bottom:14px; background:#FFFFFF;">
+          <table role="presentation" style="width:100%; border-collapse:collapse;">
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280;">Guest</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; font-weight:700;">${esc(guestName)}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Email</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(guest.email || 'N/A')}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Mobile</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(guest.mobile || 'N/A')}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Stay</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(checkInDate)} to ${esc(checkOutDate)}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Units</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(unitNames.length ? [...new Set(unitNames)].join(', ') : 'N/A')}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Guests</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${totalGuests}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Total</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB; font-weight:700;">${esc(currency)} ${esc(totalAmount)}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Status</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(bookingDetail.status || 'CONFIRMED')}</td>
+            </tr>
+          </table>
+        </div>
 
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Guest Name:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          <strong>${guestName}</strong>
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Guest Email:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          <a href="mailto:${guest.email}" style="color:#007bff; text-decoration:none;">
-            ${guest.email}
-          </a>
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Guest Mobile:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          <a href="tel:${guest.mobile}" style="color:#007bff; text-decoration:none;">
-            ${guest.mobile || 'N/A'}
-          </a>
-        </td>
-      </tr>
-      ${
-        unitNames.length
-          ? `
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Units:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          ${[...new Set(unitNames)].join(', ')}
-        </td>
-      </tr>`
-          : ''
-      }
-        <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Total Guests:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          ${totalGuests}
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Total Amount:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          ${currency} ${totalAmount}
-        </td>
-      </tr>
-
-      <tr>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
-          Status:
-        </td>
-        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
-          ${bookingDetail.status || 'CONFIRMED'}
-        </td>
-      </tr>
-    </table>
-
-    ${
-      unitsHtml
-        ? `<h3 style="color:#2c3e50; margin: 10px 0 15px 0; font-size:20px; font-weight:600;">Booking Details</h3>
-           ${unitsHtml}`
-        : ''
-    }
-
-    <!-- Footer -->
-    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
-      <p style="margin:0;">Created at: ${submissionDate}</p>
-      <p style="margin-top:10px; font-style:italic;">
-        <strong>Note:</strong> This is an automated notification from the admin booking system.
-      </p>
+        <p style="margin:12px 0 0 0; font-size:10px; color:#6b7280; text-align:center;">
+          Created at: ${esc(submissionDate)}<br/>
+          This is an automated notification from the admin booking system.
+        </p>
+      </div>
     </div>
-
-  </div>
-
-</div>
+  </body>
+</html>
     `;
   }
 
@@ -2660,27 +2573,20 @@ export class AdminBookingService {
    */
   async updateBookingStatus(dto: UpdateBookingStatusDto) {
     this.logger.log('Creating booking history record...', this.context, {
-      bookingId: dto.bookingId,
+      bookingIds: dto.bookingIds,
       notes: dto.notes,
       bookingStatus: dto.bookingStatus,
     });
 
     // update booking status
-    await this.bookingsRepo.updateBookingStatus({
-      bookingId: dto.bookingId,
-      bookingStatus: dto.bookingStatus,
-      notes: dto.notes,
-    });
-
-    // Create booking history record
-    await this.bookingsRepo.createBookingHistory({
-      bookingId: dto.bookingId,
+    await this.bookingStatusService.updateBookingStatus({
+      bookingIds: dto.bookingIds,
       bookingStatus: dto.bookingStatus,
       notes: dto.notes,
     });
 
     this.logger.log('Booking history record created', this.context, {
-      bookingId: dto.bookingId,
+      bookingIds: dto.bookingIds,
       bookingStatus: dto.bookingStatus,
       notes: dto.notes,
     });
@@ -2828,6 +2734,52 @@ export class AdminBookingService {
     return {
       booking: bookingDetail,
       guest: guestSummary,
+    };
+  }
+
+  async getActiveBookingsList() {
+    this.logger.log('Attempting to find bookings list...', this.context);
+
+    const data = await this.bookingDetailsRepo.getBookingsList({
+      bookingStatus: [
+        BookingStatusEnum.CONFIRMED,
+        BookingStatusEnum.CHECKED_IN,
+      ],
+    });
+
+    this.logger.log('Found bookings list successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Found bookings list successfully',
+      data,
+    };
+  }
+
+  async getBookingGuestsList(bookingId: string) {
+    this.logger.log('Attempting to find booking guests list...', this.context);
+
+    const data = await this.bookingDetailsRepo.getBookingGuestsList(bookingId);
+
+    this.logger.log('Found booking guests list successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Found booking guests list successfully',
+      data,
+    };
+  }
+
+  async createAdminHoldBooking(dto: CreateAdminHoldBookingDto) {
+    this.logger.log('Attempting to create booking admin hold...', this.context);
+
+    await this.bookingAdminHoldRepo.createAdminHoldBooking(dto);
+
+    this.logger.log('Created admin hold booking successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Created admin hold booking successfully',
     };
   }
 }

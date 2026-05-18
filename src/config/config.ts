@@ -15,9 +15,12 @@ export const fileUploadConfig = {
   maxImages: envInt('MAX_IMAGES', 10),
 };
 
-export const bookingConfig = {
-  maxGuests: envInt('MAX_GUESTS', 16),
-};
+/** Keys in `system_config` (enabled rows) for booking party limits. */
+export const BOOKING_SYSTEM_CONFIG_KEYS = {
+  maxGuests: 'BUSINESS.BOOKING.MAX_GUESTS',
+  maxChildren: 'BUSINESS.BOOKING.MAX_CHILDREN',
+  maxPets: 'BUSINESS.BOOKING.MAX_PETS',
+} as const;
 
 export const concernConfig = {
   adminEmail: env('ADMIN_EMAIL', defaultAdminEmail),

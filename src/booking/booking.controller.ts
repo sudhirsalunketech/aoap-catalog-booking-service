@@ -23,19 +23,21 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiProduces,
   ApiProperty,
   ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { IsNotEmpty, IsString } from 'class-validator';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 
 /** DTO for request body that only needs booking code (e.g. generate-lock-code). */
 class BookingLockCodeDto {
@@ -71,12 +73,15 @@ export class BookingController {
     private readonly logger: WinstonLogger,
   ) {}
 
-  /** Guest ID from JWT user, x-aoap-sub / x-guest-id headers, or Bearer token payload. */
-  private resolveGuestIdFromRequest(
+  /**
+   * Guest ID from JWT user, x-aoap-sub / x-guest-id headers, or Bearer token payload.
+   * Returns undefined when the caller is anonymous (no login / no guest headers).
+   */
+  private tryResolveGuestIdFromRequest(
     req: Request & {
       user?: { sub?: string | number; userId?: string | number };
     },
-  ): string {
+  ): string | undefined {
     const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
     const rawGuestIdHeader =
       req.headers['x-aoap-sub'] ??
@@ -119,6 +124,16 @@ export class BookingController {
       }
     }
 
+    return guestId;
+  }
+
+  /** Same as tryResolveGuestIdFromRequest but requires a logged-in guest. */
+  private resolveGuestIdFromRequest(
+    req: Request & {
+      user?: { sub?: string | number; userId?: string | number };
+    },
+  ): string {
+    const guestId = this.tryResolveGuestIdFromRequest(req);
     if (!guestId) {
       this.logger.error(
         'Authenticated user or guestId not found on request',
@@ -1464,16 +1479,11 @@ export class BookingController {
     return this.bookingService.getBookingDetailByCode(code);
   }
 
-  @Get([
-    'confirmation-details/:bookingIdOrCode',
-    'booking-confirmation-details/:bookingIdOrCode',
-    // keep the original requested (misspelled) route too
-    'booking-confermtion-detiles/:bookingIdOrCode',
-  ])
+  @Get(['confirmation-details/:bookingIdOrCode'])
   @ApiOperation({
     summary: 'Get booking confirmation details by booking ID or code',
     description:
-      'Returns booking details only when the booking is active and status is CONFIRMED. Otherwise returns a warning message.',
+      'Returns full booking details only when the booking is active, status is CONFIRMED, and payment is not blocking (latest payment not PENDING or FAILED; if there are no payment rows yet, booking must not still be PENDING). If payment is pending or failed, returns a warning with a specific message and no booking data.',
   })
   @ApiParam({
     name: 'bookingIdOrCode',
@@ -1505,6 +1515,20 @@ export class BookingController {
             message: 'No such booking details available',
           },
         },
+        {
+          example: {
+            status: 'warning',
+            message:
+              'Your payment is still pending. Booking confirmation will be available once payment completes successfully.',
+          },
+        },
+        {
+          example: {
+            status: 'warning',
+            message:
+              'Payment was unsuccessful. Please complete payment to view your booking confirmation.',
+          },
+        },
       ],
     },
   })
@@ -1512,6 +1536,49 @@ export class BookingController {
     @Param('bookingIdOrCode') bookingIdOrCode: string,
   ) {
     return this.bookingService.getBookingConfirmationDetails(bookingIdOrCode);
+  }
+
+  @Get('invoice/:bookingIdOrCode')
+  @ApiOperation({
+    summary: 'Download booking invoice PDF',
+    description:
+      'Uses the same on-the-fly invoice generation flow as /api/admin/booking/invoice-test/:bookingCode and streams the generated PDF. Accepts booking ID or booking code.',
+  })
+  @ApiParam({
+    name: 'bookingIdOrCode',
+    description:
+      'Booking ID (numeric string) or 6-character alphanumeric booking code',
+    examples: {
+      bookingId: { summary: 'Booking ID', value: '123456789' },
+      bookingCode: { summary: 'Booking code', value: 'A1B2C3' },
+    },
+  })
+  @ApiProduces('application/pdf')
+  @ApiResponse({
+    status: 200,
+    description: 'PDF attachment (generated on-the-fly)',
+  })
+  @ApiResponse({ status: 404, description: 'Booking not found' })
+  async downloadBookingInvoice(
+    @Param('bookingIdOrCode') bookingIdOrCode: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const raw = String(bookingIdOrCode ?? '').trim();
+    const isBookingCode = /^[A-Z0-9]{6}$/i.test(raw);
+    const bookingCode = isBookingCode
+      ? raw
+      : (await this.bookingService.getBookingDetail(raw)).bookingCode || raw;
+    const result =
+      await this.adminBookingService.generateBookingInvoiceTempByCode(
+        bookingCode,
+      );
+
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
   }
 
   @Get(':identifier')
@@ -1540,6 +1607,8 @@ export class BookingController {
         status: 'CONFIRMED',
         checkInDate: '2025-12-07',
         checkOutDate: '2025-12-10',
+        checkInTime: '03:00 PM',
+        checkOutTime: '11:00 AM',
         totalAmount: 1150.0,
         totalGuests: 4,
         guestCountBreakdown: {
@@ -1556,8 +1625,10 @@ export class BookingController {
             bookingUnitId: '101',
             productId: '3',
             unitId: '3',
-            startDate: '2025-12-07',
-            endDate: '2025-12-10',
+            startDate: '2025-12-07T15:00:00.000Z',
+            endDate: '2025-12-10T11:00:00.000Z',
+            checkInTime: '03:00 PM',
+            checkOutTime: '11:00 AM',
             guestsCount: 4,
             quantity: 1,
             durationUnit: 'day',
@@ -1571,8 +1642,8 @@ export class BookingController {
             },
             policySnapshot: {
               policyId: '123',
-              checkInTime: '15:00',
-              checkOutTime: '11:00',
+              checkInTime: '03:00 PM',
+              checkOutTime: '11:00 AM',
               petsAllowed: false,
               wheelchairAccessible: true,
             },
