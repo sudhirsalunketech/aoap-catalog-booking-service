@@ -6,6 +6,7 @@ import {
   CartRepo,
   CartShareDto,
   CartShareResponseDto,
+  CartSharingGuestListItemDto,
   CreateCheckoutSessionDto,
   DeleteCartItemDto,
   DeleteCartShareDto,
@@ -95,8 +96,8 @@ export class CartService {
                       <p>{{addedByName}} has added items to your shared cart.</p>
                       <p>You can view the updated cart to see the new items.</p>
                       <br>
-                      <p>Best regards,<br>The Team</p>
-                    </div>
+                      <p>Best regards,<br>The AOAP Team</p>
+                    </div>  
                   </body>
                 </html>
               `,
@@ -161,7 +162,7 @@ export class CartService {
                       <p>You have successfully added items to the shared cart.</p>
                       <p>The cart owner ({{ownerName}}) has been notified.</p>
                       <br>
-                      <p>Best regards,<br>The Team</p>
+                      <p>Best regards,<br>The AOAP Team</p>
                     </div>
                   </body>
                 </html>
@@ -289,11 +290,20 @@ export class CartService {
         ? cartSnapshot.items.filter((item: any) => item?.isActive !== false)
         : [];
       const firstItem = cartItems[0];
-      const attr = firstItem?.attribute || {};
-      const adults =
-        Number(attr.adult ?? 0) || Number(firstItem?.guestsCount ?? 0) || 1;
-      const children = Number(attr.child ?? 0);
-      const pets = Number(attr.pet ?? 0);
+      let adults = 0;
+      let children = 0;
+      let pets = 0;
+      for (const item of cartItems) {
+        const a = item?.attribute || {};
+        const itemAdults =
+          Number(a.adult ?? 0) || Number(item?.guestsCount ?? 0) || 0;
+        adults += itemAdults;
+        children += Number(a.child ?? 0);
+        pets += Number(a.pet ?? 0);
+      }
+      if (adults === 0 && cartItems.length > 0) {
+        adults = 1;
+      }
 
       const listingDatePart = (v: unknown): string => {
         if (!v) return '';
@@ -359,10 +369,6 @@ export class CartService {
       const checkInDate = formatCartDate(firstItem?.startDate);
       const checkOutDate = formatCartDate(firstItem?.endDate);
       const stayNights = Number(firstItem?.stayNights || 0);
-      const totalGuests = cartItems.reduce(
-        (sum: number, item: any) => sum + Number(item?.guestsCount || 0),
-        0,
-      );
       const roomCount = cartItems.length || 1;
       const roomCharges = Number(pricing?.subtotal || 0);
       const memberDiscount = Number(pricing?.discountAmount || 0);
@@ -371,12 +377,112 @@ export class CartService {
       const totalCharged = Number(pricing?.totalAmount || 0);
       const currency = pricing?.currency || 'USD';
       const currencySymbol = currency === 'USD' ? '$' : `${currency} `;
-      const accommodationTitle = firstItem?.productName || 'Accommodation';
-      const unitType = firstItem?.unitName || firstItem?.unitCode || 'Unit';
-      const accommodationAddress =
-        firstItem?.productDescription || "America's Outdoor Adventure Park";
-      const accommodationImage = firstItem?.productImage || '';
       const supportPhone = this.config.get<string>('SUPPORT_PHONE_NO') || '';
+
+      const escapeHtmlText = (value: unknown) =>
+        String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+
+      const guestFullName = [dto.firstName, dto.lastName]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean)
+        .join(' ');
+      const addressParts = [
+        dto.addressLine1,
+        dto.addressLine2,
+        [dto.city, dto.state].filter(Boolean).join(', '),
+        dto.postalCode,
+        dto.country,
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      const addressLine =
+        addressParts.length > 0 ? addressParts.join(', ') : '';
+      const guestDetailsRows: string[] = [];
+      if (guestFullName) {
+        guestDetailsRows.push(
+          `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase; width:32%;">Name</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(guestFullName)}</td></tr>`,
+        );
+      }
+      guestDetailsRows.push(
+        `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase;">Email</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(dto.email)}</td></tr>`,
+        `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase;">Phone</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(dto.phone)}</td></tr>`,
+      );
+      if (addressLine) {
+        guestDetailsRows.push(
+          `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:11px; color:#9ca3af; text-transform:uppercase; vertical-align:top;">Address</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px; font-weight:600; color:#222; line-height:1.4;">${escapeHtmlText(addressLine)}</td></tr>`,
+        );
+      }
+      if (dto.dob) {
+        guestDetailsRows.push(
+          `<tr><td style="padding:6px 0; font-size:11px; color:#9ca3af; text-transform:uppercase;">Date of birth</td><td style="padding:6px 0; font-size:13px; font-weight:600; color:#222;">${escapeHtmlText(dto.dob)}</td></tr>`,
+        );
+      }
+      const guestDetailsHtml = `<div style="border: 1px solid #ececec; border-radius: 6px; padding: 12px 14px; margin-bottom: 12px;">
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Guest details on file</p>
+                <table style="width: 100%; border-collapse: collapse;">${guestDetailsRows.join('')}</table>
+              </div>`;
+
+      const stayDatesBannerHtml =
+        cartItems.length > 1
+          ? ''
+          : `<div style="border: 1px solid #ececec; border-radius: 6px; padding: 11px 12px; margin-bottom: 9px;">
+              <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                <tr>
+                  <td style="width: 44%; padding: 0 6px 0 0; vertical-align: top;">
+                    <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Check-in</p>
+                    <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">${checkInDate}</p>
+                  </td>
+                  <td style="width: 12%; text-align:center; vertical-align: middle;">
+                    <span style="display:inline-block; background:#f5a623; color:#fff; font-size:10px; font-weight:700; padding:4px 8px; border-radius:999px;">${stayNights} nights</span>
+                  </td>
+                  <td style="width: 44%; padding: 0 0 0 6px; text-align: right; vertical-align: top;">
+                    <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Check-out</p>
+                    <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">${checkOutDate}</p>
+                  </td>
+                </tr>
+              </table>
+            </div>`;
+
+      const accommodationsListHtml = (() => {
+        if (cartItems.length === 0) {
+          return '<p style="margin:0 0 10px 0; font-size: 12px; color: #7a7a7a;">No accommodation line items in this cart.</p>';
+        }
+        return cartItems
+          .map((item: any, index: number) => {
+            const title = escapeHtmlText(item?.productName || 'Accommodation');
+            const address = escapeHtmlText(
+              item?.productDescription || "America's Outdoor Adventure Park",
+            );
+            const unit = escapeHtmlText(
+              item?.unitName || item?.unitCode || 'Unit',
+            );
+            const imageRaw = String(item?.productImage || '');
+            const imageSrc = escapeHtmlText(imageRaw);
+            const itemCheckIn = formatCartDate(item?.startDate);
+            const itemCheckOut = formatCartDate(item?.endDate);
+            const itemNights = Number(item?.stayNights || 0);
+            const ordinal =
+              cartItems.length > 1
+                ? `<span style="font-size:12px; font-weight:600; color:#9ca3af;">(${index + 1} of ${cartItems.length}) </span>`
+                : '';
+            return `<table role="presentation" style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
+              <tr>
+                <td style="width: 88px; vertical-align: top;"><img src="${imageSrc}" alt="Accommodation" style="width: 78px; height: 54px; object-fit: cover; border:1px solid #ececec; border-radius: 2px;" /></td>
+                <td style="vertical-align: top;">
+                  <p style="margin: 0; font-size: 20px; font-weight: 700; color: #2a2a2a; line-height:1.1;">${ordinal}${title}</p>
+                  <p style="margin: 4px 0 0 0; font-size: 11px; color: #6b6b6b; line-height:1.35;">Check-in ${itemCheckIn} · Check-out ${itemCheckOut} · ${itemNights} night(s)</p>
+                  <p style="margin: 3px 0 0 0; font-size: 11px; color: #8b8b8b; line-height:1.35;">${address}</p>
+                  <p style="margin: 5px 0 0 0; font-size: 11px; font-weight: 700; color: #f5a623; text-transform: uppercase;">UNIT : ${unit}</p>
+                </td>
+              </tr>
+            </table>`;
+          })
+          .join('');
+      })();
 
       if (!cartSnapshot?.sessionToken) {
         this.logger.warn(
@@ -406,44 +512,29 @@ export class CartService {
           ? Number(((taxAmount / roomCharges) * 100).toFixed(1))
           : 0;
 
+      const staySubjectSuffix =
+        roomCount <= 0
+          ? ''
+          : roomCount === 1
+            ? ' · 1 accommodation'
+            : ` · ${roomCount} accommodations`;
+      const emailSubject = `Guest Information Added to Cart${staySubjectSuffix}`;
+
       const emailContent = `
         <html>
           <body style="font-family: Arial, sans-serif; background-color: #efefef; margin: 0; padding: 16px; color: #2d2d2d;">
             <div style="max-width: 620px; margin: 0 auto; background: #ffffff; border: 1px solid #e7e7e7;">
               <div style="padding: 18px 22px;">
-                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Booking confirmation</p>
-                <h1 style="margin: 0; font-size: 47px; line-height: 1.03; font-weight: 700; color: #2b2b2b;">Your cart<br/>is <span style="color:#f5a623; font-style: italic;">updated.</span></h1>
-                <p style="margin: 11px 0 16px 0; font-size: 12px; color: #7a7a7a; line-height: 1.45;">Hello {{firstName}}, your guest details were added successfully. Please review your cart and complete payment.</p>
+                <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Guest information</p>
+                <h1 style="margin: 0; font-size: 47px; line-height: 1.03; font-weight: 700; color: #2b2b2b;">Guest details<br/>were <span style="color:#f5a623; font-style: italic;">saved.</span></h1>
+                <p style="margin: 11px 0 16px 0; font-size: 12px; color: #7a7a7a; line-height: 1.45;">Hello {{firstName}}, your guest details were added successfully. Please review your selections and complete payment.</p>
 
-                <div style="border: 1px solid #ececec; border-radius: 6px; padding: 11px 12px; margin-bottom: 9px;">
-                  <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
-                    <tr>
-                      <td style="width: 44%; padding: 0 6px 0 0; vertical-align: top;">
-                        <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Check-in</p>
-                        <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">{{checkInDate}}</p>
-                      </td>
-                      <td style="width: 12%; text-align:center; vertical-align: middle;">
-                        <span style="display:inline-block; background:#f5a623; color:#fff; font-size:10px; font-weight:700; padding:4px 8px; border-radius:999px;">{{stayNights}} nights</span>
-                      </td>
-                      <td style="width: 44%; padding: 0 0 0 6px; text-align: right; vertical-align: top;">
-                        <p style="margin: 0; font-size: 9px; color: #9ca3af; text-transform: uppercase;">Check-out</p>
-                        <p style="margin: 4px 0 0 0; font-size: 18px; font-weight: 700; color: #222;">{{checkOutDate}}</p>
-                      </td>
-                    </tr>
-                  </table>
-                </div>
+                {{guestDetailsHtml}}
+
+                {{stayDatesBannerHtml}}
 
                 <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Your accommodation</p>
-                <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px;">
-                  <tr>
-                    <td style="width: 88px; vertical-align: top;"><img src="{{accommodationImage}}" alt="Accommodation" style="width: 78px; height: 54px; object-fit: cover; border:1px solid #ececec; border-radius: 2px;" /></td>
-                    <td style="vertical-align: top;">
-                      <p style="margin: 0; font-size: 20px; font-weight: 700; color: #2a2a2a; line-height:1.1;">{{accommodationTitle}}</p>
-                      <p style="margin: 3px 0 0 0; font-size: 11px; color: #8b8b8b; line-height:1.35;">{{accommodationAddress}}</p>
-                      <p style="margin: 5px 0 0 0; font-size: 11px; font-weight: 700; color: #f5a623; text-transform: uppercase;">UNIT : {{unitType}}</p>
-                    </td>
-                  </tr>
-                </table>
+                {{accommodationsListHtml}}
 
                 <div style="border: 1px solid #ececec; border-radius: 6px; padding: 10px 12px; margin-bottom: 14px;">
                   <table style="width: 100%; border-collapse: collapse;">
@@ -497,22 +588,13 @@ export class CartService {
       const notificationPayload = {
         to: [dto.email],
         type: 'EMAIL',
-        subject: 'Guest Information Added to Cart',
+        subject: emailSubject,
         content: emailContent,
         keywords: {
           firstName: dto.firstName,
-          lastName: dto.lastName,
-          cartId: dto.cartId,
-          email: dto.email,
-          phone: dto.phone || '',
-          paymentUrl: paymentUrl,
-          stripeCheckoutUrl,
-          directionsUrl,
-          checkInDate,
-          checkOutDate,
-          stayNights: String(stayNights || 0),
-          roomCount: String(roomCount),
-          totalGuests: String(totalGuests || 0),
+          guestDetailsHtml,
+          stayDatesBannerHtml,
+          accommodationsListHtml,
           adults: String(adults || 0),
           children: String(children || 0),
           pets: String(pets || 0),
@@ -522,13 +604,10 @@ export class CartService {
           taxAmount: taxAmountFmt,
           taxPercent: String(taxPercent),
           totalCharged: totalChargedFmt,
-          currency,
           currencySymbol,
-          accommodationTitle,
-          accommodationAddress,
-          accommodationImage,
-          unitType,
           supportPhone,
+          stripeCheckoutUrl,
+          directionsUrl,
         },
         withGeneralTemplate: true,
         sendNotificationTo: NotificationSendTypeEnum.CLIENT,
@@ -620,6 +699,18 @@ export class CartService {
     return await this.cartRepo.getCartById(cartId, options);
   }
 
+  async listCartShareInvites(
+    cartId: string,
+    guestId: string,
+    options?: { shareFilter?: 'all' | 'active' | 'inactive' },
+  ): Promise<CartSharingGuestListItemDto[]> {
+    return await this.cartRepo.listCartShareInvitesByOwner(
+      cartId,
+      guestId,
+      options,
+    );
+  }
+
   async updateCartItem(dto: UpdateCartItemDto) {
     return await this.cartRepo.updateCartItem(dto);
   }
@@ -678,7 +769,7 @@ export class CartService {
                 </p>
                 ${shareCode ? `<p><strong>Share Code:</strong> {{shareCode}}</p><p>Use this code along with your email to access the cart.</p>` : ''}
                 <br>
-                <p>Best regards,<br>The Team</p>
+                <p>Best regards,<br>The AOAP Team</p>
               </div>
             </body>
           </html>
@@ -809,7 +900,7 @@ export class CartService {
                   <a href="{{shareUrl}}" style="background-color: #4CAF50; color: white; padding: 12px 24px; text-decoration: none; border-radius: 5px; display: inline-block;">Access Shared Cart</a>
                 </p>
                 <br>
-                <p>Best regards,<br>The Team</p>
+                <p>Best regards,<br>The AOAP Team</p>
               </div>
             </body>
           </html>
@@ -970,8 +1061,8 @@ export class CartService {
                 <p>You are no longer part of the shared cart. {{ownerName}} has removed your access to the cart.</p>
                 <p>If you have any questions about this change, please contact {{ownerName}}.</p>
                 <br>
-                <p>Best regards,<br>The Team</p>
-              </div>
+                <p>Best regards,<br>The AOAP Team</p>
+              </div>  
             </body>
           </html>
         `,

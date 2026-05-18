@@ -233,7 +233,7 @@ export class InvoicePdfHelper {
     return await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
       const doc = new PDFDocument({ size: 'A4', margin: 40 });
-      const totalPages = 3;
+      let totalPages = 3;
       let pageNo = 1;
 
       doc.on('data', (chunk) => chunks.push(chunk));
@@ -247,6 +247,79 @@ export class InvoicePdfHelper {
             align: 'center',
           });
       };
+      const pageW = doc.page.width;
+      const pageH = doc.page.height;
+      const clamp = (n: number, lo: number, hi: number) =>
+        Math.min(hi, Math.max(lo, n));
+      const ellipsizeToWidth = (
+        text: string,
+        width: number,
+        suffix = '…',
+      ): string => {
+        const raw = String(text ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!raw) return '';
+        if (doc.widthOfString(raw) <= width) return raw;
+        const suf = suffix;
+        const maxW = Math.max(0, width - doc.widthOfString(suf));
+        let lo = 0;
+        let hi = raw.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const candidate = raw.slice(0, mid);
+          if (doc.widthOfString(candidate) <= maxW) lo = mid;
+          else hi = mid - 1;
+        }
+        const head = raw.slice(0, Math.max(0, lo)).trimEnd();
+        return head ? `${head}${suf}` : suf;
+      };
+      const ellipsizeToLines = (
+        text: string,
+        opts: { width: number; maxLines: number },
+      ): string => {
+        const raw = String(text ?? '').trim();
+        if (!raw) return '';
+        const lineH = doc.currentLineHeight(true);
+        const maxH = Math.max(1, opts.maxLines) * lineH + 0.1;
+        if (doc.heightOfString(raw, { width: opts.width }) <= maxH) return raw;
+        let lo = 0;
+        let hi = raw.length;
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2);
+          const candidate = `${raw.slice(0, mid).trimEnd()}…`;
+          if (doc.heightOfString(candidate, { width: opts.width }) <= maxH)
+            lo = mid;
+          else hi = mid - 1;
+        }
+        return `${raw.slice(0, Math.max(0, lo)).trimEnd()}…`;
+      };
+      const fitOneLine = (text: string, width: number) => {
+        const raw = String(text ?? '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!raw) return { text: '', fontSize: 10 };
+        const baseSize = 12;
+        // Try shrinking down to min size before ellipsizing.
+        const minSize = 9;
+        for (let size = baseSize; size >= minSize; size--) {
+          doc.fontSize(size);
+          if (doc.widthOfString(raw) <= width) {
+            return { text: raw, fontSize: size };
+          }
+        }
+        doc.fontSize(minSize);
+        return { text: ellipsizeToWidth(raw, width), fontSize: minSize };
+      };
+      const renderItemsTableHeader = (yTop: number): number => {
+        const col = { item: 50, qty: 410, amount: 475 };
+        doc.rect(40, yTop - 10, 515, 32).fillAndStroke('#fafafa', '#efefef');
+        doc.fillColor('#9ea4b1').fontSize(8).font('Helvetica-Bold');
+        doc.text('ITEM NAME', col.item, yTop);
+        doc.text('QTY', col.qty, yTop, { width: 40, align: 'right' });
+        doc.text('AMOUNT', col.amount, yTop, { width: 75, align: 'right' });
+        return yTop + 34;
+      };
 
       const ACCENT_ORANGE = '#F5A623';
       const LABEL_GRAY = '#9CA3AF';
@@ -259,12 +332,12 @@ export class InvoicePdfHelper {
       doc
         .fillColor('#000000')
         .font('Helvetica-Bold')
-        .fontSize(32)
+        .fontSize(26)
         .text('Invoice', 40, Y0);
       doc
         .font('Helvetica')
-        .fontSize(14)
-        .text(`#${invoiceNumber}`, 40, Y0 + 40);
+        .fontSize(12)
+        .text(`#${invoiceNumber}`, 40, Y0 + 36);
       if (logoBuffer) {
         doc.image(logoBuffer, 430, Y0 - 2, { fit: [118, 46], align: 'right' });
       }
@@ -276,7 +349,7 @@ export class InvoicePdfHelper {
       const metaVal = Y0 + 108;
       doc
 
-        .fontSize(9)
+        .fontSize(8)
 
         .fillColor(LABEL_GRAY)
 
@@ -285,7 +358,7 @@ export class InvoicePdfHelper {
         .text('Title', 40, metaTop);
       doc
 
-        .fontSize(14)
+        .fontSize(12)
 
         .fillColor('#000000')
 
@@ -294,51 +367,24 @@ export class InvoicePdfHelper {
         .text('Billing Invoice', 40, metaVal);
 
       doc
-        .fontSize(9)
+        .fontSize(8)
         .fillColor(LABEL_GRAY)
         .font('Helvetica')
         .text('Issue Date', 332, metaTop);
       doc
-        .fontSize(11)
+        .fontSize(10)
         .fillColor('#000000')
         .font('Helvetica-Bold')
         .text(fmtHeaderLongDate(new Date()), 332, metaVal, {
           width: 114,
         });
       doc
-        .fontSize(9)
+        .fontSize(8)
         .fillColor(LABEL_GRAY)
         .font('Helvetica')
         .text('Due Date', 448, metaTop);
       doc
-        .fontSize(11)
-        .fillColor('#000000')
-        .font('Helvetica-Bold')
-        .text(
-          fmtHeaderLongDate(bookingDetail.checkInDate || new Date()),
-          448,
-          metaVal,
-          { width: 110 },
-        );
-      doc
-        .fontSize(9)
-        .fillColor(LABEL_GRAY)
-        .font('Helvetica')
-        .text('Issue Date', 332, metaTop);
-      doc
-        .fontSize(11)
-        .fillColor('#000000')
-        .font('Helvetica-Bold')
-        .text(fmtHeaderLongDate(new Date()), 332, metaVal, {
-          width: 114,
-        });
-      doc
-        .fontSize(9)
-        .fillColor(LABEL_GRAY)
-        .font('Helvetica')
-        .text('Due Date', 448, metaTop);
-      doc
-        .fontSize(11)
+        .fontSize(10)
         .fillColor('#000000')
         .font('Helvetica-Bold')
         .text(
@@ -357,7 +403,7 @@ export class InvoicePdfHelper {
         .font('Helvetica-Bold')
         .text('FROM', 40, fromTop);
       doc
-        .fontSize(14)
+        .fontSize(12)
         .fillColor('#000000')
         .font('Helvetica-Bold')
         .text("America's Outdoor Adventure Park", 40, fromNameY);
@@ -365,7 +411,7 @@ export class InvoicePdfHelper {
 
         .font('Helvetica')
 
-        .fontSize(11)
+        .fontSize(10)
 
         .fillColor(BODY_GRAY)
 
@@ -390,33 +436,53 @@ export class InvoicePdfHelper {
         let guestColumnBottom = fromAddrStart;
 
         if ((guestName || '').trim()) {
-          doc
-            .fontSize(14)
-            .fillColor('#000000')
-            .font('Helvetica-Bold')
-            .text(guestName, 355, fromNameY, {
-              width: 200,
-              align: 'right',
-            });
+          doc.fillColor('#000000').font('Helvetica-Bold').fontSize(12);
+          const fitted = fitOneLine(String(guestName), 200);
+          doc.fontSize(fitted.fontSize).text(fitted.text, 355, fromNameY, {
+            width: 200,
+            align: 'right',
+            lineBreak: false,
+          });
           guestColumnBottom = Math.max(guestColumnBottom, fromNameY + 22);
         }
 
-        doc.font('Helvetica').fontSize(11).fillColor(BODY_GRAY);
+        doc.font('Helvetica').fontSize(10).fillColor(BODY_GRAY);
         let guestY = fromAddrStart;
         const toColW = 200;
         const rightOpts = { width: toColW, align: 'right' as const };
         if (billedToPhone) {
-          doc.text(billedToPhone, 355, guestY, rightOpts);
+          const fitted = fitOneLine(String(billedToPhone), toColW);
+          doc.fontSize(fitted.fontSize).text(fitted.text, 355, guestY, {
+            ...rightOpts,
+            lineBreak: false,
+          });
           guestY += 16;
         }
         if (billedToEmail) {
-          doc.text(billedToEmail, 355, guestY, rightOpts);
+          const fitted = fitOneLine(String(billedToEmail), toColW);
+          doc.fontSize(fitted.fontSize).text(fitted.text, 355, guestY, {
+            ...rightOpts,
+            lineBreak: false,
+          });
           guestY += 16;
         }
-        for (const addrLine of toAddressLines) {
-          const lineH = doc.heightOfString(addrLine, rightOpts);
-          doc.text(addrLine, 355, guestY, rightOpts);
-          guestY += Math.max(14, Math.ceil(lineH));
+        // Prevent the TO block from growing too tall; long addresses can push the
+        // table down and force totals onto a separate page.
+        const maxAddrLines = 3;
+        const addrLinesTrimmed =
+          toAddressLines.length > maxAddrLines
+            ? [
+                ...toAddressLines.slice(0, maxAddrLines - 1),
+                `${toAddressLines[maxAddrLines - 1]}…`,
+              ]
+            : toAddressLines;
+        for (const addrLine of addrLinesTrimmed) {
+          const fitted = fitOneLine(String(addrLine), toColW);
+          doc.fontSize(fitted.fontSize).text(fitted.text, 355, guestY, {
+            ...rightOpts,
+            lineBreak: false,
+          });
+          guestY += 14;
         }
         guestColumnBottom = Math.max(guestColumnBottom, guestY);
         tableDividerY = Math.max(parkColumnBottom, guestColumnBottom) + 16;
@@ -429,42 +495,109 @@ export class InvoicePdfHelper {
 
         .stroke('#E5E7EB');
 
-      let y = tableDividerY + 22;
-      const col = { item: 50, qty: 330, price: 420, sub: 490 };
-      doc.rect(40, y - 10, 515, 36).fillAndStroke('#fafafa', '#efefef');
-      doc.fillColor('#9ea4b1').fontSize(9).font('Helvetica-Bold');
-      doc.text('ITEM NAME', col.item, y);
-      doc.text('QTY', col.qty, y, { width: 35, align: 'right' });
-      doc.text('PRICE', col.price, y, { width: 60, align: 'right' });
-      doc.text('SUBTOTAL', col.sub, y, { width: 55, align: 'right' });
-      y += 38;
-      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(12);
+      const contentRight = 555;
+      const buttonRightInset = 18;
+      const buttonBottomInset = 10;
+      const col = { item: 50, qty: 410, amount: 475 };
+      const tableHeaderTopY = tableDividerY + 22;
 
-      for (const it of invoiceItems) {
-        doc.text(it.name, col.item, y, { width: 210 });
-        doc.text(`${it.qty}`, col.qty, y, { width: 35, align: 'right' });
-        doc.text(`${fmtMoney(it.price, currency)}`, col.price, y, {
-          width: 60,
+      // Precompute row heights and required invoice pages so footer can show correct total pages.
+      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(10);
+      const itemNameW = 340;
+      const rowHeights = invoiceItems.map((it) => {
+        const name = ellipsizeToLines(String(it.name), {
+          width: itemNameW,
+          maxLines: 2,
+        });
+        const h = doc.heightOfString(name, { width: itemNameW });
+        return Math.max(22, Math.ceil(h) + 4);
+      });
+      const simulateInvoicePages = (): number => {
+        const maxItemsBottomY = 560; // keeps room for totals/button/note/footer on last invoice page
+        let pages = 1;
+        let ySim = tableHeaderTopY + 34;
+        for (const rh of rowHeights) {
+          if (ySim + rh > maxItemsBottomY) {
+            pages += 1;
+            ySim = 60 + 34;
+          }
+          ySim += rh;
+        }
+        // If items end too low to fit the totals section, allocate one extra page.
+        // Bottom section starts using y + 354 (system-generated line baseline); see layout below.
+        const maxSystemLineY = invoiceItems.length <= 4 ? 775 : 735;
+        const bottomSectionTail = 354;
+        if (ySim + bottomSectionTail > maxSystemLineY) {
+          pages += 1;
+        }
+        return pages;
+      };
+      const invoicePages = simulateInvoicePages();
+      totalPages = invoicePages + 2; // invoice pages + (terms + additional conditions)
+
+      // Render items table with pagination.
+      let y = renderItemsTableHeader(tableHeaderTopY);
+      doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(10);
+      const maxItemsBottomY = 560;
+      for (let idx = 0; idx < invoiceItems.length; idx++) {
+        const it = invoiceItems[idx];
+        const rh = rowHeights[idx] || 22;
+        if (y + rh > maxItemsBottomY) {
+          drawFooter();
+          pageNo += 1;
+          doc.addPage();
+          doc.rect(0, 0, pageW, TOP_BAR_H).fill(ACCENT_ORANGE);
+          doc
+            .fillColor('#000000')
+            .font('Helvetica-Bold')
+            .fontSize(14)
+            .text('Invoice (continued)', 40, 40 + TOP_BAR_H);
+          doc.moveTo(40, 72).lineTo(555, 72).stroke('#E5E7EB');
+          y = renderItemsTableHeader(86);
+          doc.fillColor('#1f2937').font('Helvetica-Bold').fontSize(10);
+        }
+        const safeName = ellipsizeToLines(String(it.name), {
+          width: itemNameW,
+          maxLines: 2,
+        });
+        doc.text(safeName, col.item, y, { width: itemNameW });
+        doc.text(`${it.qty}`, col.qty, y, { width: 40, align: 'right' });
+        doc.text(`${fmtMoney(it.subtotal, currency)}`, col.amount, y, {
+          width: 75,
           align: 'right',
         });
-        doc.text(`${fmtMoney(it.subtotal, currency)}`, col.sub, y, {
-          width: 55,
-          align: 'right',
-        });
-        y += 28;
+        y += rh;
       }
 
       doc
         .moveTo(40, y - 4)
         .lineTo(555, y - 4)
         .stroke('#ececec');
-      doc.font('Helvetica').fontSize(10).fillColor('#6f7583');
+
+      // If we don't have enough room for totals + button + note + footer, move them to the next page.
+      // This avoids shifting the Paid badge upward (which can overlap the item table).
+      const maxSystemLineY = invoiceItems.length <= 4 ? 775 : 735;
+      const bottomSectionTail = 354; // from y to the "System generated on ..." line
+      if (y + bottomSectionTail > maxSystemLineY) {
+        drawFooter();
+        pageNo += 1;
+        doc.addPage();
+        doc.rect(0, 0, pageW, TOP_BAR_H).fill(ACCENT_ORANGE);
+        doc
+          .fillColor('#000000')
+          .font('Helvetica-Bold')
+          .fontSize(14)
+          .text('Invoice (summary)', 40, 40 + TOP_BAR_H);
+        doc.moveTo(40, 72).lineTo(555, 72).stroke('#E5E7EB');
+        y = 92;
+      }
+      doc.font('Helvetica').fontSize(9).fillColor('#6f7583');
       doc.text('Subtotal', 40, y + 14);
       doc.text(`${fmtMoney(subtotal, currency)}`, 460, y + 14, {
         width: 95,
         align: 'right',
       });
-      doc.font('Helvetica').fontSize(10).fillColor('#6f7583');
+      doc.font('Helvetica').fontSize(9).fillColor('#6f7583');
       doc.text(
         `Oklahoma Sales Tax (${taxPercent}% On ${Math.round(subtotal)})`,
         40,
@@ -474,41 +607,51 @@ export class InvoicePdfHelper {
         width: 95,
         align: 'right',
       });
-      doc.font('Helvetica-Bold').fontSize(10).fillColor('#21262f');
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#21262f');
       doc.text('Total Amount Due (USD)', 40, y + 76);
       doc.text(`${fmtMoney(totalAmount, currency)}`, 460, y + 76, {
         width: 95,
         align: 'right',
       });
 
-      const buttonX = 406;
-      const buttonY = y + 116;
-      const buttonW = 149;
-      const buttonH = 40;
+      const buttonW = 132;
+      const buttonH = 36;
+      const buttonX = contentRight - buttonRightInset - buttonW;
+      const buttonY = y + 116 + buttonBottomInset;
+      const noteYBase = buttonY + 58;
+      const footerTopBase = noteYBase + 104;
+      const systemLineYBase = footerTopBase + 66;
+      // By the time we get here, we should have enough vertical room on the page.
+      // Keep a small safety clamp anyway.
+      const totalsBottomY = y + 76 + 18;
+      const minButtonY = totalsBottomY + 14;
+      const maxButtonY = pageH - 40 - 82 - 104 - 66 - buttonH - 18;
+      const safeHi = Math.max(minButtonY, maxButtonY);
+      const safeButtonY = clamp(buttonY, minButtonY, safeHi);
       doc
-        .rect(buttonX, buttonY, buttonW, buttonH)
+        .rect(buttonX, safeButtonY, buttonW, buttonH)
         .fill(isPaid ? '#12B76A' : '#E40046');
       // Paid: stronger emphasis (heavier weight + slightly larger than Pay CTA).
-      const paidLabelSize = 13;
-      const payLabelSize = 11;
+      const paidLabelSize = 12;
+      const payLabelSize = 10;
       doc
         .font('Helvetica-Bold')
         .fontSize(isPaid ? paidLabelSize : payLabelSize)
         .fillColor('#ffffff')
-        .text(amountButtonText, buttonX, buttonY + (isPaid ? 12 : 14), {
+        .text(amountButtonText, buttonX, safeButtonY + (isPaid ? 11 : 12), {
           width: buttonW,
           align: 'center',
         });
       if (!isPaid && paymentUrl) {
-        doc.link(buttonX, buttonY, buttonW, buttonH, paymentUrl);
+        doc.link(buttonX, safeButtonY, buttonW, buttonH, paymentUrl);
       }
 
-      const noteY = buttonY + 58;
+      const noteY = safeButtonY + 58;
       doc.rect(40, noteY, 515, 82).fill('#FFFBEF');
       doc.rect(40, noteY, 3, 82).fill('#F6A623');
       doc
         .font('Helvetica-Bold')
-        .fontSize(12)
+        .fontSize(10)
         .fillColor('#202124')
         .text('Note:', 56, noteY + 14);
       doc
@@ -526,17 +669,18 @@ export class InvoicePdfHelper {
       doc.moveTo(40, footerTop).lineTo(555, footerTop).stroke('#ececec');
       doc
         .font('Helvetica-Bold')
-        .fontSize(10)
+        .fontSize(9)
         .fillColor('#202124')
         .text("America's Outdoor Adventure Park", 40, footerTop + 18);
       doc
         .font('Helvetica')
-        .fontSize(8)
+        .fontSize(7)
         .fillColor('#98a1ad')
         .text(
           '42162 OK-127 · Jay, Oklahoma 74346 · (888) 660-4620 · aoapark.com',
           40,
           footerTop + 44,
+          { width: 515, lineBreak: false },
         );
       doc
         .font('Helvetica')

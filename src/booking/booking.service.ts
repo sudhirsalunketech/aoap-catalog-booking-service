@@ -1,8 +1,10 @@
 import {
+  ActivitiesRepo,
   Booking,
   BookingDetailDto,
   BookingListFilterDto,
   BookingsRepo,
+  BookingStatusEnum,
   CreateBookingDto,
   PaymentRepo,
   PaymentResponseDto,
@@ -11,7 +13,12 @@ import {
   UserBookingListFilterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
+import { removeAuditFields } from '@aoap/aoap-data-layer/dist/utils';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 
@@ -24,6 +31,7 @@ export class BookingService {
     private readonly paymentRepo: PaymentRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
+    private readonly activitiesRepo: ActivitiesRepo,
   ) {}
 
   async getAdminBookings(filters: BookingListFilterDto) {
@@ -118,6 +126,13 @@ export class BookingService {
           const notificationServiceUrl =
             this.config.get<string>('NOTIFICATION_URL') ||
             'http://localhost:9595';
+          const adminEmailsRaw =
+            this.config.get<string>('ADMIN_EMAIL') ||
+            'sudhir@odyssey-resorts.com';
+          const adminEmails = String(adminEmailsRaw)
+            .split(/[;,]/g)
+            .map((s) => s.trim())
+            .filter(Boolean);
 
           // Format dates for display
           const formatDateForDisplay = (date: Date | string) => {
@@ -245,7 +260,7 @@ export class BookingService {
                       <p style="margin: 30px 0 20px 0; font-size: 16px; color: #555555;">Thank you for your booking! We look forward to serving you.</p>
                       
                       <div style="margin-top: 30px; padding-top: 20px; border-top: 1px solid #e0e0e0;">
-                        <p style="margin: 0; font-size: 14px; color: #888888;">Best regards,<br>The Team</p>
+                        <p style="margin: 0; font-size: 14px; color: #888888;">Best regards,<br>The AOAP Team</p>
                       </div>
                     </div>
                   </div>
@@ -261,6 +276,13 @@ export class BookingService {
               totalGuests: bookingDetail.totalGuests || 0,
             },
           };
+          const adminNotificationPayload =
+            adminEmails.length > 0
+              ? {
+                  ...notificationPayload,
+                  to: adminEmails,
+                }
+              : null;
 
           this.logger.log(
             'Sending booking confirmation notification in background...',
@@ -323,6 +345,43 @@ export class BookingService {
                 },
               );
             });
+
+          if (adminNotificationPayload) {
+            axios
+              .post(
+                `${notificationServiceUrl}/api/notification/send`,
+                adminNotificationPayload,
+                {
+                  timeout: 10000,
+                  headers: {
+                    'Content-Type': 'application/json',
+                  },
+                },
+              )
+              .then((response) => {
+                this.logger.log(
+                  'Admin booking confirmation notification sent successfully',
+                  this.context,
+                  {
+                    emails: adminEmails,
+                    bookingCode: bookingDetail.bookingCode,
+                    response: response.data,
+                  },
+                );
+              })
+              .catch((error: any) => {
+                this.logger.error(
+                  'Failed to send admin booking confirmation notification',
+                  error.stack || error.message,
+                  this.context,
+                  {
+                    emails: adminEmails,
+                    bookingCode: bookingDetail.bookingCode,
+                    error: error.message,
+                  },
+                );
+              });
+          }
         }
       }
     } catch (error) {
@@ -349,7 +408,37 @@ export class BookingService {
       paymentOption: dto.paymentOption,
       userId,
     });
-    return this.paymentRepo.processPayment(dto, userId);
+
+    const result = await this.paymentRepo.processPayment(dto, userId);
+
+    // trigger only on completed+fully settled payment
+    const shouldAssignFood =
+      String(result.status).toUpperCase() === BookingStatusEnum.CONFIRMED &&
+      Number(result.remainingBalance || 0) <= 0 &&
+      !!result.bookingId;
+
+    if (shouldAssignFood) {
+      try {
+        await this.activitiesRepo.assignFoodActivityToBooking({
+          bookingId: String(result.bookingId),
+          createdBy: userId || 'system',
+        });
+
+        this.logger.log('Auto food assignment completed', this.context, {
+          bookingId: result.bookingId,
+        });
+      } catch (error) {
+        // keep payment success unaffected
+        this.logger.error(
+          'Auto food assignment failed after payment success',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { bookingId: result.bookingId },
+        );
+      }
+    }
+
+    return result;
   }
 
   async getBookingPayments(bookingId: string) {
@@ -376,6 +465,33 @@ export class BookingService {
     return this.bookingsRepo.getBookingDetailByCode(bookingCode);
   }
 
+  /**
+   * Blocks confirmation details when payment is not settled: latest payment
+   * PENDING/FAILED, or no payments yet while booking is still PENDING.
+   * Does not expose booking `data` in those cases.
+   */
+  private getConfirmationBlockedByPaymentMessage(
+    detail: BookingDetailDto,
+  ): string | null {
+    const payments = detail.payments ?? [];
+    const sorted = [...payments].sort(
+      (a, b) => +new Date(b.createdAt) - +new Date(a.createdAt),
+    );
+    const latest = sorted[0];
+    if (latest) {
+      const s = String(latest.status ?? '').toUpperCase();
+      if (s === 'PENDING') {
+        return 'Your payment is still pending. Booking confirmation will be available once payment completes successfully.';
+      }
+      if (s === 'FAILED') {
+        return 'Payment was unsuccessful. Please complete payment to view your booking confirmation.';
+      }
+    } else if (String(detail.status ?? '').toUpperCase() === 'PENDING') {
+      return 'Payment is pending. Please complete payment to confirm your booking.';
+    }
+    return null;
+  }
+
   async getBookingConfirmationDetails(
     bookingIdOrCode: string,
   ): Promise<
@@ -391,36 +507,74 @@ export class BookingService {
     }
 
     const isBookingCode = /^[A-Z0-9]{6}$/i.test(raw);
-    if (isBookingCode) {
-      try {
-        const detail = await this.bookingsRepo.getBookingDetailByCode(raw);
-        if (detail?.isActive === true && detail?.status === 'CONFIRMED') {
-          return { status: 'success', data: detail };
-        }
-        return {
-          status: 'warning',
-          message: 'No such booking details available',
-        };
-      } catch {
-        return {
-          status: 'warning',
-          message: 'No such booking details available',
-        };
-      }
-    }
 
-    const data = await this.bookingsRepo.getConfirmedActiveBookingDetailById(
-      raw,
-    );
-
-    if (!data) {
+    let detail: BookingDetailDto;
+    try {
+      detail = isBookingCode
+        ? await this.bookingsRepo.getBookingDetailByCode(raw)
+        : await this.bookingsRepo.getBookingDetail(raw);
+    } catch {
       return {
         status: 'warning',
         message: 'No such booking details available',
       };
     }
 
-    return { status: 'success', data };
+    if (detail.isActive !== true) {
+      return {
+        status: 'warning',
+        message: 'No such booking details available',
+      };
+    }
+
+    const paymentMessage = this.getConfirmationBlockedByPaymentMessage(detail);
+    if (paymentMessage) {
+      return {
+        status: 'warning',
+        message: paymentMessage,
+      };
+    }
+
+    if (detail.status !== 'CONFIRMED') {
+      return {
+        status: 'warning',
+        message: 'No such booking details available',
+      };
+    }
+
+    const cleanedDetail = removeAuditFields(detail, [
+      'isActive',
+      'createdAt',
+      'updatedAt',
+      'createdBy',
+      'updatedBy',
+    ]) as BookingDetailDto;
+    return { status: 'success', data: cleanedDetail };
+  }
+
+  /**
+   * When a guest is authenticated, they must own the booking to download an invoice.
+   * Not used for anonymous requests (e.g. link from email without session).
+   */
+  async assertGuestCanAccessInvoice(
+    guestId: string,
+    bookingIdOrCode: string,
+  ): Promise<void> {
+    const raw = String(bookingIdOrCode ?? '').trim();
+    if (!raw) {
+      throw new BadRequestException('Booking id or booking code is required');
+    }
+
+    const isBookingCode = /^[A-Z0-9]{6}$/i.test(raw);
+    const detail = isBookingCode
+      ? await this.bookingsRepo.getBookingDetailByCode(raw)
+      : await this.bookingsRepo.getBookingDetail(raw);
+
+    if (String(detail.guestId) !== String(guestId)) {
+      throw new ForbiddenException(
+        'You do not have access to this booking invoice',
+      );
+    }
   }
 
   async generateLockCodeForBooking(bookingCode: string): Promise<{

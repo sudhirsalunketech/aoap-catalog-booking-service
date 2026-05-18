@@ -1,6 +1,7 @@
 import {
   CreateBookingGuestDto,
   UpdateBookingGuestDto,
+  UpdateBookingGuestWaiverDto,
   BookingGuest,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -11,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
   UseGuards,
@@ -84,6 +86,7 @@ export class AdminBookingGuestController {
         phone: '+1234567890',
         type: 'ADULT',
         isActive: true,
+        waiverSigned: false,
         createdAt: '2025-01-15T10:30:00.000Z',
         updatedAt: '2025-01-15T10:30:00.000Z',
         createdBy: 'admin',
@@ -108,6 +111,44 @@ export class AdminBookingGuestController {
     });
 
     return await this.adminBookingGuestService.createBookingGuest(dto);
+  }
+
+  @Patch(':bookingGuestId/waiver')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Update waiver signed status for a booking guest',
+    description:
+      'Sets booking.booking_guests.waiver_signed for the given booking guest ID.',
+  })
+  @ApiParam({
+    name: 'bookingGuestId',
+    description: 'Booking guest ID',
+    example: '456',
+  })
+  @ApiBody({ type: UpdateBookingGuestWaiverDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Waiver status updated',
+  })
+  @ApiResponse({ status: 404, description: 'Booking guest not found' })
+  async updateBookingGuestWaiver(
+    @Param('bookingGuestId') bookingGuestId: string,
+    @Body() body: UpdateBookingGuestWaiverDto,
+  ): Promise<BookingGuest> {
+    this.logger.log(
+      'Updating booking guest waiver via admin',
+      this.constructor.name,
+      {
+        bookingGuestId,
+        waiverSigned: body.waiverSigned,
+      },
+    );
+
+    return await this.adminBookingGuestService.updateBookingGuest({
+      bookingGuestId,
+      waiverSigned: body.waiverSigned,
+      updatedBy: body.updatedBy,
+    });
   }
 
   @Put(':bookingGuestId')
@@ -152,6 +193,15 @@ export class AdminBookingGuestController {
           updatedBy: 'admin',
         },
       },
+      examplt4: {
+        summary: 'Change guest Cabin/Unit',
+        value: {
+          bookingUnitId: '1',
+          bookingGuestId: '456',
+          isActive: false,
+          updatedBy: 'admin',
+        },
+      },
     },
   })
   @ApiResponse({
@@ -168,6 +218,7 @@ export class AdminBookingGuestController {
         phone: '+9876543210',
         type: 'ADULT',
         isActive: true,
+        waiverSigned: false,
         createdAt: '2025-01-15T10:30:00.000Z',
         updatedAt: '2025-01-15T11:00:00.000Z',
         createdBy: 'admin',
@@ -222,6 +273,7 @@ export class AdminBookingGuestController {
         phone: '+1234567890',
         type: 'ADULT',
         isActive: true,
+        waiverSigned: false,
         createdAt: '2025-01-15T10:30:00.000Z',
         updatedAt: '2025-01-15T10:30:00.000Z',
         createdBy: 'admin',
@@ -271,6 +323,7 @@ export class AdminBookingGuestController {
           phone: '+1234567890',
           type: 'ADULT',
           isActive: true,
+          waiverSigned: false,
           createdAt: '2025-01-15T10:30:00.000Z',
           updatedAt: '2025-01-15T10:30:00.000Z',
         },

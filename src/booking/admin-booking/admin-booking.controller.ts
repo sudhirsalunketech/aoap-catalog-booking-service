@@ -6,6 +6,7 @@ import {
   AdminUpdateBookingDto,
   Booking,
   CancelBookingDto,
+  CreateAdminHoldBookingDto,
   GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
@@ -32,6 +33,7 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiParam,
   ApiQuery,
   ApiResponse,
   ApiTags,
@@ -699,6 +701,18 @@ export class AdminBookingController {
     },
   })
   @ApiResponse({
+    status: 409,
+    description:
+      'Conflict - Unit already booked for selected date range in pending/payment/confirmed booking',
+    schema: {
+      example: {
+        statusCode: 409,
+        message: 'Unit already booked for selected date range',
+        error: 'Conflict',
+      },
+    },
+  })
+  @ApiResponse({
     status: 401,
     description: 'Unauthorized - Invalid or missing authentication token',
     schema: {
@@ -1098,5 +1112,49 @@ export class AdminBookingController {
       `attachment; filename="${result.filename}"`,
     );
     res.send(result.buffer);
+  }
+
+  @Get('list')
+  async getActiveBookingList() {
+    return this.adminBookingService.getActiveBookingsList();
+  }
+
+  @Get(':bookingId/booking-guests')
+  async getBookingGuestsList(@Param('bookingId') bookingId: string) {
+    return this.adminBookingService.getBookingGuestsList(bookingId);
+  }
+
+  @Get('invoice-by-booking-id/:bookingId')
+  @ApiOperation({
+    summary: 'Download booking invoice PDF by booking ID',
+    description:
+      'Same as GET invoice/:bookingCode but accepts numeric booking ID. Resolves booking, then streams the newest matching invoice PDF from private S3.',
+  })
+  @ApiParam({
+    name: 'bookingId',
+    description: 'Booking primary key (bigint as string)',
+    example: '123456789',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'PDF stream',
+  })
+  async downloadInvoiceByBookingId(
+    @Param('bookingId') bookingId: string,
+    @Res() res: Response,
+  ): Promise<void> {
+    const result =
+      await this.adminBookingService.downloadBookingInvoice(bookingId);
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${result.filename}"`,
+    );
+    res.send(result.buffer);
+  }
+
+  @Post('admin-hold')
+  async createAdminHoldBooking(@Body() dto: CreateAdminHoldBookingDto) {
+    return this.adminBookingService.createAdminHoldBooking(dto);
   }
 }
