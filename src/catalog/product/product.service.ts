@@ -130,8 +130,17 @@ export class ProductService {
       requireAllNonNull: true,
       booleanToTrueFalse: true,
       includeOnly: [],
-      filePrefix: 'product_units_export',
-      title: 'Catalog Product Units Export Report',
+      pdfIncludeOnly: [
+        'unitName',
+        'unitCode',
+        'productName',
+        'productCode',
+        'unitStatus',
+        'bookingStatus',
+        'isActive',
+      ],
+      filePrefix: 'catalog_units_export',
+      title: 'Accommodation Units Report',
     };
   }
 

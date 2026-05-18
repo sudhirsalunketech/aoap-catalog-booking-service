@@ -56,8 +56,19 @@ export class AdminBookingPaymentsService {
       requireAllNonNull: true,
       booleanToTrueFalse: true,
       includeOnly: [],
+      pdfIncludeOnly: [
+        'bookingCode',
+        'paymentMethod',
+        'transactionId',
+        'amount',
+        'status',
+        'paidAt',
+        'direction',
+        'createdAt',
+        'updatedAt',
+      ],
       filePrefix: 'booking_payments_export',
-      title: 'Booking Payments Export Report',
+      title: 'Booking Payments Report',
     };
   }
 
@@ -68,7 +79,21 @@ export class AdminBookingPaymentsService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
-      fetchFn: () => this.adminBookingPaymentsRepo.getAllBookingPayments(query),
+      fetchFn: async () => {
+        const { data, total } =
+          await this.adminBookingPaymentsRepo.getAllBookingPayments(query);
+
+        return {
+          total,
+          data: data.map((payment) => {
+            const { booking, gatewayResponse, ...fields } = payment;
+            return {
+              ...fields,
+              bookingCode: booking?.bookingCode ?? '',
+            };
+          }),
+        };
+      },
     });
 
     return payload;
