@@ -133,8 +133,29 @@ export class BookingRequestsService {
         ? bookingRequest.specialRequestEstimatedArrival.toISOString()
         : '');
 
+    const submittedAt = bookingRequest.createdAt
+      ? new Date(bookingRequest.createdAt).toLocaleString('en-US', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        })
+      : new Date().toLocaleString('en-US', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        });
+
     const keywords: Record<string, string> = {
       firstName,
+      guestEmail: guestEmail || '—',
       bookingCode: bookingCode || '—',
       bookingRequestId: String(bookingRequest.bookingRequestId),
       bookingId: String(bookingRequest.bookingId),
@@ -151,53 +172,21 @@ export class BookingRequestsService {
       iata: bookingRequest.specialRequestIataNumber || '—',
       eta: etaDisplay || '—',
       memorableStay: extras?.memorableStayRequest?.trim() || '—',
+      submittedAt,
     };
 
-    const requestDetailsList = `
-            <ul style="margin: 12px 0; padding-left: 20px;">
-              <li><strong>Booking code:</strong> {{bookingCode}}</li>
-              <li><strong>Booking request #:</strong> {{bookingRequestId}}</li>
-              <li><strong>Subject:</strong> {{subject}}</li>
-              <li><strong>Message:</strong> {{message}}</li>
-              <li><strong>Early arrival:</strong> {{earlyArrival}}</li>
-              <li><strong>Special occasion:</strong> {{specialOccasion}}</li>
-              <li><strong>Dietary specifications:</strong> {{dietary}}</li>
-              <li><strong>IATA #:</strong> {{iata}}</li>
-              <li><strong>Estimated arrival:</strong> {{eta}}</li>
-              <li><strong>What would make your stay memorable:</strong> {{memorableStay}}</li>
-            </ul>`;
+    const adminHtml = this.buildAdminBookingRequestEmailHtml();
+    const clientHtml = this.buildClientBookingRequestEmailHtml();
 
-    const adminHtml = `
-      <html>
-        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-          <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2 style="color: #2c3e50;">New booking request — special requests</h2>
-            <p>A guest submitted a booking request with the following details.</p>
-            ${requestDetailsList}
-            <p style="font-size: 12px; color: #777;">Internal notification — automated message.</p>
-          </div>
-        </body>
-      </html>
-    `;
+    /** Client acknowledgement only — no request field details (see contact acknowledgement). */
+    const clientKeywords: Record<string, string> = {
+      firstName,
+      bookingCode: bookingCode || 'your reservation',
+      submittedAt,
+    };
 
-    const clientHtml = `
-      <html>
-        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-          <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2 style="color: #2c3e50;">We received your special requests</h2>
-            <p>Hello {{firstName}},</p>
-            <p>Thank you for sharing your preferences for reservation <strong>{{bookingCode}}</strong>. Below is a copy of what we received (reference <strong>#{{bookingRequestId}}</strong>).</p>
-            ${requestDetailsList}
-            <p>Our team will do their best to accommodate your requests. If anything changes, please contact us.</p>
-            <p>Best regards,<br/>The AOAP Team</p>
-            <p style="font-size: 12px; color: #777;">This is an automated confirmation — please do not reply directly to this email if you need support; use our contact channels instead.</p>
-          </div>
-        </body>
-      </html>
-    `;
-
-    const adminSubject = `New booking request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`;
-    const clientSubject = `We received your special requests — ${bookingCode || 'your stay'}`;
+    const adminSubject = `New booking special request #— ${bookingCode || 'booking'}`;
+    const clientSubject = 'We have received your special request submission';
 
     const baseHeaders = {
       timeout: 10000,
@@ -215,7 +204,7 @@ export class BookingRequestsService {
             type: 'EMAIL',
             subject: clientSubject,
             content: clientHtml,
-            keywords,
+            keywords: clientKeywords,
             withGeneralTemplate: true,
             sendNotificationTo: NotificationSendTypeEnum.CLIENT,
           },
@@ -268,6 +257,179 @@ export class BookingRequestsService {
     );
 
     await Promise.all(tasks);
+  }
+
+  /** Shared details table (keyword placeholders replaced by notification service). */
+  private buildBookingRequestDetailsTable(): string {
+    return `
+    <table style="width:100%; border-collapse:collapse; margin:0;">
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057; width:250px;">
+          Guest:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>{{firstName}}</strong><br />
+          <span style="font-size:14px; color:#6c757d;">{{guestEmail}}</span>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Booking code:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          <strong>{{bookingCode}}</strong>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Request #:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          #{{bookingRequestId}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Status:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#e8f4fd; color:#212529;">
+          {{status}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Subject:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{subject}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Message:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{message}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Early arrival:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{earlyArrival}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Special occasion:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{specialOccasion}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Dietary specifications:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{dietary}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          IATA #:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{iata}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Estimated arrival:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;">
+          {{eta}}
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057;">
+          Memorable stay request:
+        </td>
+        <td style="padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#fff3cd; border-left:4px solid #ffc107; color:#212529;">
+          {{memorableStay}}
+        </td>
+      </tr>
+    </table>`;
+  }
+
+  /** Admin notification HTML (matches contact / expert-advice layout). */
+  private buildAdminBookingRequestEmailHtml(): string {
+    const detailsTable = this.buildBookingRequestDetailsTable();
+    return `
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">New Booking Request — Special Requests</h2>
+    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
+      A guest submitted special requests for their reservation. Review the details below.
+    </p>
+  </div>
+
+  <div style="padding:30px;">
+    ${detailsTable}
+
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: {{submittedAt}}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated internal notification. Please review and update the booking in the admin panel.
+      </p>
+    </div>
+  </div>
+
+</div>`;
+  }
+
+  /** Guest acknowledgement — simple message only, no request details (like contact us). */
+  private buildClientBookingRequestEmailHtml(): string {
+    return `
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">Thank you for your special request</h2>
+  </div>
+
+  <div style="padding:30px; font-size:15px;">
+    <p style="margin:0 0 15px 0;">Dear {{firstName}},</p>
+
+    <p style="margin:0 0 10px 0;">
+      Thank you for submitting special requests for your reservation <strong>{{bookingCode}}</strong>.
+    </p>
+
+    <p style="margin:0 0 10px 0;">
+      We have received your preferences and our team will review them. We will do our best to accommodate
+      your requests before your stay and will reach out if we need any additional information.
+    </p>
+
+    <p style="margin:0 0 20px 0;">
+      If your request is urgent or you need to make changes, please contact us through the phone number
+      or email listed on our website.
+    </p>
+
+    <p style="margin:0 0 8px 0;">
+      Warm regards,<br />
+      <strong>The AOAP Team</strong>
+    </p>
+
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0;">Submitted at: {{submittedAt}}</p>
+      <p style="margin-top:10px; font-style:italic;">
+        <strong>Note:</strong> This is an automated acknowledgement confirming we have received your special request.
+      </p>
+    </div>
+  </div>
+
+</div>`;
   }
 
   /**

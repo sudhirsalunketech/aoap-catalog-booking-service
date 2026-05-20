@@ -39,12 +39,14 @@ import axios from 'axios';
 import fs from 'fs';
 import { DeepPartial } from 'typeorm';
 
+import { getEmailTemplateKeywordDefaults } from '../admin-front-desk/email-template-keywords.util';
 import { buildGuestBookingConfirmationEmailHtml } from './guest-booking-confirmation-email';
 
 @Injectable()
 export class AdminBookingService {
   private readonly context = AdminBookingService.name;
   private readonly adminEmail: string;
+  private readonly notificationBcc: string;
   private readonly notificationServiceUrl: string;
 
   constructor(
@@ -62,6 +64,9 @@ export class AdminBookingService {
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
+    this.notificationBcc =
+      this.config.get<string>('NOTIFICATION_BCC') ||
+      'suhail@odyssey-resorts.com';
     this.notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -452,6 +457,9 @@ export class AdminBookingService {
 
     const adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || 'sudhir@odyssey-resorts.com';
+    const notificationBcc =
+      this.config.get<string>('NOTIFICATION_BCC') ||
+      'suhail@odyssey-resorts.com';
 
     const guestEmail = guest.email || '';
     const guestName =
@@ -495,12 +503,17 @@ export class AdminBookingService {
         wasUpdated,
       ),
       keywords: {
-        guestName: guestName,
-        guestId: guest.guestId,
+        ...getEmailTemplateKeywordDefaults(this.config),
+        guestName,
+        guestId: String(guest.guestId || ''),
         email: guestEmail,
         mobile: guest.mobile || 'N/A',
         firstName: profile?.firstName || 'N/A',
         lastName: profile?.lastName || 'N/A',
+        supportPhone:
+          this.config.get<string>('SUPPORT_PHONE') ||
+          this.config.get<string>('SUPPORT_PHONE_NO') ||
+          '+1 (888) 660-4620',
       },
       withGeneralTemplate: true,
       sendNotificationTo: NotificationSendTypeEnum.CLIENT,
@@ -626,120 +639,98 @@ export class AdminBookingService {
     isExisting: boolean,
     wasUpdated: boolean,
   ): string {
+    const esc = (v: unknown) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
     const guestName =
       profile?.firstName && profile?.lastName
         ? `${profile.firstName} ${profile.lastName}`
         : profile?.firstName || guest.email?.split('@')[0] || 'Guest';
 
-    const actionText = isExisting
-      ? wasUpdated
-        ? 'Your profile has been successfully updated.'
-        : 'Your profile information has been accessed.'
-      : 'Your account has been successfully created.';
+    const supportPhone =
+      this.config.get<string>('SUPPORT_PHONE') ||
+      this.config.get<string>('SUPPORT_PHONE_NO') ||
+      '+1 (888) 660-4620';
 
-    const actionMessage = isExisting
+    const mailOrange = '#F59E0B';
+    const labelCell =
+      'padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#f8f9fa; font-weight:bold; color:#495057; width:250px;';
+    const valueCell =
+      'padding:15px; border:1px solid #dee2e6; vertical-align:top; background-color:#ffffff; color:#212529;';
+
+    const headerTitle = isExisting
       ? wasUpdated
-        ? 'If you did not make these changes, please contact our support team immediately.'
-        : 'This is a notification that your profile was accessed.'
-      : 'Welcome! Your guest account is now active.';
+        ? 'Profile Updated'
+        : 'Profile Access Notification'
+      : 'Welcome to AOAP';
+
+    const headerSubtitle = isExisting
+      ? wasUpdated
+        ? 'Your guest profile was updated'
+        : 'Your guest profile was accessed'
+      : 'Your guest account is ready';
+
+    let bodyHtml = '';
+    if (!isExisting) {
+      bodyHtml = `
+    <p style="margin:0 0 10px 0;">Your account has been successfully created.</p>
+    <p style="margin:0 0 20px 0;">Welcome! Your guest account is now active. You can sign in and manage your bookings with America's Outdoor Adventure Park.</p>`;
+    } else if (wasUpdated) {
+      bodyHtml = `
+    <p style="margin:0 0 10px 0;">Your profile has been successfully updated.</p>
+    <p style="margin:0 0 20px 0;">If you did not make these changes, please contact our support team immediately at <strong style="color:${mailOrange};">${esc(supportPhone)}</strong>.</p>`;
+    } else {
+      bodyHtml = `
+    <p style="margin:0 0 10px 0;">This is to inform you that your guest profile was accessed by an administrator.</p>
+    <p style="margin:0 0 20px 0;">If you did not expect this activity or believe it was unauthorized, please contact support immediately at <strong style="color:${mailOrange};">${esc(supportPhone)}</strong>.</p>`;
+    }
+
+    const footerNote = isExisting
+      ? wasUpdated
+        ? 'This is an automated notification regarding a change to your guest profile.'
+        : 'This is an automated security notification regarding access to your guest profile.'
+      : "This is an automated welcome message from America's Outdoor Adventure Park.";
 
     return `
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <meta charset="UTF-8">
-          <meta name="viewport" content="width=device-width, initial-scale=1.0">
-          <style>
-            body {
-              font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-              line-height: 1.6;
-              color: #333;
-              margin: 0;
-              padding: 0;
-              background-color: #f4f4f4;
-            }
-            .container {
-              max-width: 700px;
-              margin: 20px auto;
-              background-color: #ffffff;
-              border-radius: 8px;
-              overflow: hidden;
-              box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            }
-            .header {
-              background-color: #F5A623;
-              color: #ffffff;
-              padding: 30px 20px;
-              text-align: center;
-            }
-            .header h2 {
-              margin: 0;
-              font-size: 24px;
-              font-weight: 600;
-            }
-            .content {
-              padding: 30px;
-            }
-            table {
-              width: 100%;
-              border-collapse: collapse;
-              margin: 0;
-            }
-            table td {
-              padding: 15px;
-              border: 1px solid #dee2e6;
-              vertical-align: top;
-            }
-            .label-cell {
-              background-color: #f8f9fa;
-              font-weight: bold;
-              color: #495057;
-              width: 250px;
-            }
-            .value-cell {
-              background-color: #ffffff;
-              color: #212529;
-            }
-            .footer {
-              margin-top: 20px;
-              padding-top: 15px;
-              border-top: 1px solid #dee2e6;
-              color: #6c757d;
-              font-size: 12px;
-              text-align: center;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="container">
-            <div class="header">
-              <h2>${isExisting ? (wasUpdated ? 'Profile Updated' : 'Profile Notification') : 'Welcome!'}</h2>
-            </div>
-            <div class="content">
-              <p style="font-size: 16px; margin-bottom: 20px;">Hello {{guestName}},</p>
-              <p style="font-size: 16px; margin-bottom: 20px;">${actionText}</p>
-              <p style="font-size: 16px; margin-bottom: 20px;">${actionMessage}</p>
-              
-              <table>
-                <tr>
-                  <td class="label-cell">Guest ID:</td>
-                  <td class="value-cell"><strong>${guest.guestId}</strong></td>
-                </tr>
-                <tr>
-                  <td class="label-cell">Email:</td>
-                  <td class="value-cell">${guest.email}</td>
-                </tr>
-               
-              </table>
-              
-              <div class="footer">
-                <p>This is an automated notification from the system.</p>
-              </div>
-            </div>
-          </div>
-        </body>
-      </html>
-    `;
+<div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
+
+  <div style="background-color:${mailOrange}; color:#ffffff; padding:30px 20px; text-align:center;">
+    <h2 style="margin:0; font-size:24px; font-weight:600;">${esc(headerTitle)}</h2>
+    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.95;">${esc(headerSubtitle)}</p>
+  </div>
+
+  <div style="padding:30px; font-size:15px;">
+    <p style="margin:0 0 15px 0;">Hello <strong>${esc(guestName)}</strong>,</p>
+    ${bodyHtml}
+
+    <table style="width:100%; border-collapse:collapse; margin:0 0 20px 0;">
+      <tr>
+        <td style="${labelCell}">Guest ID</td>
+        <td style="${valueCell}"><strong>${esc(guest.guestId)}</strong></td>
+      </tr>
+      <tr>
+        <td style="${labelCell}">Email</td>
+        <td style="${valueCell}">${esc(guest.email || '—')}</td>
+      </tr>
+    </table>
+
+    <p style="margin:0 0 8px 0;">
+      Warm regards,<br />
+      <strong>The AOAP Team</strong>
+    </p>
+
+    <div style="margin-top:20px; padding-top:15px; border-top:1px solid #dee2e6; color:#6c757d; font-size:12px; text-align:center;">
+      <p style="margin:0; font-style:italic;">
+        <strong>Note:</strong> ${esc(footerNote)}
+      </p>
+    </div>
+  </div>
+
+</div>`;
   }
 
   /**
@@ -796,7 +787,7 @@ export class AdminBookingService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header {
-              background-color: ${isExisting ? (wasUpdated ? '#ffc107' : '#17a2b8') : '#28a745'};
+              background-color: ${isExisting ? '#F59E0B' : '#28a745'};
               color: #ffffff;
               padding: 30px 20px;
               text-align: center;
@@ -828,6 +819,10 @@ export class AdminBookingService {
             .value-cell {
               background-color: #ffffff;
               color: #212529;
+            }
+            .value-cell a {
+              color: #F59E0B;
+              text-decoration: none;
             }
             .footer {
               margin-top: 20px;
@@ -1744,7 +1739,7 @@ export class AdminBookingService {
     // Guest notification payload (AOAP-branded layout; matches payment-service confirmation styling)
     const guestNotificationPayload = {
       to: [guestEmail],
-      bcc: concernConfig.notificationBcc,
+      bcc: this.notificationBcc,
       type: 'EMAIL',
       subject: isPaymentPending
         ? `Complete Your Payment - Booking #${bookingCodeStr}`
@@ -1884,7 +1879,7 @@ export class AdminBookingService {
 
     const notificationPayload = {
       to: [adminEmail],
-      bcc: concernConfig.notificationBcc,
+      bcc: this.notificationBcc,
       type: 'EMAIL',
       subject: bookingCode
         ? `Add Booking - Guest Profile Details (${bookingCode})`
@@ -2004,7 +1999,7 @@ export class AdminBookingService {
               box-shadow: 0 2px 4px rgba(0,0,0,0.1);
             }
             .header { 
-              background-color: #F5A623; 
+              background-color: #F59E0B; 
               color: #ffffff;
               padding: 30px 20px; 
               text-align: center;
@@ -2051,7 +2046,7 @@ export class AdminBookingService {
               text-align: center;
             }
             a {
-              color: #F5A623;
+              color: #F59E0B;
               text-decoration: none;
             }
             a:hover {
@@ -2246,7 +2241,7 @@ export class AdminBookingService {
           `${this.notificationServiceUrl}/api/notification/send`,
           {
             to: [this.adminEmail],
-            bcc: concernConfig.notificationBcc,
+            bcc: this.notificationBcc,
             type: 'EMAIL',
             subject,
             content: emailContent,

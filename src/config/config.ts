@@ -2,11 +2,17 @@ const env = (key: string, fallback: string) => process.env[key] ?? fallback;
 const envInt = (key: string, fallback: number) =>
   parseInt(process.env[key] ?? String(fallback), 10);
 
-/** Parse NOTIFICATION_BCC env (comma-separated emails) for use in all notification-sending services. */
-const notificationBcc = env('NOTIFICATION_BCC', '')
-  .split(',')
-  .map((e) => e.trim())
-  .filter(Boolean);
+/** Parse NOTIFICATION_BCC (comma-separated emails). Returns undefined when empty. */
+export function parseNotificationBcc(raw?: string): string[] | undefined {
+  const source = raw !== undefined ? raw : env('NOTIFICATION_BCC', '');
+  const parsed = String(source)
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  return parsed.length > 0 ? parsed : undefined;
+}
+
+const notificationBcc = parseNotificationBcc() ?? [];
 
 const defaultAdminEmail = env('ADMIN_EMAIL', '');
 const defaultConnectorUrl = env('CONNECTOR_URL', '');
