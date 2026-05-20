@@ -12,7 +12,7 @@ import {
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { expertAdviceConfig } from '@/config/config';
+import { expertAdviceConfig, parseNotificationBcc } from '@/config/config';
 
 @Injectable()
 export class ExpertAdviceService {
@@ -20,6 +20,7 @@ export class ExpertAdviceService {
   private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
+  private readonly notificationBcc: string[];
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -27,13 +28,22 @@ export class ExpertAdviceService {
     private readonly expertAdviceRepo: ExpertAdviceRepo,
     private readonly exportService: ExportRepo,
   ) {
-    // Get admin email and URLs from config
-    this.adminEmail = expertAdviceConfig.adminEmail;
-    this.notificationServiceUrl = expertAdviceConfig.notificationServiceUrl;
+    // Read from ConfigService so .env values apply (static expertAdviceConfig loads before Nest ConfigModule)
+    this.adminEmail =
+      this.configService.get<string>('EXPERT_ADVICE_ADMIN_EMAIL') ||
+      this.configService.get<string>('ADMIN_EMAIL') ||
+      expertAdviceConfig.adminEmail;
+    this.notificationServiceUrl =
+      this.configService.get<string>('NOTIFICATION_URL') ||
+      expertAdviceConfig.notificationServiceUrl;
     this.connectorServiceUrl =
       this.configService.get<string>('CONNECTOR_URL') ||
       expertAdviceConfig.connectorServiceUrl ||
       '';
+    this.notificationBcc =
+      parseNotificationBcc(
+        this.configService.get<string>('NOTIFICATION_BCC'),
+      ) ?? [];
   }
 
   async submitExpertAdvice(
@@ -231,7 +241,7 @@ export class ExpertAdviceService {
           `${this.notificationServiceUrl}/api/notification/send`,
           {
             to: [this.adminEmail],
-            bcc: expertAdviceConfig.notificationBcc,
+            bcc: this.notificationBcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
