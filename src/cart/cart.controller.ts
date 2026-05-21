@@ -98,7 +98,7 @@ export class CartController {
           startDate: '2025-12-24',
           endDate: '2025-12-27',
           guestsCount: 2,
-          attribute: { adult: 1, child: 1, pet: 0 },
+          attribute: { adult: 1, child: 1, pet: 0, isLocked: true },
         },
       },
       'Example 1b: Single Item - Add to Existing Cart (cartId provided)': {
@@ -115,7 +115,7 @@ export class CartController {
           startDate: '2025-12-24',
           endDate: '2025-12-27',
           guestsCount: 2,
-          attribute: { adult: 1, child: 1, pet: 0 },
+          attribute: { adult: 1, child: 1, pet: 0, isLocked: false },
         },
       },
       'Example 2: Single Item - Update Existing Product': {
@@ -132,7 +132,7 @@ export class CartController {
           startDate: '2025-12-24', // Same dates as existing item
           endDate: '2025-12-27', // Same dates as existing item
           guestsCount: 2,
-          attribute: { adult: 2, child: 0, pet: 1 },
+          attribute: { adult: 2, child: 0, pet: 1, isLocked: false },
         },
       },
       'Example 3: Single Item - Add Same Product Different Dates': {
@@ -148,7 +148,7 @@ export class CartController {
           startDate: '2025-12-24', // Different dates = new item
           endDate: '2025-12-27', // Different dates = new item
           guestsCount: 2,
-          attribute: { adult: 1, child: 1, pet: 0 },
+          attribute: { adult: 1, child: 1, pet: 0, isLocked: true },
         },
       },
       'Example 4: Multiple Items - Add Multiple New Products': {
@@ -166,7 +166,7 @@ export class CartController {
               durationUnit: 'day',
               startDate: '2025-12-24',
               endDate: '2025-12-27',
-              attribute: { adult: 1, child: 1, pet: 0 },
+              attribute: { adult: 1, child: 1, pet: 0, isLocked: true },
               guestsCount: 2, // Must be <= product.attributes.people (e.g., 4)
             },
             {
@@ -177,7 +177,7 @@ export class CartController {
               startDate: '2025-12-24',
               endDate: '2025-12-27',
               guestsCount: 1,
-              attribute: { adult: 1, child: 0, pet: 0 },
+              attribute: { adult: 1, child: 0, pet: 0, isLocked: true },
             },
           ],
         },
@@ -197,7 +197,7 @@ export class CartController {
               startDate: '2025-12-24',
               endDate: '2025-12-27',
               guestsCount: 4,
-              attribute: { adult: 2, child: 2, pet: 0 },
+              attribute: { adult: 2, child: 2, pet: 0, isLocked: true },
             },
             {
               productId: '3',
@@ -207,7 +207,7 @@ export class CartController {
               startDate: '2025-12-24',
               endDate: '2025-12-27',
               guestsCount: 3,
-              attribute: { adult: 2, child: 1, pet: 0 },
+              attribute: { adult: 2, child: 1, pet: 0, isLocked: true },
             },
             {
               productId: '3',
@@ -217,7 +217,7 @@ export class CartController {
               startDate: '2025-12-24',
               endDate: '2025-12-27',
               guestsCount: 2,
-              attribute: { adult: 1, child: 1, pet: 0 },
+              attribute: { adult: 1, child: 1, pet: 0, isLocked: true },
             },
           ],
         },
@@ -237,7 +237,7 @@ export class CartController {
               startDate: '2025-12-24', // Same as existing item = UPDATE
               endDate: '2025-12-27', // Same as existing item = UPDATE
               guestsCount: 2,
-              attribute: { adult: 1, child: 1, pet: 0 },
+              attribute: { adult: 1, child: 1, pet: 0, isLocked: true },
             },
             {
               productId: '4', // New product - will be ADDED as new item
@@ -247,7 +247,7 @@ export class CartController {
               startDate: '2025-12-24',
               endDate: '2025-12-27',
               guestsCount: 1,
-              attribute: { adult: 1, child: 0, pet: 0 },
+              attribute: { adult: 1, child: 0, pet: 0, isLocked: true },
             },
           ],
         },

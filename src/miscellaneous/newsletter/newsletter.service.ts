@@ -177,14 +177,68 @@ export class NewsletterService {
   private async sendAdminNotification(
     dto: SubscribeNewsletterDto,
   ): Promise<void> {
-    this.logger.log(
-      'Newsletter admin email notification disabled; skipping send',
-      this.context,
-      {
-        name: dto.name,
-        email: dto.email,
-      },
-    );
+    if (this.notificationServiceUrl) {
+      try {
+        const emailContent = this.buildEmailContent(dto);
+        const subject = `New Newsletter Subscription from ${dto.name}`;
+
+        await axios.post(
+          `${this.notificationServiceUrl}/api/notification/send`,
+          {
+            to: [this.adminEmail],
+            bcc: concernConfig.notificationBcc,
+            type: 'EMAIL',
+            subject,
+            content: emailContent,
+            keywords: {
+              name: dto.name,
+              email: dto.email,
+            },
+            withGeneralTemplate: true,
+            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+          },
+          {
+            timeout: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          },
+        );
+
+        this.logger.log(
+          'Admin notification email sent successfully',
+          this.context,
+          { adminEmail: this.adminEmail, subject },
+        );
+      } catch (error: any) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+
+        this.logger.error(
+          'Failed to send notification via notification service',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          {
+            adminEmail: this.adminEmail,
+            notificationServiceUrl: this.notificationServiceUrl,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject: `New Newsletter Subscription from ${dto.name}`,
+              hasContent: !!this.buildEmailContent(dto),
+            },
+          },
+        );
+        this.logDirectEmail(dto);
+      }
+    } else {
+      this.logDirectEmail(dto);
+    }
   }
 
   /**
@@ -205,7 +259,7 @@ export class NewsletterService {
       try {
         // For clients, use a simpler confirmation template (admin email keeps full table)
         const emailContent = this.buildClientEmailContent(dto);
-        const subject = 'You are subscribed to the AOAP newsletter';
+        const subject = 'You are subscribed to the AOAP Newsletter';
 
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
@@ -351,7 +405,7 @@ export class NewsletterService {
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
 
   <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
-    <h2 style="margin:0; font-size:24px; font-weight:600;">Welcome to the AOAP newsletter</h2>
+    <h2 style="margin:0; font-size:24px; font-weight:600;">Welcome to the AOAP Newsletter</h2>
   </div>
 
   <div style="padding:30px;">
@@ -387,13 +441,65 @@ export class NewsletterService {
   private async sendUnsubscribeAdminNotification(
     dto: UnsubscribeNewsletterDto,
   ): Promise<void> {
-    this.logger.log(
-      'Newsletter admin unsubscribe email notification disabled; skipping send',
-      this.context,
-      {
-        email: dto.email,
-      },
-    );
+    if (this.notificationServiceUrl) {
+      try {
+        const emailContent = this.buildUnsubscribeEmailContent(dto);
+        const subject = `Newsletter Unsubscribe: ${dto.email}`;
+
+        await axios.post(
+          `${this.notificationServiceUrl}/api/notification/send`,
+          {
+            to: [this.adminEmail],
+            bcc: concernConfig.notificationBcc,
+            type: 'EMAIL',
+            subject,
+            content: emailContent,
+            keywords: {
+              email: dto.email,
+            },
+          },
+          {
+            timeout: 10000,
+            headers: {
+              'Content-Type': 'application/json',
+            },
+          },
+        );
+
+        this.logger.log(
+          'Admin unsubscribe notification email sent successfully',
+          this.context,
+          { adminEmail: this.adminEmail, subject },
+        );
+      } catch (error: any) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        const errorResponse = error?.response?.data || error?.response || null;
+        const errorStatus = error?.response?.status || 'N/A';
+
+        this.logger.error(
+          'Failed to send unsubscribe notification via notification service',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          {
+            adminEmail: this.adminEmail,
+            notificationServiceUrl: this.notificationServiceUrl,
+            error: errorMessage,
+            statusCode: errorStatus,
+            errorResponse,
+            requestPayload: {
+              to: [this.adminEmail],
+              type: 'EMAIL',
+              subject: `Newsletter Unsubscribe: ${dto.email}`,
+              hasContent: !!this.buildUnsubscribeEmailContent(dto),
+            },
+          },
+        );
+        this.logUnsubscribeDirectEmail(dto);
+      }
+    } else {
+      this.logUnsubscribeDirectEmail(dto);
+    }
   }
 
   /**
@@ -507,7 +613,7 @@ export class NewsletterService {
           <div class="container">
             <div class="header">
               <h2>Newsletter Unsubscribe</h2>
-              <p>A user has unsubscribed from the newsletter.</p>
+              <p>A user has unsubscribed from the Newsletter.</p>
             </div>
             <div class="content">
               <table>
