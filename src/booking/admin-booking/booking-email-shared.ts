@@ -1,0 +1,509 @@
+/**
+ * Shared HTML sections for booking-related emails (confirmation, special request, etc.).
+ */
+import { ConfigService } from '@nestjs/config';
+
+export const BOOKING_EMAIL_THEME = {
+  mailOrange: '#F59E0B',
+  mailGreen: '#10B981',
+  mailBorder: '#E5E7EB',
+  mailBgPage: '#F9FAFB',
+  mailBgCard: '#FFFFFF',
+  mailBookingBarBg: '#FEF3C7',
+  mailTableHeaderBg: '#FEF3C7',
+  mailSupportBg: '#FFFBEB',
+  mailFont:
+    "'Poppins', 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, Helvetica, sans-serif",
+  mailTextDark: '#1f2937',
+  mailTextMuted: '#6b7280',
+  mailLabel: '#9ca3af',
+};
+
+export type BookingEmailTheme = typeof BOOKING_EMAIL_THEME;
+
+export function escBookingMailHtml(v: string): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function resolveBookingMailLogoUrl(config: ConfigService): string {
+  const webBaseUrl =
+    config.get<string>('WEB_BASE_URL') ||
+    config.get<string>('FRONTEND_URL') ||
+    'http://localhost:3000';
+  const base = webBaseUrl.replace(/\/$/, '');
+  const rawLogo = String(
+    config.get<string>('AOAP_LOGO_PATH') ||
+      config.get<string>('AOAP_INVOICE_LOGO_PATH') ||
+      config.get<string>('EMAIL_LOGO_URL') ||
+      '',
+  ).trim();
+  return /^https?:\/\//i.test(rawLogo)
+    ? rawLogo
+    : `${base}/images/AOA-icon-blk-text-transparent.webp`;
+}
+
+function stripHtmlForEmail(html: string, maxLen: number): string {
+  const plain = String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (plain.length <= maxLen) return plain;
+  return `${plain.slice(0, maxLen - 1)}…`;
+}
+
+function shortUnitLabelForEmail(unit: any): string {
+  const name = String(unit?.unit?.name || '').trim();
+  const code = String(unit?.unit?.unitCode || '').trim();
+  const raw = name || code;
+  if (!raw) return 'Unit';
+  if (raw.startsWith('STAY_CABINS_')) {
+    const without = raw.replace(/^STAY_CABINS_/, '');
+    return without.split('_').pop() || without;
+  }
+  if (raw.includes('_')) return raw.split('_').pop() || raw;
+  return raw;
+}
+
+function productGroupKey(unit: any): string {
+  return unit?.product?.productId != null &&
+    String(unit.product.productId).trim()
+    ? `pid:${String(unit.product.productId)}`
+    : `pname:${String(unit?.product?.name || 'unknown')}`;
+}
+
+function resolveUnitImageUrl(u: any): string {
+  const x = u as any;
+  const raw =
+    x?.productImages?.[0]?.url ||
+    x?.productImages?.[0]?.mediaUrl ||
+    x?.product?.media?.[0]?.url ||
+    x?.product?.media?.[0]?.mediaUrl ||
+    x?.product?.media?.[0]?.fileUrl ||
+    x?.product?.medias?.[0]?.url ||
+    x?.product?.medias?.[0]?.mediaUrl ||
+    x?.product?.medias?.[0]?.fileUrl ||
+    x?.product?.image ||
+    x?.product?.imageUrl;
+  return typeof raw === 'string' && /^https?:\/\//i.test(raw.trim())
+    ? raw.trim()
+    : 'https://dummyimage.com/156x108/f2f2f2/a3a3a3.png&text=AOAP';
+}
+
+function resolveUnitAddressLine(u: any): string {
+  return String(
+    (u as any)?.accommodationAddress ||
+      (u as any)?.address ||
+      u?.product?.shortDescription ||
+      u?.product?.description ||
+      u?.product?.address ||
+      u?.product?.location ||
+      u?.unit?.description ||
+      '',
+  );
+}
+
+function formatPolicyTime(t: string | undefined, fallback: string): string {
+  if (!t || typeof t !== 'string') return fallback;
+  const parts = t.split(':').map((x) => Number(x));
+  if (!parts.length || Number.isNaN(parts[0])) return fallback;
+  const d = new Date();
+  d.setHours(parts[0], parts[1] || 0, 0, 0);
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function resolveUnitLinePrice(
+  unit: any,
+  bookingDetail: any,
+  roomCharge: number,
+): number {
+  const items = bookingDetail?.pricing?.pricingBreakdown?.items;
+  if (Array.isArray(items) && items.length) {
+    const match = items.find(
+      (i: any) =>
+        String(i.productId ?? '') === String(unit?.productId ?? '') ||
+        String(i.productId ?? '') === String(unit?.product?.productId ?? ''),
+    );
+    if (match != null && match.itemTotal != null) {
+      return Number(match.itemTotal);
+    }
+  }
+  const rs = unit?.rateSnapshot;
+  if (rs && typeof rs.totalMinPrice === 'number')
+    return Number(rs.totalMinPrice);
+  if (rs && typeof rs.lineTotal === 'number') return Number(rs.lineTotal);
+  const units = bookingDetail?.units || [];
+  const n = units.length;
+  if (n > 0) return Number(roomCharge) / n;
+  return 0;
+}
+
+export function buildBookingCheckInOutBarHtml(
+  bookingDetail: any,
+  theme: BookingEmailTheme = BOOKING_EMAIL_THEME,
+): string {
+  const esc = escBookingMailHtml;
+  const {
+    mailOrange,
+    mailBorder,
+    mailBgCard,
+    mailTextDark,
+    mailTextMuted,
+    mailLabel,
+  } = theme;
+
+  const checkInDate = bookingDetail?.checkInDate
+    ? new Date(bookingDetail.checkInDate).toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      })
+    : '-';
+  const checkOutDate = bookingDetail?.checkOutDate
+    ? new Date(bookingDetail.checkOutDate).toLocaleDateString('en-US', {
+        month: 'short',
+        day: '2-digit',
+        year: 'numeric',
+      })
+    : '-';
+
+  const nights =
+    bookingDetail?.checkInDate && bookingDetail?.checkOutDate
+      ? Math.max(
+          1,
+          Math.round(
+            (new Date(bookingDetail.checkOutDate).getTime() -
+              new Date(bookingDetail.checkInDate).getTime()) /
+              (1000 * 60 * 60 * 24),
+          ),
+        )
+      : 1;
+
+  const unitsForContact = Array.isArray(bookingDetail?.units)
+    ? bookingDetail.units
+    : [];
+  const firstUnit = unitsForContact[0] || {};
+  const policyIn =
+    (firstUnit as any)?.policySnapshot?.checkInTime ??
+    (firstUnit as any)?.policy_snapshot?.checkInTime;
+  const policyOut =
+    (firstUnit as any)?.policySnapshot?.checkOutTime ??
+    (firstUnit as any)?.policy_snapshot?.checkOutTime;
+  const checkInTimeStr = formatPolicyTime(policyIn, '3:00 PM');
+  const checkOutTimeStr = formatPolicyTime(policyOut, '11:00 AM');
+
+  return `
+    <div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:12px; background:${mailBgCard};">
+      <table role="presentation" style="width:100%; border-collapse:collapse;">
+        <tr>
+          <td style="width:38%; padding:0 8px 0 0; vertical-align:top;">
+            <p style="margin:0; font-size:9px; letter-spacing:0.12em; color:${mailLabel}; text-transform:uppercase;">Check-in</p>
+            <p style="margin:6px 0 0 0; font-size:17px; font-weight:700; color:${mailTextDark};">${esc(checkInDate)}</p>
+            <p style="margin:4px 0 0 0; font-size:11px; color:${mailTextMuted};">From ${esc(checkInTimeStr)}</p>
+          </td>
+          <td style="width:24%; text-align:center; vertical-align:middle;">
+            <span style="display:inline-block; background:${mailOrange}; color:#fff; font-size:9px; font-weight:700; letter-spacing:0.08em; padding:6px 12px; border-radius:999px; text-transform:uppercase;">${nights} nights</span>
+            <div style="margin-top:6px; font-size:13px; color:${mailOrange}; line-height:1;">↓</div>
+          </td>
+          <td style="width:38%; padding:0 0 0 8px; text-align:right; vertical-align:top;">
+            <p style="margin:0; font-size:9px; letter-spacing:0.12em; color:${mailLabel}; text-transform:uppercase;">Check-out</p>
+            <p style="margin:6px 0 0 0; font-size:17px; font-weight:700; color:${mailTextDark};">${esc(checkOutDate)}</p>
+            <p style="margin:4px 0 0 0; font-size:11px; color:${mailTextMuted};">By ${esc(checkOutTimeStr)}</p>
+          </td>
+        </tr>
+      </table>
+    </div>`;
+}
+
+export function buildBookingCodeBarHtml(
+  bookingCode: string,
+  theme: BookingEmailTheme = BOOKING_EMAIL_THEME,
+): string {
+  const esc = escBookingMailHtml;
+  const { mailBorder, mailBookingBarBg, mailLabel, mailTextDark } = theme;
+
+  return `
+    <div style="background:${mailBookingBarBg}; border-radius:8px; padding:12px 16px; margin-bottom:20px; border:1px solid ${mailBorder};">
+      <table role="presentation" style="width:100%; border-collapse:collapse;">
+        <tr>
+          <td style="padding:0; vertical-align:middle;">
+            <p style="margin:0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Booking code</p>
+          </td>
+          <td style="padding:0; text-align:right; vertical-align:middle;">
+            <p style="margin:0; font-size:15px; font-weight:700; letter-spacing:0.06em; color:${mailTextDark}; text-transform:uppercase;">${esc(bookingCode)}</p>
+          </td>
+        </tr>
+      </table>
+    </div>`;
+}
+
+export function buildBookingAccommodationBlocksHtml(
+  bookingDetail: any,
+  theme: BookingEmailTheme = BOOKING_EMAIL_THEME,
+): string {
+  const esc = escBookingMailHtml;
+  const {
+    mailOrange,
+    mailBorder,
+    mailBgCard,
+    mailBgPage,
+    mailTableHeaderBg,
+    mailTextDark,
+    mailTextMuted,
+    mailLabel,
+  } = theme;
+
+  const unitsForContact = Array.isArray(bookingDetail?.units)
+    ? bookingDetail.units
+    : [];
+  const firstUnit = unitsForContact[0] || {};
+  const unitType = String(
+    firstUnit?.unit?.name || firstUnit?.unit?.unitCode || '-',
+  );
+
+  const pricing = bookingDetail?.pricing || {};
+  const roomCharge = Number(
+    pricing.subtotal ?? bookingDetail?.totalAmount ?? 0,
+  );
+
+  const productDetailsPrimaryForGroup = (u0: any): string => {
+    const short = String(u0?.product?.shortDescription || '').trim();
+    if (short) return stripHtmlForEmail(short, 500);
+    const longDesc = String(u0?.product?.description || '').trim();
+    if (longDesc) return stripHtmlForEmail(longDesc, 500);
+    return '';
+  };
+
+  const unitGroups: any[][] = [];
+  const groupOrder: string[] = [];
+  for (const unit of unitsForContact) {
+    const k = productGroupKey(unit);
+    let gi = groupOrder.indexOf(k);
+    if (gi < 0) {
+      groupOrder.push(k);
+      unitGroups.push([]);
+      gi = unitGroups.length - 1;
+    }
+    unitGroups[gi].push(unit);
+  }
+
+  const currency = String(pricing.currency || 'USD').toUpperCase();
+  const moneyInvoice = (value: number) => {
+    const n = Number(value || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return `${currency} ${n}`;
+  };
+
+  if (unitGroups.length === 0) {
+    return `<div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:16px; background:${mailBgCard};">
+      <p style="margin:0; font-size:16px; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">Your accommodation</p>
+      <p style="margin:6px 0 0 0; font-size:11px; font-weight:700; color:${mailOrange}; text-transform:uppercase; letter-spacing:0.06em;">UNIT : ${esc(unitType)}</p>
+    </div>`;
+  }
+
+  return unitGroups
+    .map((us) => {
+      const u0 = us[0];
+      const title = String(u0?.product?.name || 'Your accommodation');
+      const detailsBody = productDetailsPrimaryForGroup(u0);
+      const productDetailsBlockHtml = detailsBody
+        ? `<p style="margin:4px 0 0 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Product details</p>
+          <p style="margin:2px 0 0 0; font-size:11px; font-weight:600; color:#4b5563; line-height:1.45;">${esc(detailsBody)}</p>`
+        : '';
+      const img = resolveUnitImageUrl(u0);
+      const addr = resolveUnitAddressLine(u0);
+      const mapsQuery = encodeURIComponent(
+        addr || "America's Outdoor Adventure Park",
+      );
+      const mapViewHtml =
+        addr.trim().length > 0
+          ? `<a href="https://www.google.com/maps/search/?api=1&query=${mapsQuery}" style="color:${mailOrange}; font-weight:700; font-size:11px; text-decoration:none; letter-spacing:0.06em;">MAP VIEW</a>`
+          : '';
+      const unitLine = us.map(shortUnitLabelForEmail).join(' · ');
+      const groupGuests = us.reduce(
+        (sum: number, u: any) =>
+          sum +
+          Math.max(1, Number(u?.guestsCount || 1)) *
+            Math.max(1, Number(u?.quantity || 1)),
+        0,
+      );
+      const groupRooms = us.reduce(
+        (sum: number, u: any) => sum + Math.max(1, Number(u?.quantity || 1)),
+        0,
+      );
+      const unitDetailRows = us
+        .map((u) => {
+          const unitLabel = shortUnitLabelForEmail(u);
+          const attr = u.attribute ?? {};
+          const adultsCount = Math.max(
+            0,
+            Number(attr.adult ?? u.guestsCount ?? 0),
+          );
+          const childrenCount = Math.max(0, Number(attr.child ?? 0));
+          const petsCount = Math.max(0, Number(attr.pet ?? 0));
+          const breakdown = `${adultsCount} Adult${adultsCount === 1 ? '' : 's'}, ${childrenCount} Child${childrenCount === 1 ? '' : 'ren'}, ${petsCount} Pet${petsCount === 1 ? '' : 's'}`;
+          const polIn =
+            (u as any)?.policySnapshot?.checkInTime ??
+            (u as any)?.policy_snapshot?.checkInTime;
+          const polOut =
+            (u as any)?.policySnapshot?.checkOutTime ??
+            (u as any)?.policy_snapshot?.checkOutTime;
+          const cabinCheckIn = formatPolicyTime(polIn, '3:00 PM');
+          const cabinCheckOut = formatPolicyTime(polOut, '11:00 AM');
+          const cabinTimesHtml = `<span style="display:block;margin-top:6px;font-size:11px;color:${mailTextMuted};line-height:1.4;">Check-in from ${esc(cabinCheckIn)} · Check-out by ${esc(cabinCheckOut)}</span>`;
+          const linePrice = resolveUnitLinePrice(u, bookingDetail, roomCharge);
+          return `<tr>
+            <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:600;">UNIT ${esc(unitLabel)}</td>
+            <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextMuted};">${esc(breakdown)}${cabinTimesHtml}</td>
+            <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:700; text-align:right;">${esc(moneyInvoice(linePrice))}</td>
+          </tr>`;
+        })
+        .join('');
+      return `<div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:16px; background:${mailBgCard};">
+        <table style="width:100%; border-collapse:collapse; margin-bottom:10px;">
+          <tr>
+            <td style="width:88px; vertical-align:top; padding-right:4px;"><img src="${esc(img)}" alt="" style="width:76px; height:54px; object-fit:cover; border:1px solid ${mailBorder}; border-radius:6px; display:block;" /></td>
+            <td style="vertical-align:top; padding-left:6px;">
+              <p style="margin:0; font-size:18px; font-weight:700; color:${mailTextDark}; line-height:1.15; letter-spacing:-0.02em;">${esc(title)}</p>
+              ${productDetailsBlockHtml}
+              <p style="margin:4px 0 0 0; font-size:11px; color:${mailTextMuted}; line-height:1.45;">${esc(addr)} ${mapViewHtml ? `<span style="margin-left:8px;">${mapViewHtml}</span>` : ''}</p>
+              <p style="margin:6px 0 0 0; font-size:11px; font-weight:700; color:${mailOrange}; text-transform:uppercase; letter-spacing:0.08em;">UNIT ${esc(unitLine)}</p>
+            </td>
+          </tr>
+        </table>
+        <table style="width:100%; border-collapse:collapse; border:1px solid ${mailBorder}; border-radius:8px; overflow:hidden; margin-bottom:10px;">
+          <tr>
+            <td style="width:50%; border-right:1px solid ${mailBorder}; padding:10px 12px; background:${mailBgPage};">
+              <p style="margin:0; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Guests</p>
+              <p style="margin:4px 0 0 0; font-size:14px; font-weight:700; color:${mailTextDark};">${groupGuests}</p>
+            </td>
+            <td style="width:50%; padding:10px 12px; background:${mailBgPage};">
+              <p style="margin:0; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Duration</p>
+              <p style="margin:4px 0 0 0; font-size:14px; font-weight:700; color:${mailTextDark};">${groupRooms} Classic</p>
+            </td>
+          </tr>
+        </table>
+        <table style="width:100%; border-collapse:collapse; border:1px solid ${mailBorder}; border-radius:8px; overflow:hidden;">
+          <tr>
+            <td style="padding:8px 10px; background:${mailTableHeaderBg}; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Unit No.</td>
+            <td style="padding:8px 10px; background:${mailTableHeaderBg}; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Description</td>
+            <td style="padding:8px 10px; background:${mailTableHeaderBg}; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; text-align:right;">Total Price</td>
+          </tr>
+          ${unitDetailRows}
+        </table>
+      </div>`;
+    })
+    .join('');
+}
+
+export function buildBookingPaymentSummaryHtml(
+  bookingDetail: any,
+  theme: BookingEmailTheme = BOOKING_EMAIL_THEME,
+): string {
+  const esc = escBookingMailHtml;
+  const { mailBorder, mailGreen, mailTextDark, mailLabel } = theme;
+
+  const checkInDate = bookingDetail?.checkInDate
+    ? new Date(bookingDetail.checkInDate)
+    : null;
+  const checkOutDate = bookingDetail?.checkOutDate
+    ? new Date(bookingDetail.checkOutDate)
+    : null;
+  const nights =
+    checkInDate && checkOutDate
+      ? Math.max(
+          1,
+          Math.round(
+            (checkOutDate.getTime() - checkInDate.getTime()) /
+              (1000 * 60 * 60 * 24),
+          ),
+        )
+      : 1;
+
+  const unitsForContact = Array.isArray(bookingDetail?.units)
+    ? bookingDetail.units
+    : [];
+  const partySize =
+    Number(bookingDetail?.totalGuests || 0) ||
+    unitsForContact.reduce(
+      (sum: number, unit: any) =>
+        sum +
+        Math.max(1, Number(unit?.guestsCount || 1)) *
+          Math.max(1, Number(unit?.quantity || 1)),
+      0,
+    ) ||
+    1;
+
+  const pricing = bookingDetail?.pricing || {};
+  const roomCharge = Number(
+    pricing.subtotal ?? bookingDetail?.totalAmount ?? 0,
+  );
+  const memberDiscount = Number(pricing.discountAmount || 0);
+  const cleaningFee = Number(pricing.serviceFee || 0);
+  const taxAmount = Number(pricing.taxAmount || 0);
+  const finalizationFee = Number(
+    (pricing as { rescheduleFee?: number }).rescheduleFee ??
+      (pricing as { reschedule_fee?: number }).reschedule_fee ??
+      (pricing as { finalizationFee?: number }).finalizationFee ??
+      0,
+  );
+  const totalCharged = Number(
+    pricing.totalAmount ?? bookingDetail?.totalAmount ?? 0,
+  );
+  const currency = String(pricing.currency || 'USD').toUpperCase();
+  const taxPercent =
+    roomCharge > 0 ? Number(((taxAmount / roomCharge) * 100).toFixed(1)) : 0;
+
+  const moneyInvoice = (value: number) => {
+    const n = Number(value || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    return `${currency} ${n}`;
+  };
+
+  const taxRow =
+    taxAmount > 0
+      ? `<tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Tax (${taxPercent}%)</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(taxAmount)}</td></tr>`
+      : '';
+
+  return `
+    <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Payment summary</p>
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px;">
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Room Charge (${nights} nights × ${partySize} guests)</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Member Discount</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:600; color:${mailGreen};">- ${esc(moneyInvoice(memberDiscount))}</td></tr>
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Cleaning Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(cleaningFee))}</td></tr>
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Finalization Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(finalizationFee))}</td></tr>
+      ${taxRow}
+    </table>
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px; border-top:2px solid ${mailBorder};">
+      <tr>
+        <td style="padding:14px 0 0 0; font-size:18px; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">Total Charged</td>
+        <td style="padding:14px 0 0 0; text-align:right; font-size:22px; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">${esc(moneyInvoice(totalCharged))}</td>
+      </tr>
+    </table>`;
+}
+
+/** Title + value row (cart / booking-confirmation page style). */
+export function buildEmailLabelValueRow(
+  label: string,
+  value: string,
+  theme: BookingEmailTheme = BOOKING_EMAIL_THEME,
+): string {
+  const esc = escBookingMailHtml;
+  const { mailTextDark, mailTextMuted } = theme;
+  return `
+    <div style="margin-bottom:14px;">
+      <p style="margin:0; font-size:13px; color:${mailTextMuted}; line-height:1.4;">${esc(label)}</p>
+      <p style="margin:4px 0 0 0; font-size:15px; font-weight:600; color:${mailTextDark}; line-height:1.45; white-space:pre-wrap;">${esc(value || '—')}</p>
+    </div>`;
+}

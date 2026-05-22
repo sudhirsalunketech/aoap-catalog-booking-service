@@ -1,6 +1,6 @@
-import { BookingSpecialRequestsController } from '@/booking/booking-special-requests.controller';
 import {
   ActivitiesModule,
+  BookingRequestsModule,
   BookingsModule,
   CartModule,
   GuestsModule,
@@ -24,12 +24,14 @@ import { AdminDashboardService } from './admin-dashboard/admin-dashboard.service
 import { AdminUpcomingBookingsModule } from './admin-upcoming-bookings/admin-upcoming-bookings.module';
 import { BookingUnitGuestController } from './booking-unit-guest.controller';
 import { AdminTestimonialsModule } from './admin-testimonials/admin-testimonials.module';
-import { BookingRequestsModule } from './booking-requests/booking-requests.module';
 import { AdminFrontDeskModule } from './admin-front-desk/admin-front-desk.module';
+import { BookingRequestsModule as CatalogBookingRequestsModule } from './booking-requests/booking-requests.module';
 
 @Module({
   imports: [
     BookingsModule,
+    BookingRequestsModule,
+    CatalogBookingRequestsModule,
     CartModule,
     GuestsModule,
     S3Module,
@@ -39,7 +41,6 @@ import { AdminFrontDeskModule } from './admin-front-desk/admin-front-desk.module
     AdminDashboardModule,
     AdminUpcomingBookingsModule,
     AdminTestimonialsModule,
-    BookingRequestsModule,
     ActivitiesModule,
     AdminFrontDeskModule,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
@@ -47,7 +48,6 @@ import { AdminFrontDeskModule } from './admin-front-desk/admin-front-desk.module
   ],
   controllers: [
     BookingTestimonialController,
-    BookingSpecialRequestsController,
     BookingController,
     AdminBookingController,
     AdminDashboardController,
