@@ -3,6 +3,7 @@ import {
   Booking,
   BookingDetailDto,
   BookingListFilterDto,
+  BookingRequestsRepo,
   BookingsRepo,
   BookingStatusEnum,
   CreateBookingDto,
@@ -28,6 +29,7 @@ export class BookingService {
 
   constructor(
     private readonly bookingsRepo: BookingsRepo,
+    private readonly bookingRequestsRepo: BookingRequestsRepo,
     private readonly paymentRepo: PaymentRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
@@ -549,6 +551,21 @@ export class BookingService {
       'createdBy',
       'updatedBy',
     ]) as BookingDetailDto;
+
+    try {
+      cleanedDetail.bookingRequests =
+        await this.bookingRequestsRepo.getSpecialBookingRequestsByBookingId(
+          String(detail.bookingId),
+        );
+    } catch (err) {
+      this.logger.warn(
+        'Could not load booking requests for confirmation details',
+        this.context,
+        { bookingId: detail.bookingId, error: (err as Error)?.message },
+      );
+      cleanedDetail.bookingRequests = [];
+    }
+
     return { status: 'success', data: cleanedDetail };
   }
 
@@ -587,40 +604,8 @@ export class BookingService {
     return (this.bookingsRepo as any).generateLockCodeForBooking(bookingCode);
   }
 
-  async updateBookingSpecialRequests(
-    dto: { bookingCode: string; specialRequests: Record<string, any> },
-    actor?: string,
-  ): Promise<Booking> {
-    this.logger.log('Updating booking special requests', this.context, {
-      bookingCode: dto.bookingCode,
-    });
-    return this.bookingsRepo.updateSpecialRequestsByBookingCode(dto, actor);
-  }
-
-  async getBookingSpecialRequests(bookingCode: string): Promise<{
-    bookingId: string;
-    bookingCode: string;
-    specialRequests: Record<string, any> | null;
-  }> {
-    this.logger.log('Fetching booking special requests', this.context, {
-      bookingCode,
-    });
-    return this.bookingsRepo.getSpecialRequestsByBookingCode(bookingCode);
-  }
-
-  async getSpecialRequestsByGuestId(query: {
-    guestId: string;
-    page?: number;
-    limit?: number;
-  }) {
-    this.logger.log('Fetching special requests by guest', this.context, {
-      guestId: query.guestId,
-    });
-    return this.bookingsRepo.getSpecialRequestsByGuestId(query);
-  }
-
   /**
-   * Active + upcoming bookings for a guest — lightweight booking-code list (e.g. special requests).
+   * Active + upcoming bookings for a guest — lightweight booking-code list.
    */
   async getActiveUpcomingBookingCodesForGuest(
     guestId: number | string,
