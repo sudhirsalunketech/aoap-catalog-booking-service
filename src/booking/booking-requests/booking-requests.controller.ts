@@ -9,8 +9,11 @@ import {
   Post,
   Put,
   Query,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
+  ApiBearerAuth,
   ApiExtraModels,
   ApiOperation,
   ApiParam,
@@ -19,8 +22,6 @@ import {
 } from '@nestjs/swagger';
 import {
   BookingRequestListFilterDto,
-  BookingRequestRaiseType,
-  BookingRequestStatus,
   BookingSpecialRequestsFormSchema,
   CreateBookingRequestNestedDto,
   CreateBookingRequestSpecialPayloadDto,
@@ -28,8 +29,10 @@ import {
   UpdateBookingRequestNestedDto,
 } from '@aoap/aoap-data-layer';
 import { BookingRequestsService } from './booking-requests.service';
+import { resolveGuestIdFromRequest } from './guest-auth.util';
 
-@ApiTags('Booking Requests')
+@ApiTags('Booking Requests (Special)')
+@ApiBearerAuth('JWT-auth')
 @ApiExtraModels(
   BookingSpecialRequestsFormSchema,
   CreateBookingRequestNestedDto,
@@ -46,270 +49,164 @@ export class BookingRequestsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create booking request (nested special-request payload)',
+    summary: 'Create special booking request',
     description:
-      'Accepts `{ bookingId, bookingRequest }`. This POST also stores merged JSON in `bookings.special_requests`.',
+      'Requires Bearer token (same auth as GET /api/booking/my-bookings). Inserts into `booking_request_master` only (`SPECIAL`, `PENDING`). Does not update `bookings.special_requests`.',
   })
-  @ApiResponse({
-    status: 201,
-    description: 'Booking request created successfully',
-    schema: {
-      example: {
-        statusCode: 201,
-        message: 'Booking request created successfully',
-        requestBodyExample: {
-          bookingId: '5',
-          bookingRequest: {
-            specialRequestEarlyArrival: true,
-            specialRequestSpecialOccasion: false,
-            specialRequestDietary: true,
-            specialRequestIataNumber: 'AI123',
-            specialRequestEstimatedArrivalTime: '3:00 PM',
-            specialRequestMemorableStay:
-              'We are celebrating our anniversary — a quiet table recommendation would be lovely.',
-          },
-        },
-        data: {
-          bookingRequestId: '1',
-          bookingId: '5',
-          bookingRequestSubject: 'Special Request',
-          bookingRequestMessage:
-            'We are celebrating our anniversary — a quiet table recommendation would be lovely.',
-          bookingRequestStatus: BookingRequestStatus.SUBMITTED,
-          bookingRequestRaiseType: BookingRequestRaiseType.GUEST,
-          specialRequestEarlyArrival: true,
-          specialRequestSpecialOccasion: false,
-          specialRequestDietary: true,
-          specialRequestIataNumber: 'AI123',
-          specialRequestEstimatedArrival: null,
-          bookingRequestDate: '2025-12-19T00:00:00Z',
-          createdAt: '2025-12-19T00:00:00Z',
-          updatedAt: '2025-12-19T00:00:00Z',
-        },
-        bookingSpecialRequestsJsonExample: {
-          earlyArrival: true,
-          specialOccasion: false,
-          dietarySpecifications: true,
-          memorableStayRequest:
-            'Quiet room on a high floor for our anniversary.',
-          iataNumber: '12345678',
-          estimatedArrivalTime: '3:00 PM',
-        },
-      },
-    },
-  })
+  @ApiResponse({ status: 201, description: 'Special booking request created' })
   @ApiResponse({
     status: 401,
-    description: 'Unauthorized - Invalid or missing JWT token',
+    description: 'Unauthorized — missing or invalid Bearer token',
   })
-  async create(@Body() dto: CreateBookingRequestNestedDto) {
-    const result = await this.bookingRequestsService.create(dto);
-    return {
-      statusCode: HttpStatus.CREATED,
-      ...result,
-    };
+  @ApiResponse({
+    status: 403,
+    description: 'Forbidden — booking does not belong to authenticated guest',
+  })
+  async create(
+    @Req() req: Request,
+    @Body() dto: CreateBookingRequestNestedDto,
+  ) {
+    const guestId = resolveGuestIdFromRequest(req);
+    const result = await this.bookingRequestsService.create(dto, guestId);
+    return { statusCode: HttpStatus.CREATED, ...result };
   }
 
   @Get()
   @ApiOperation({
-    summary: 'Get all booking requests with filters and pagination',
+    summary: 'List special booking requests for authenticated guest',
     description:
-      'Retrieve a paginated list of booking requests. Filter by guest ID, booking ID, status, etc.',
+      'Requires Bearer token. Returns only SPECIAL requests for bookings owned by the logged-in guest. Optional filters: bookingId, bookingRequestStatus, q, page, limit.',
   })
   @ApiResponse({
     status: 200,
-    description: 'Paginated booking request list retrieved successfully',
-    schema: {
-      example: {
-        statusCode: 200,
-        message: 'Booking requests retrieved successfully',
-        data: [
-          {
-            bookingRequestId: '1',
-            bookingId: '5',
-            bookingRequestSubject: 'Room Service Request',
-            bookingRequestStatus: BookingRequestStatus.SUBMITTED,
-            bookingRequestRaiseType: BookingRequestRaiseType.GUEST,
-            specialRequestEarlyArrival: true,
-            specialRequestSpecialOccasion: false,
-            specialRequestDietary: false,
-            specialRequestIataNumber: 'AI123',
-            specialRequestEstimatedArrival: '2025-12-24T18:30:00Z',
-            createdAt: '2025-12-19T00:00:00Z',
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 10,
-      },
-    },
+    description: 'Paginated special booking requests',
   })
   @ApiResponse({
     status: 401,
-    description: 'Unauthorized - Invalid or missing JWT token',
+    description: 'Unauthorized — missing or invalid Bearer token',
   })
-  async findAll(@Query() query: BookingRequestListFilterDto) {
-    const result = await this.bookingRequestsService.findAll(query);
+  async findAll(
+    @Req() req: Request,
+    @Query() query: BookingRequestListFilterDto,
+  ) {
+    const guestId = resolveGuestIdFromRequest(req);
+    const result = await this.bookingRequestsService.findAll(query, guestId);
     return {
       statusCode: HttpStatus.OK,
+      message: 'Special booking requests retrieved successfully',
+      ...result,
+    };
+  }
+
+  @Get('by-booking-code/:bookingCode')
+  @ApiOperation({
+    summary: 'Get special booking requests by booking code',
+    description:
+      'Requires Bearer token. Returns all SPECIAL rows from `booking_request_master` for the given booking code. Guest must own the booking.',
+  })
+  @ApiParam({
+    name: 'bookingCode',
+    description: 'Booking code (e.g. A1B2C3)',
+    example: 'BK1234',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Special booking requests for the booking',
+    schema: {
+      example: {
+        statusCode: 200,
+        message: 'Special booking requests retrieved successfully',
+        bookingId: '5',
+        bookingCode: 'BK1234',
+        total: 1,
+        data: [
+          {
+            bookingRequestId: '42',
+            bookingId: '5',
+            bookingRequestType: 'SPECIAL',
+            bookingRequestStatus: 'PENDING',
+            bookingRequestSubject: 'Special Request',
+            bookingRequestMessage: 'Anniversary celebration',
+            specialRequestEarlyArrival: true,
+            specialRequestSpecialOccasion: false,
+            specialRequestDietary: true,
+          },
+        ],
+      },
+    },
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
+  @ApiResponse({ status: 404, description: 'Booking not found' })
+  async findByBookingCode(
+    @Req() req: Request,
+    @Param('bookingCode') bookingCode: string,
+  ) {
+    const guestId = resolveGuestIdFromRequest(req);
+    const result = await this.bookingRequestsService.findByBookingCode(
+      bookingCode,
+      guestId,
+    );
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Special booking requests retrieved successfully',
       ...result,
     };
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a booking request by ID' })
-  @ApiParam({
-    name: 'id',
-    description: 'Booking Request ID',
-    example: '1',
+  @ApiOperation({
+    summary: 'Get special booking request by ID',
+    description:
+      'Requires Bearer token. Guest may only access their own booking requests.',
   })
-  @ApiResponse({
-    status: 200,
-    description: 'Booking request retrieved successfully',
-    schema: {
-      example: {
-        statusCode: 200,
-        message: 'Booking request retrieved successfully',
-        data: {
-          bookingRequestId: '1',
-          bookingId: '5',
-          bookingRequestSubject: 'Room Service Request',
-          bookingRequestMessage: 'Please provide extra towels',
-          bookingRequestStatus: BookingRequestStatus.SUBMITTED,
-          bookingRequestRaiseType: BookingRequestRaiseType.GUEST,
-          bookingRequestRaiseBy: '10',
-          bookingDate: '2025-12-25T10:00:00Z',
-          specialRequestEarlyArrival: true,
-          specialRequestSpecialOccasion: false,
-          specialRequestDietary: true,
-          specialRequestIataNumber: 'AI123',
-          specialRequestEstimatedArrival: '2025-12-24T18:30:00Z',
-          createdAt: '2025-12-19T00:00:00Z',
-          updatedAt: '2025-12-19T00:00:00Z',
-        },
-      },
-    },
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Booking request not found',
-  })
-  @ApiResponse({
-    status: 401,
-    description: 'Unauthorized - Invalid or missing JWT token',
-  })
-  async findOne(@Param('id') id: string) {
-    const data = await this.bookingRequestsService.findOne(id);
+  @ApiParam({ name: 'id', description: 'booking_request_id', example: '1' })
+  @ApiResponse({ status: 200, description: 'Special booking request found' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
+  @ApiResponse({ status: 404, description: 'Not found or not SPECIAL type' })
+  async findOne(@Req() req: Request, @Param('id') id: string) {
+    const guestId = resolveGuestIdFromRequest(req);
+    const data = await this.bookingRequestsService.findOne(id, guestId);
     return {
       statusCode: HttpStatus.OK,
-      message: 'Booking request retrieved successfully',
+      message: 'Special booking request retrieved successfully',
       data,
     };
   }
 
   @Put(':id')
   @ApiOperation({
-    summary: 'Update a booking request',
+    summary: 'Update special booking request',
     description:
-      'Path `id` is the **booking request** id. Body must include `bookingId` (must match that request’s booking) and `bookingRequest` with the fields to change (see `UpdateBookingRequestNestedDto`). Updates `booking_request_master` and merged JSON on `bookings.special_requests`.',
+      'Requires Bearer token. Updates `booking_request_master` only; does not update `bookings.special_requests`.',
   })
-  @ApiParam({
-    name: 'id',
-    description: 'Booking Request ID',
-    example: '1',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Booking request updated successfully',
-    schema: {
-      example: {
-        statusCode: 200,
-        message: 'Booking request updated successfully',
-        requestBodyExample: {
-          bookingId: '5',
-          bookingRequest: {
-            specialRequestEarlyArrival: true,
-            specialRequestSpecialOccasion: false,
-            specialRequestDietary: true,
-            specialRequestIataNumber: 'AI123',
-            specialRequestEstimatedArrivalTime: '3:00 PM',
-            specialRequestMemorableStay:
-              'We are celebrating our anniversary — a quiet table recommendation would be lovely.',
-          },
-        },
-        data: {
-          bookingRequestId: '1',
-          bookingRequestSubject: 'Updated Room Service Request',
-          bookingRequestStatus: BookingRequestStatus.IN_PROGRESS,
-          specialRequestEarlyArrival: true,
-          specialRequestSpecialOccasion: true,
-          specialRequestDietary: false,
-          specialRequestIataNumber: 'AI123',
-          specialRequestEstimatedArrival: '2026-12-24T18:30:00.000Z',
-        },
-        bookingSpecialRequestsJsonExample: {
-          earlyArrival: true,
-          specialOccasion: true,
-          dietarySpecifications: false,
-          memorableStayRequest: 'Late checkout if possible.',
-          iataNumber: '12345678',
-          estimatedArrivalTime: '4:30 PM',
-        },
-      },
-    },
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Booking request not found',
-  })
-  @ApiResponse({
-    status: 401,
-    description: 'Unauthorized - Invalid or missing JWT token',
-  })
+  @ApiParam({ name: 'id', description: 'booking_request_id', example: '1' })
+  @ApiResponse({ status: 200, description: 'Updated successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
   async update(
+    @Req() req: Request,
     @Param('id') id: string,
     @Body() dto: UpdateBookingRequestNestedDto,
   ) {
-    const result = await this.bookingRequestsService.update(id, dto);
-    return {
-      statusCode: HttpStatus.OK,
-      ...result,
-    };
+    const guestId = resolveGuestIdFromRequest(req);
+    const result = await this.bookingRequestsService.update(id, dto, guestId);
+    return { statusCode: HttpStatus.OK, ...result };
   }
 
   @Delete(':id')
   @ApiOperation({
-    summary: 'Delete a booking request',
-    description: 'Permanently delete a booking request from the system.',
+    summary: 'Delete special booking request',
+    description: 'Requires Bearer token.',
   })
-  @ApiParam({
-    name: 'id',
-    description: 'Booking Request ID',
-    example: '1',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Booking request deleted successfully',
-    schema: {
-      example: {
-        statusCode: 200,
-        message: 'Booking request deleted successfully',
-      },
-    },
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Booking request not found',
-  })
-  @ApiResponse({
-    status: 401,
-    description: 'Unauthorized - Invalid or missing JWT token',
-  })
-  async remove(@Param('id') id: string) {
-    const result = await this.bookingRequestsService.remove(id);
-    return {
-      statusCode: HttpStatus.OK,
-      ...result,
-    };
+  @ApiParam({ name: 'id', description: 'booking_request_id', example: '1' })
+  @ApiResponse({ status: 200, description: 'Deleted successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
+  async remove(@Req() req: Request, @Param('id') id: string) {
+    const guestId = resolveGuestIdFromRequest(req);
+    const result = await this.bookingRequestsService.remove(id, guestId);
+    return { statusCode: HttpStatus.OK, ...result };
   }
 }

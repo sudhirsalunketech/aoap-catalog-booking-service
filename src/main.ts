@@ -1,4 +1,5 @@
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { ValidationError } from 'class-validator';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { json, urlencoded } from 'express';
@@ -64,6 +65,27 @@ async function bootstrap() {
   console.log(
     `[Catalog Service] running on http://localhost:${process.env.PORT}`,
   );
+  const formatValidationErrors = (
+    errors: ValidationError[],
+    parent = '',
+  ): string[] => {
+    const messages: string[] = [];
+    for (const err of errors) {
+      const path = parent ? `${parent}.${err.property}` : err.property;
+      if (err.constraints) {
+        messages.push(
+          ...Object.values(err.constraints).map((m) =>
+            path ? `${path}: ${m}` : m,
+          ),
+        );
+      }
+      if (err.children?.length) {
+        messages.push(...formatValidationErrors(err.children, path));
+      }
+    }
+    return messages;
+  };
+
   // ✅ Validation (auto-validate DTOs, strips unknown fields)
   app.useGlobalPipes(
     new ValidationPipe({
@@ -71,6 +93,17 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
       transform: true,
       transformOptions: { enableImplicitConversion: true },
+      exceptionFactory: (errors) => {
+        const message = formatValidationErrors(errors);
+        return new BadRequestException({
+          statusCode: 400,
+          error: 'Validation failed',
+          message:
+            message.length > 0
+              ? message
+              : ['Request validation failed. Please check your input.'],
+        });
+      },
     }),
   );
 

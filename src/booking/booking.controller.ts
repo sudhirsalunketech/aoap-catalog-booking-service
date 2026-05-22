@@ -50,20 +50,6 @@ class BookingLockCodeDto {
   bookingCode: string;
 }
 
-/** Query for GET booking-requests by guest (guestId, page, limit). */
-class GuestSpecialRequestsQueryDto {
-  @ApiProperty({ example: '26', description: 'Guest ID (logged-in user)' })
-  @IsString()
-  @IsNotEmpty()
-  guestId: string;
-
-  @ApiProperty({ required: false, default: 1, minimum: 1 })
-  page?: number = 1;
-
-  @ApiProperty({ required: false, default: 100, minimum: 1, maximum: 100 })
-  limit?: number = 100;
-}
-
 @ApiTags('Booking')
 @Controller('/booking')
 export class BookingController {
@@ -1301,54 +1287,6 @@ export class BookingController {
     return this.bookingService.getBookingDetailByCartId(cartId);
   }
 
-  @Get('booking-requests')
-  @ApiTags('Booking', 'Guest request status')
-  @ApiOperation({
-    summary: 'Get special requests for a guest (Request Status)',
-    description:
-      'Guest-facing list of special requests across bookings (pagination). Per-booking create/update: POST /api/booking/booking-special-requests. Query: guestId, page, limit.',
-  })
-  @ApiQuery({
-    name: 'guestId',
-    required: true,
-    description: 'Guest ID (logged-in user)',
-    example: '26',
-  })
-  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, type: Number, example: 100 })
-  @ApiResponse({
-    status: 200,
-    description:
-      'Paginated list of special requests (data, total, page, limit)',
-    schema: {
-      example: {
-        data: [
-          {
-            bookingId: '123',
-            bookingCode: 'A1B2C3',
-            status: 'CONFIRMED',
-            bookingDate: '2025-12-07',
-            requestedDate: '2025-12-18T10:00:00Z',
-            subject: 'Early check-in',
-            message: 'We would like to check in by 2 PM.',
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 100,
-      },
-    },
-  })
-  async getGuestSpecialRequests(@Query() query: GuestSpecialRequestsQueryDto) {
-    const page = query.page != null ? Number(query.page) : 1;
-    const limit = query.limit != null ? Number(query.limit) : 100;
-    return this.bookingService.getSpecialRequestsByGuestId({
-      guestId: query.guestId,
-      page: Number.isFinite(page) ? page : 1,
-      limit: Number.isFinite(limit) ? Math.min(100, Math.max(1, limit)) : 100,
-    });
-  }
-
   @Post('generate-lock-code')
   @ApiOperation({
     summary: 'Generate a new unique lock code for a booking',
@@ -1506,6 +1444,16 @@ export class BookingController {
               bookingCode: 'A1B2C3',
               status: 'CONFIRMED',
               isActive: true,
+              bookingRequests: [
+                {
+                  bookingRequestId: '42',
+                  bookingRequestType: 'SPECIAL',
+                  bookingRequestStatus: 'PENDING',
+                  specialRequestEarlyArrival: true,
+                  specialRequestDietary: false,
+                  bookingRequestMessage: 'Anniversary stay',
+                },
+              ],
             },
           },
         },
