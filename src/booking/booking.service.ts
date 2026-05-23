@@ -14,7 +14,11 @@ import {
   UserBookingListFilterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { removeAuditFields } from '@aoap/aoap-data-layer/dist/utils';
+import {
+  removeAuditFields,
+  parseCalendarDate,
+  toYmd,
+} from '@aoap/aoap-data-layer/dist/utils';
 import {
   BadRequestException,
   ForbiddenException,
@@ -606,6 +610,8 @@ export class BookingService {
 
   /**
    * Active + upcoming bookings for a guest — lightweight booking-code list.
+   * Active = check-in on/before today and check-out today or later.
+   * Upcoming = check-in after today. Past check-out dates are excluded.
    */
   async getActiveUpcomingBookingCodesForGuest(
     guestId: number | string,
@@ -629,23 +635,7 @@ export class BookingService {
     const result = await this.bookingsRepo.getUserBookings(guestId, {
       filter: 'all',
     });
-    const toYmd = (d: unknown): string | null => {
-      if (d == null || d === '') {
-        return null;
-      }
-      if (d instanceof Date && !Number.isNaN(d.getTime())) {
-        return d.toISOString().split('T')[0];
-      }
-      const s = String(d).trim();
-      const ymd = s.split('T')[0]?.split(' ')[0];
-      if (ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
-        return ymd;
-      }
-      const parsed = new Date(s);
-      return Number.isNaN(parsed.getTime())
-        ? null
-        : parsed.toISOString().split('T')[0];
-    };
+    const today = parseCalendarDate(new Date());
     const toEntry = (b: {
       bookingId: number;
       bookingCode?: string;
@@ -655,12 +645,21 @@ export class BookingService {
     }) => {
       const code = String(b.bookingCode ?? '').trim();
       if (!code) return null;
+
+      const checkIn = parseCalendarDate(b.checkInDate as Date | string);
+      const checkOut = parseCalendarDate(b.checkOutDate as Date | string);
+      if (!checkIn || !checkOut || !today) return null;
+
+      if (checkOut.getTime() < today.getTime()) {
+        return null;
+      }
+
       return {
         bookingId: b.bookingId,
         bookingCode: code,
         status: b.status,
-        checkInDate: toYmd(b.checkInDate),
-        checkOutDate: toYmd(b.checkOutDate),
+        checkInDate: toYmd(checkIn),
+        checkOutDate: toYmd(checkOut),
       };
     };
     const mapWithCode = (
@@ -675,10 +674,25 @@ export class BookingService {
       list
         .map(toEntry)
         .filter((row): row is NonNullable<typeof row> => row != null);
+
+    const active = mapWithCode(result.active ?? []).filter((row) => {
+      const checkIn = parseCalendarDate(row.checkInDate);
+      return (
+        checkIn != null && today != null && checkIn.getTime() <= today.getTime()
+      );
+    });
+    const upcomingFromRepo = mapWithCode(result.upcoming ?? []);
+    const upcoming = upcomingFromRepo.filter((row) => {
+      const checkIn = parseCalendarDate(row.checkInDate);
+      return (
+        checkIn != null && today != null && checkIn.getTime() > today.getTime()
+      );
+    });
+
     return {
       guestId: String(guestId),
-      active: mapWithCode(result.active ?? []),
-      upcoming: mapWithCode(result.upcoming ?? []),
+      active,
+      upcoming,
     };
   }
 }
