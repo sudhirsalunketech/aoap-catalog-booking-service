@@ -652,17 +652,33 @@ export class BookingService {
       status: string;
       checkInDate: unknown;
       checkOutDate: unknown;
-    }) => ({
-      bookingId: b.bookingId,
-      bookingCode: b.bookingCode,
-      status: b.status,
-      checkInDate: toYmd(b.checkInDate),
-      checkOutDate: toYmd(b.checkOutDate),
-    });
+    }) => {
+      const code = String(b.bookingCode ?? '').trim();
+      if (!code) return null;
+      return {
+        bookingId: b.bookingId,
+        bookingCode: code,
+        status: b.status,
+        checkInDate: toYmd(b.checkInDate),
+        checkOutDate: toYmd(b.checkOutDate),
+      };
+    };
+    const mapWithCode = (
+      list: Array<{
+        bookingId: number;
+        bookingCode?: string;
+        status: string;
+        checkInDate: unknown;
+        checkOutDate: unknown;
+      }>,
+    ) =>
+      list
+        .map(toEntry)
+        .filter((row): row is NonNullable<typeof row> => row != null);
     return {
       guestId: String(guestId),
-      active: (result.active ?? []).map(toEntry),
-      upcoming: (result.upcoming ?? []).map(toEntry),
+      active: mapWithCode(result.active ?? []),
+      upcoming: mapWithCode(result.upcoming ?? []),
     };
   }
 }

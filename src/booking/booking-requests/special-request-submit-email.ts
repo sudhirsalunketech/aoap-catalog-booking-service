@@ -112,6 +112,7 @@ function buildSpecialRequestEmailShell(params: {
   titleAccent: string;
   introHtml: string;
   bodySectionsHtml: string;
+  footerNote?: string;
 }): string {
   const esc = escBookingMailHtml;
   const theme = BOOKING_EMAIL_THEME;
@@ -184,7 +185,7 @@ function buildSpecialRequestEmailShell(params: {
         ${supportBlock}
 
         <p style="margin:16px 0 0 0; font-size:10px; line-height:1.5; color:${mailTextMuted}; text-align:center;">
-          Please review your submission below. Our team will confirm your special requests before your stay.
+          ${esc(params.footerNote || 'Please review your submission below. Our team will confirm your special requests before your stay.')}
         </p>
       </div>
     </div>
@@ -207,6 +208,138 @@ function buildBookingDetailsSectionsHtml(bookingDetail: any): string {
     ${buildBookingPaymentSummaryHtml(bookingDetail, theme)}
   `;
 }
+
+/** NORMAL update request — subject + message (account “Create New Request” form). */
+function buildGuestUpdateRequestFormHtml(
+  bookingRequest: BookingRequest,
+  extras?: { submittedAt?: string; showAdminMeta?: boolean },
+): string {
+  const esc = escBookingMailHtml;
+  const theme = BOOKING_EMAIL_THEME;
+  const { mailBorder, mailSupportBg } = theme;
+
+  const subject = bookingRequest.bookingRequestSubject?.trim() || '—';
+  const message = bookingRequest.bookingRequestMessage?.trim() || '—';
+
+  const adminMetaHtml = extras?.showAdminMeta
+    ? `
+      ${buildEmailLabelValueRow('Request #', `#${bookingRequest.bookingRequestId}`, theme)}
+      ${buildEmailLabelValueRow('Status', String(bookingRequest.bookingRequestStatus), theme)}
+      ${buildEmailLabelValueRow('Submitted at', extras?.submittedAt || '—', theme)}
+    `
+    : '';
+
+  return `
+    <div style="border:1px solid ${mailBorder}; border-radius:8px; padding:16px 18px; margin:0 0 18px 0; background:${mailSupportBg};">
+      <p style="margin:0 0 12px 0; font-size:9px; letter-spacing:0.14em; color:${theme.mailLabel}; text-transform:uppercase;">Your request</p>
+      ${adminMetaHtml}
+      ${buildEmailLabelValueRow('Subject', subject, theme)}
+      ${buildEmailLabelValueRow('Message', message, theme)}
+      ${
+        !extras?.showAdminMeta && extras?.submittedAt
+          ? `<p style="margin:12px 0 0 0; font-size:11px; color:${theme.mailTextMuted};">Submitted at: ${esc(extras.submittedAt)}</p>`
+          : ''
+      }
+    </div>`;
+}
+
+function isNormalBookingRequest(bookingRequest: BookingRequest): boolean {
+  return (
+    String(bookingRequest.bookingRequestType ?? '').toUpperCase() === 'NORMAL'
+  );
+}
+
+/**
+ * Guest receipt — booking details + update request (subject / message).
+ */
+export function buildGuestUpdateClientEmailHtml(
+  config: ConfigService,
+  bookingDetail: any,
+  guest: Guest | null,
+  bookingRequest: BookingRequest,
+  extras?: { submittedAt?: string },
+): string {
+  const esc = escBookingMailHtml;
+  const firstName = esc(
+    [guest?.profile?.firstName, guest?.profile?.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || 'Guest',
+  );
+
+  const bodySectionsHtml = `
+    ${buildBookingDetailsSectionsHtml(bookingDetail)}
+    ${buildGuestUpdateRequestFormHtml(bookingRequest, {
+      ...extras,
+      showAdminMeta: false,
+    })}
+  `;
+
+  return buildSpecialRequestEmailShell({
+    config,
+    statusLabel: 'Request received',
+    topKicker: 'Booking request',
+    titleMain: 'We have received',
+    titleAccent: 'your request.',
+    introHtml: `Hello ${firstName}, thank you for contacting us about your reservation. Below are your booking details and the request you submitted.`,
+    bodySectionsHtml,
+    footerNote:
+      'This email confirms we received your request. Our team will review it and follow up if needed.',
+  });
+}
+
+/** Admin notification — guest info + booking + update request. */
+export function buildGuestUpdateAdminEmailHtml(
+  config: ConfigService,
+  bookingDetail: any,
+  guest: Guest | null,
+  bookingRequest: BookingRequest,
+  extras?: { guestEmail?: string; submittedAt?: string },
+): string {
+  const esc = escBookingMailHtml;
+  const theme = BOOKING_EMAIL_THEME;
+  const { mailBorder, mailBgPage, mailTextDark } = theme;
+
+  const guestName = esc(
+    [guest?.profile?.firstName, guest?.profile?.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim() || 'Guest',
+  );
+  const guestEmail = esc(extras?.guestEmail || guest?.email || '—');
+  const bookingCode = esc(
+    bookingDetail?.bookingCode || bookingRequest.bookingId || '—',
+  );
+
+  const guestInfoHtml = `
+    <div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:16px; background:${mailBgPage};">
+      ${buildEmailLabelValueRow('Guest name', guestName, theme)}
+      ${buildEmailLabelValueRow('Guest email', guestEmail, theme)}
+      ${buildEmailLabelValueRow('Booking code', bookingCode, theme)}
+    </div>
+  `;
+
+  const bodySectionsHtml = `
+    ${guestInfoHtml}
+    ${buildBookingDetailsSectionsHtml(bookingDetail)}
+    ${buildGuestUpdateRequestFormHtml(bookingRequest, {
+      ...extras,
+      showAdminMeta: true,
+    })}
+  `;
+
+  return buildSpecialRequestEmailShell({
+    config,
+    statusLabel: 'New guest request',
+    topKicker: 'Admin notification',
+    titleMain: 'New booking request',
+    titleAccent: bookingCode,
+    introHtml: `A guest submitted an update request for booking <strong style="color:${mailTextDark};">${bookingCode}</strong>. Details are below.`,
+    bodySectionsHtml,
+  });
+}
+
+export { isNormalBookingRequest };
 
 /**
  * Guest acknowledgement — same booking layout as confirmation email + cart-form special requests.
