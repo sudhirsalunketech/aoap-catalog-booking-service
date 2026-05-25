@@ -16,6 +16,7 @@ import {
   VerifyCartShareDto,
   WinstonLogger,
   NotificationSendTypeEnum,
+  buildCheckoutResumeUrl,
 } from '@aoap/aoap-data-layer';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -305,37 +306,24 @@ export class CartService {
         adults = 1;
       }
 
-      const listingDatePart = (v: unknown): string => {
-        if (!v) return '';
-        const raw = String(v).trim();
-        const part = raw.includes('T') ? raw.split('T')[0] : raw;
-        if (/^\d{4}-\d{2}-\d{2}$/.test(part)) return part;
-        const d = new Date(raw);
-        return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
-      };
-      const listingParams = new URLSearchParams();
-      const checkInParam = listingDatePart(firstItem?.startDate);
-      const checkOutParam = listingDatePart(firstItem?.endDate);
-      if (checkInParam) listingParams.set('checkIn', checkInParam);
-      if (checkOutParam) listingParams.set('checkOut', checkOutParam);
-      listingParams.set('adults', String(Math.max(1, adults)));
-      listingParams.set('children', String(children));
-      listingParams.set('pets', String(pets));
-      const listingQuery = listingParams.toString();
-
       const notificationServiceUrl =
         this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
 
-      const paymentServiceUrl =
-        this.config.get<string>('PAYMENT_URL') || 'http://localhost:9393';
-      const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
-      const paymentUrl = webBaseUrl
-        ? `${webBaseUrl.replace(/\/$/, '')}/listings?${listingQuery}`
-        : `https://aoapark.com/listings?${listingQuery}`;
       const directionsUrl =
         this.config.get<string>('AOAP_DIRECTIONS_URL') ||
         'https://www.google.com/maps/search/?api=1&query=Americas+Outdoor+Adventure+Park+Jay+OK';
-      let stripeCheckoutUrl = paymentUrl;
+      const stripeCheckoutUrl = buildCheckoutResumeUrl(
+        {
+          startDate: firstItem?.startDate,
+          endDate: firstItem?.endDate,
+          cartId: dto.cartId,
+          adults,
+          children,
+          pets,
+        },
+        undefined,
+        this.config,
+      );
       const pricing = cartSnapshot?.pricing?.[0] || {};
 
       // Use date-only parsing to avoid timezone shift in email rendering.
@@ -490,13 +478,6 @@ export class CartService {
           this.context,
         );
       }
-      if (!webBaseUrl) {
-        this.logger.warn(
-          `WEB_BASE_URL/FRONTEND_URL/CLIENT_URL not set. Using fallback manage-cart URL for cart ${dto.cartId}.`,
-          this.context,
-        );
-      }
-
       const formatMoney = (value: number) =>
         Number(value || 0).toLocaleString('en-US', {
           minimumFractionDigits: 2,
