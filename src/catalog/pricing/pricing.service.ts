@@ -5,6 +5,7 @@ import {
   GetDetailedBulkProductPricingDto,
   GetDetailedBulkProductPricingResponseDto,
   GetProductPricingDto,
+  normalizeDate,
   PricingSource,
   ProductPricingRepo,
   ProductPricingResponseDto,
@@ -312,11 +313,9 @@ export class PricingService {
       }
 
       // Business Logic: Validate date range
-      const currentDate = new Date();
-      currentDate.setHours(0, 0, 0, 0); // Set to start of day for comparison
+      const currentDate = normalizeDate(new Date()); // Set to start of day for comparison
 
-      const startDateOnly = new Date(startDate);
-      startDateOnly.setHours(0, 0, 0, 0);
+      const startDateOnly = normalizeDate(new Date(startDate));
 
       if (startDateOnly < currentDate) {
         this.logger.warn('Start date is in the past', this.context, {
@@ -340,8 +339,7 @@ export class PricingService {
 
       const maxEndDateFromStart = new Date(startDateOnly);
       maxEndDateFromStart.setFullYear(maxEndDateFromStart.getFullYear() + 2);
-      const endDateOnly = new Date(endDate);
-      endDateOnly.setHours(0, 0, 0, 0);
+      const endDateOnly = normalizeDate(new Date(endDate));
       if (endDateOnly > maxEndDateFromStart) {
         throw new BadRequestException(
           'End date cannot be more than 2 years from start date.',

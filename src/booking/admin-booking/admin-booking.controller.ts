@@ -7,6 +7,7 @@ import {
   Booking,
   CancelBookingDto,
   CreateAdminHoldBookingDto,
+  FindBookingHistoryDto,
   GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
@@ -1154,7 +1155,32 @@ export class AdminBookingController {
   }
 
   @Post('admin-hold')
+  @ApiOperation({
+    summary: 'Use for creating admin hold bookings',
+  })
   async createAdminHoldBooking(@Body() dto: CreateAdminHoldBookingDto) {
     return this.adminBookingService.createAdminHoldBooking(dto);
+  }
+
+  @Get('history/:bookingId')
+  @ApiOperation({
+    summary: 'Use for fetching booking history by booking id',
+  })
+  async fetchBookingHistoryById(
+    @Param('bookingId') bookingId: string,
+    @Query() dto: FindBookingHistoryDto,
+  ) {
+    return this.adminBookingService.fetchBookingHistoryById(bookingId, dto);
+  }
+
+  @Get('history/code/:bookingCode')
+  @ApiOperation({
+    summary: 'Use for fetching booking history by booking code',
+  })
+  async fetchBookingHistoryByCode(
+    @Param('bookingCode') bookingCode: string,
+    @Query() dto: FindBookingHistoryDto,
+  ) {
+    return this.adminBookingService.fetchBookingHistoryByCode(bookingCode, dto);
   }
 }

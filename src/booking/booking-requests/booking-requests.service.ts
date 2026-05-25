@@ -12,6 +12,7 @@ import {
   BookingsRepo,
   CreateBookingRequestDto,
   CreateBookingRequestNestedDto,
+  CreateOrUpdateSpecialRequestBodyDto,
   Guest,
   GuestsRepo,
   NotificationSendTypeEnum,
@@ -28,8 +29,11 @@ import {
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import {
+  buildGuestUpdateAdminEmailHtml,
+  buildGuestUpdateClientEmailHtml,
   buildSpecialRequestAdminEmailHtml,
   buildSpecialRequestClientEmailHtml,
+  isNormalBookingRequest,
 } from './special-request-submit-email';
 
 @Injectable()
@@ -78,6 +82,7 @@ export class BookingRequestsService {
       specialRequestSpecialOccasion: special.specialRequestSpecialOccasion,
       specialRequestDietary: special.specialRequestDietary,
       specialRequestIataNumber: special.specialRequestIataNumber,
+      specialRequestEstimatedArrival: special.specialRequestEstimatedArrival,
       specialRequestEstimatedArrivalTime:
         special.specialRequestEstimatedArrivalTime,
       specialRequestMemorableStay: special.specialRequestMemorableStay,
@@ -140,13 +145,59 @@ export class BookingRequestsService {
     return this.bookingRequestsRepo.getBookingRequests({
       ...filters,
       guestId: authenticatedGuestId,
-      bookingRequestType: BookingRequestType.SPECIAL,
+      ...(filters.bookingRequestType
+        ? { bookingRequestType: filters.bookingRequestType }
+        : {}),
     });
+  }
+
+  /**
+   * Guest account update request (NORMAL) — subject + message by booking code.
+   */
+  async createGuestUpdate(
+    dto: CreateOrUpdateSpecialRequestBodyDto,
+    authenticatedGuestId: string,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    this.logger.log('Creating guest update booking request', this.context, {
+      bookingCode: dto.bookingCode,
+      guestId: authenticatedGuestId,
+    });
+
+    const row = await this.bookingRequestsRepo.createGuestUpdateRequest(
+      dto.bookingCode,
+      dto.subject,
+      dto.message,
+      authenticatedGuestId,
+    );
+
+    this.logger.log(
+      `Guest update booking request created: ${row.bookingRequestId}`,
+      this.context,
+    );
+
+    this.sendBookingRequestSubmitNotifications(row).catch((error) =>
+      this.logger.warn(
+        'Failed to send guest update booking request notifications',
+        this.context,
+        { error: (error as Error)?.message },
+      ),
+    );
+
+    return {
+      success: true,
+      data: row,
+      message: 'Request submitted successfully',
+    };
   }
 
   async findByBookingCode(
     bookingCode: string,
     authenticatedGuestId: string,
+    requestType?: BookingRequestType,
   ): Promise<{
     bookingId: string;
     bookingCode: string;
@@ -154,15 +205,17 @@ export class BookingRequestsService {
     total: number;
   }> {
     const code = validateBookingCodeParam(bookingCode);
-    this.logger.log('Finding special requests by booking code', this.context, {
+    this.logger.log('Finding booking requests by booking code', this.context, {
       bookingCode: code,
       guestId: authenticatedGuestId,
+      requestType,
     });
 
     const result =
-      await this.bookingRequestsRepo.getSpecialBookingRequestsByBookingCodeForGuest(
+      await this.bookingRequestsRepo.getBookingRequestsByBookingCodeForGuest(
         code,
         authenticatedGuestId,
+        requestType,
       );
 
     return {
@@ -315,6 +368,13 @@ export class BookingRequestsService {
       };
     }
 
+    if (bookingDetail && bookingCode) {
+      const existing = String(bookingDetail.bookingCode ?? '').trim();
+      if (!existing) {
+        bookingDetail.bookingCode = bookingCode;
+      }
+    }
+
     const emailExtras = {
       memorableStayRequest: extras?.memorableStayRequest,
       estimatedArrivalTimeText: extras?.estimatedArrivalTimeText,
@@ -322,23 +382,45 @@ export class BookingRequestsService {
       guestEmail: guestEmail || undefined,
     };
 
-    const clientHtml = buildSpecialRequestClientEmailHtml(
-      this.config,
-      bookingDetail,
-      guest,
-      bookingRequest,
-      emailExtras,
-    );
-    const adminHtml = buildSpecialRequestAdminEmailHtml(
-      this.config,
-      bookingDetail,
-      guest,
-      bookingRequest,
-      emailExtras,
-    );
+    const isNormal = isNormalBookingRequest(bookingRequest);
 
-    const adminSubject = `New booking special request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`;
-    const clientSubject = 'We have received your special request submission';
+    const clientHtml = isNormal
+      ? buildGuestUpdateClientEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          { submittedAt },
+        )
+      : buildSpecialRequestClientEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          emailExtras,
+        );
+    const adminHtml = isNormal
+      ? buildGuestUpdateAdminEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          emailExtras,
+        )
+      : buildSpecialRequestAdminEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          emailExtras,
+        );
+
+    const adminSubject = isNormal
+      ? `New booking request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`
+      : `New booking special request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`;
+    const clientSubject = isNormal
+      ? 'We have received your request submission'
+      : 'We have received your special request submission';
 
     const baseHeaders = {
       timeout: 10000,

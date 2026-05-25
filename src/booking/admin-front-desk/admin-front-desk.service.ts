@@ -591,7 +591,7 @@ export class AdminFrontDeskService {
 
       // Booking meta data
       const bookingCode = booking.bookingCode;
-      const status: BookingStatusEnum = booking.status;
+      const status: BookingStatusEnum = bookingUnit.status;
 
       // Guest related data
       const guestFirstName = booking.guest?.profile?.firstName;

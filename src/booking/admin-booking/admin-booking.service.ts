@@ -26,6 +26,8 @@ import {
   CreateAdminHoldBookingDto,
   BookingAdminHoldRepo,
   BookingStatusRepo,
+  BookingHistoryRepo,
+  FindBookingHistoryDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -61,6 +63,7 @@ export class AdminBookingService {
     private readonly cartRepo: CartRepo,
     private readonly bookingAdminHoldRepo: BookingAdminHoldRepo,
     private readonly bookingStatusService: BookingStatusRepo,
+    private readonly bookingHistoryRepo: BookingHistoryRepo,
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
@@ -2775,6 +2778,77 @@ export class AdminBookingService {
     return {
       success: true,
       message: 'Created admin hold booking successfully',
+    };
+  }
+
+  async fetchBookingHistoryById(bookingId: string, dto: FindBookingHistoryDto) {
+    this.logger.log(
+      'Attempting to fetch booking history by id...',
+      this.context,
+      {
+        bookingId,
+      },
+    );
+
+    const result = await this.bookingHistoryRepo.getBookingHistoryById(
+      bookingId,
+      dto,
+    );
+
+    const data = result.bookingHistories || [];
+    const total = result.total || 0;
+
+    this.logger.log(
+      'Fetched booking history successfully by id',
+      this.context,
+      {
+        length: data?.length,
+        total,
+      },
+    );
+
+    return {
+      success: true,
+      message: 'Fetched booking history successfully',
+      data,
+      total,
+    };
+  }
+
+  async fetchBookingHistoryByCode(
+    bookingCode: string,
+    dto: FindBookingHistoryDto,
+  ) {
+    this.logger.log(
+      'Attempting to fetch booking history by code...',
+      this.context,
+      {
+        bookingCode,
+      },
+    );
+
+    const result = await this.bookingHistoryRepo.getBookingHistoryByCode(
+      bookingCode,
+      dto,
+    );
+
+    const data = result.bookingHistories || [];
+    const total = result.total || 0;
+
+    this.logger.log(
+      'Fetched booking history successfully by code',
+      this.context,
+      {
+        length: data?.length,
+        total,
+      },
+    );
+
+    return {
+      success: true,
+      message: 'Fetched booking history successfully',
+      data,
+      total,
     };
   }
 }

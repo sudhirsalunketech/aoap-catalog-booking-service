@@ -22,21 +22,24 @@ import {
 } from '@nestjs/swagger';
 import {
   BookingRequestListFilterDto,
+  BookingRequestType,
   BookingSpecialRequestsFormSchema,
   CreateBookingRequestNestedDto,
   CreateBookingRequestSpecialPayloadDto,
+  CreateOrUpdateSpecialRequestBodyDto,
   UpdateBookingRequestDto,
   UpdateBookingRequestNestedDto,
 } from '@aoap/aoap-data-layer';
 import { BookingRequestsService } from './booking-requests.service';
 import { resolveGuestIdFromRequest } from './guest-auth.util';
 
-@ApiTags('Booking Requests (Special)')
+@ApiTags('Booking Requests')
 @ApiBearerAuth('JWT-auth')
 @ApiExtraModels(
   BookingSpecialRequestsFormSchema,
   CreateBookingRequestNestedDto,
   CreateBookingRequestSpecialPayloadDto,
+  CreateOrUpdateSpecialRequestBodyDto,
   UpdateBookingRequestDto,
   UpdateBookingRequestNestedDto,
 )
@@ -49,11 +52,11 @@ export class BookingRequestsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create special booking request',
+    summary: 'Create booking request',
     description:
-      'Requires Bearer token (same auth as GET /api/booking/my-bookings). Inserts into `booking_request_master` only (`SPECIAL`, `PENDING`). Does not update `bookings.special_requests`.',
+      'Requires Bearer token. Two body shapes: (1) SPECIAL — `{ bookingId, bookingRequest: { … } }` for check-in special requests; (2) NORMAL — `{ bookingCode, subject, message }` for account update requests.',
   })
-  @ApiResponse({ status: 201, description: 'Special booking request created' })
+  @ApiResponse({ status: 201, description: 'Booking request created' })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized — missing or invalid Bearer token',
@@ -64,22 +67,38 @@ export class BookingRequestsController {
   })
   async create(
     @Req() req: Request,
-    @Body() dto: CreateBookingRequestNestedDto,
+    @Body()
+    body: CreateBookingRequestNestedDto | CreateOrUpdateSpecialRequestBodyDto,
   ) {
     const guestId = resolveGuestIdFromRequest(req);
-    const result = await this.bookingRequestsService.create(dto, guestId);
+    const isGuestUpdate =
+      'bookingCode' in body &&
+      'subject' in body &&
+      'message' in body &&
+      !('bookingRequest' in body);
+
+    const result = isGuestUpdate
+      ? await this.bookingRequestsService.createGuestUpdate(
+          body as CreateOrUpdateSpecialRequestBodyDto,
+          guestId,
+        )
+      : await this.bookingRequestsService.create(
+          body as CreateBookingRequestNestedDto,
+          guestId,
+        );
+
     return { statusCode: HttpStatus.CREATED, ...result };
   }
 
   @Get()
   @ApiOperation({
-    summary: 'List special booking requests for authenticated guest',
+    summary: 'List booking requests for authenticated guest',
     description:
-      'Requires Bearer token. Returns only SPECIAL requests for bookings owned by the logged-in guest. Optional filters: bookingId, bookingRequestStatus, q, page, limit.',
+      'Requires Bearer token. Returns rows from `booking_request_master` for the guest’s bookings. Optional filters: bookingId, bookingRequestStatus, bookingRequestType (SPECIAL | NORMAL), q, page, limit. Omit bookingRequestType to list all types (Request Status table).',
   })
   @ApiResponse({
     status: 200,
-    description: 'Paginated special booking requests',
+    description: 'Paginated booking requests',
   })
   @ApiResponse({
     status: 401,
@@ -93,16 +112,16 @@ export class BookingRequestsController {
     const result = await this.bookingRequestsService.findAll(query, guestId);
     return {
       statusCode: HttpStatus.OK,
-      message: 'Special booking requests retrieved successfully',
+      message: 'Booking requests retrieved successfully',
       ...result,
     };
   }
 
   @Get('by-booking-code/:bookingCode')
   @ApiOperation({
-    summary: 'Get special booking requests by booking code',
+    summary: 'Get booking requests by booking code',
     description:
-      'Requires Bearer token. Returns all SPECIAL rows from `booking_request_master` for the given booking code. Guest must own the booking.',
+      'Requires Bearer token. Returns rows from `booking_request_master` for the booking code. Optional query bookingRequestType=SPECIAL|NORMAL; omit to return all types.',
   })
   @ApiParam({
     name: 'bookingCode',
@@ -141,15 +160,17 @@ export class BookingRequestsController {
   async findByBookingCode(
     @Req() req: Request,
     @Param('bookingCode') bookingCode: string,
+    @Query('bookingRequestType') bookingRequestType?: BookingRequestType,
   ) {
     const guestId = resolveGuestIdFromRequest(req);
     const result = await this.bookingRequestsService.findByBookingCode(
       bookingCode,
       guestId,
+      bookingRequestType,
     );
     return {
       statusCode: HttpStatus.OK,
-      message: 'Special booking requests retrieved successfully',
+      message: 'Booking requests retrieved successfully',
       ...result,
     };
   }
