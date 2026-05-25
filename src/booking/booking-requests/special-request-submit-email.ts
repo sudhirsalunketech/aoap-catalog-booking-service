@@ -2,10 +2,6 @@ import { BookingRequest, Guest } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 import {
   BOOKING_EMAIL_THEME,
-  buildBookingAccommodationBlocksHtml,
-  buildBookingCheckInOutBarHtml,
-  buildBookingCodeBarHtml,
-  buildBookingPaymentSummaryHtml,
   buildEmailLabelValueRow,
   escBookingMailHtml,
   resolveBookingMailLogoUrl,
@@ -74,7 +70,6 @@ function buildSpecialRequestCartFormHtml(
 
   const adminMetaHtml = extras?.showAdminMeta
     ? `
-      ${buildEmailLabelValueRow('Request #', `#${bookingRequest.bookingRequestId}`, theme)}
       ${buildEmailLabelValueRow('Status', String(bookingRequest.bookingRequestStatus), theme)}
       ${buildEmailLabelValueRow('Submitted at', extras?.submittedAt || '—', theme)}
     `
@@ -193,22 +188,6 @@ function buildSpecialRequestEmailShell(params: {
 </html>`;
 }
 
-function buildBookingDetailsSectionsHtml(bookingDetail: any): string {
-  const theme = BOOKING_EMAIL_THEME;
-  const { mailLabel } = theme;
-  const bookingCode = String(
-    bookingDetail?.bookingCode || bookingDetail?.bookingId || '—',
-  );
-
-  return `
-    ${buildBookingCheckInOutBarHtml(bookingDetail, theme)}
-    ${buildBookingCodeBarHtml(bookingCode, theme)}
-    <p style="margin:0 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Your accommodation</p>
-    ${buildBookingAccommodationBlocksHtml(bookingDetail, theme)}
-    ${buildBookingPaymentSummaryHtml(bookingDetail, theme)}
-  `;
-}
-
 /** NORMAL update request — subject + message (account “Create New Request” form). */
 function buildGuestUpdateRequestFormHtml(
   bookingRequest: BookingRequest,
@@ -223,7 +202,6 @@ function buildGuestUpdateRequestFormHtml(
 
   const adminMetaHtml = extras?.showAdminMeta
     ? `
-      ${buildEmailLabelValueRow('Request #', `#${bookingRequest.bookingRequestId}`, theme)}
       ${buildEmailLabelValueRow('Status', String(bookingRequest.bookingRequestStatus), theme)}
       ${buildEmailLabelValueRow('Submitted at', extras?.submittedAt || '—', theme)}
     `
@@ -267,13 +245,10 @@ export function buildGuestUpdateClientEmailHtml(
       .trim() || 'Guest',
   );
 
-  const bodySectionsHtml = `
-    ${buildBookingDetailsSectionsHtml(bookingDetail)}
-    ${buildGuestUpdateRequestFormHtml(bookingRequest, {
-      ...extras,
-      showAdminMeta: false,
-    })}
-  `;
+  const bodySectionsHtml = buildGuestUpdateRequestFormHtml(bookingRequest, {
+    ...extras,
+    showAdminMeta: false,
+  });
 
   return buildSpecialRequestEmailShell({
     config,
@@ -281,7 +256,7 @@ export function buildGuestUpdateClientEmailHtml(
     topKicker: 'Booking request',
     titleMain: 'We have received',
     titleAccent: 'your request.',
-    introHtml: `Hello ${firstName}, thank you for contacting us about your reservation. Below are your booking details and the request you submitted.`,
+    introHtml: `Hello ${firstName}, thank you for contacting us about your reservation. Below is the request you submitted.`,
     bodySectionsHtml,
     footerNote:
       'This email confirms we received your request. Our team will review it and follow up if needed.',
@@ -321,7 +296,6 @@ export function buildGuestUpdateAdminEmailHtml(
 
   const bodySectionsHtml = `
     ${guestInfoHtml}
-    ${buildBookingDetailsSectionsHtml(bookingDetail)}
     ${buildGuestUpdateRequestFormHtml(bookingRequest, {
       ...extras,
       showAdminMeta: true,
@@ -341,9 +315,7 @@ export function buildGuestUpdateAdminEmailHtml(
 
 export { isNormalBookingRequest };
 
-/**
- * Guest acknowledgement — same booking layout as confirmation email + cart-form special requests.
- */
+/** Guest acknowledgement — special request form details only. */
 export function buildSpecialRequestClientEmailHtml(
   config: ConfigService,
   bookingDetail: any,
@@ -363,13 +335,10 @@ export function buildSpecialRequestClientEmailHtml(
       .trim() || 'Guest',
   );
 
-  const bodySectionsHtml = `
-    ${buildBookingDetailsSectionsHtml(bookingDetail)}
-    ${buildSpecialRequestCartFormHtml(bookingRequest, {
-      ...extras,
-      showAdminMeta: false,
-    })}
-  `;
+  const bodySectionsHtml = buildSpecialRequestCartFormHtml(bookingRequest, {
+    ...extras,
+    showAdminMeta: false,
+  });
 
   return buildSpecialRequestEmailShell({
     config,
@@ -377,7 +346,7 @@ export function buildSpecialRequestClientEmailHtml(
     topKicker: 'Special request',
     titleMain: 'We have received',
     titleAccent: 'your special request.',
-    introHtml: `Hello ${firstName}, thank you for submitting special requests for your reservation. Below are your booking details and the preferences you shared — the same information shown in the booking form.`,
+    introHtml: `Hello ${firstName}, thank you for submitting special requests for your reservation. Below are the preferences you shared.`,
     bodySectionsHtml,
   });
 }
@@ -420,7 +389,6 @@ export function buildSpecialRequestAdminEmailHtml(
 
   const bodySectionsHtml = `
     ${guestInfoHtml}
-    ${buildBookingDetailsSectionsHtml(bookingDetail)}
     ${buildSpecialRequestCartFormHtml(bookingRequest, {
       ...extras,
       showAdminMeta: true,
@@ -433,7 +401,7 @@ export function buildSpecialRequestAdminEmailHtml(
     topKicker: 'Admin notification',
     titleMain: 'New special request',
     titleAccent: bookingCode,
-    introHtml: `A guest submitted special requests for booking <strong style="color:${mailTextDark};">${bookingCode}</strong>. Booking and request details are below (same layout as booking confirmation).`,
+    introHtml: `A guest submitted special requests for booking <strong style="color:${mailTextDark};">${bookingCode}</strong>. Request details are below.`,
     bodySectionsHtml,
   });
 }
