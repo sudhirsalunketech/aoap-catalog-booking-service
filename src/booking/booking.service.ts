@@ -3,6 +3,7 @@ import {
   Booking,
   BookingDetailDto,
   BookingListFilterDto,
+  BookingRequestsRepo,
   BookingsRepo,
   BookingStatusEnum,
   CreateBookingDto,
@@ -13,7 +14,11 @@ import {
   UserBookingListFilterDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { removeAuditFields } from '@aoap/aoap-data-layer/dist/utils';
+import {
+  removeAuditFields,
+  parseCalendarDate,
+  toYmd,
+} from '@aoap/aoap-data-layer/dist/utils';
 import {
   BadRequestException,
   ForbiddenException,
@@ -28,6 +33,7 @@ export class BookingService {
 
   constructor(
     private readonly bookingsRepo: BookingsRepo,
+    private readonly bookingRequestsRepo: BookingRequestsRepo,
     private readonly paymentRepo: PaymentRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
@@ -549,6 +555,21 @@ export class BookingService {
       'createdBy',
       'updatedBy',
     ]) as BookingDetailDto;
+
+    try {
+      cleanedDetail.bookingRequests =
+        await this.bookingRequestsRepo.getSpecialBookingRequestsByBookingId(
+          String(detail.bookingId),
+        );
+    } catch (err) {
+      this.logger.warn(
+        'Could not load booking requests for confirmation details',
+        this.context,
+        { bookingId: detail.bookingId, error: (err as Error)?.message },
+      );
+      cleanedDetail.bookingRequests = [];
+    }
+
     return { status: 'success', data: cleanedDetail };
   }
 
@@ -587,40 +608,10 @@ export class BookingService {
     return (this.bookingsRepo as any).generateLockCodeForBooking(bookingCode);
   }
 
-  async updateBookingSpecialRequests(
-    dto: { bookingCode: string; specialRequests: Record<string, any> },
-    actor?: string,
-  ): Promise<Booking> {
-    this.logger.log('Updating booking special requests', this.context, {
-      bookingCode: dto.bookingCode,
-    });
-    return this.bookingsRepo.updateSpecialRequestsByBookingCode(dto, actor);
-  }
-
-  async getBookingSpecialRequests(bookingCode: string): Promise<{
-    bookingId: string;
-    bookingCode: string;
-    specialRequests: Record<string, any> | null;
-  }> {
-    this.logger.log('Fetching booking special requests', this.context, {
-      bookingCode,
-    });
-    return this.bookingsRepo.getSpecialRequestsByBookingCode(bookingCode);
-  }
-
-  async getSpecialRequestsByGuestId(query: {
-    guestId: string;
-    page?: number;
-    limit?: number;
-  }) {
-    this.logger.log('Fetching special requests by guest', this.context, {
-      guestId: query.guestId,
-    });
-    return this.bookingsRepo.getSpecialRequestsByGuestId(query);
-  }
-
   /**
-   * Active + upcoming bookings for a guest — lightweight booking-code list (e.g. special requests).
+   * Active + upcoming bookings for a guest — lightweight booking-code list.
+   * Active = check-in on/before today and check-out today or later.
+   * Upcoming = check-in after today. Past check-out dates are excluded.
    */
   async getActiveUpcomingBookingCodesForGuest(
     guestId: number | string,
@@ -644,40 +635,64 @@ export class BookingService {
     const result = await this.bookingsRepo.getUserBookings(guestId, {
       filter: 'all',
     });
-    const toYmd = (d: unknown): string | null => {
-      if (d == null || d === '') {
-        return null;
-      }
-      if (d instanceof Date && !Number.isNaN(d.getTime())) {
-        return d.toISOString().split('T')[0];
-      }
-      const s = String(d).trim();
-      const ymd = s.split('T')[0]?.split(' ')[0];
-      if (ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
-        return ymd;
-      }
-      const parsed = new Date(s);
-      return Number.isNaN(parsed.getTime())
-        ? null
-        : parsed.toISOString().split('T')[0];
-    };
+    const today = parseCalendarDate(new Date());
     const toEntry = (b: {
       bookingId: number;
       bookingCode?: string;
       status: string;
       checkInDate: unknown;
       checkOutDate: unknown;
-    }) => ({
-      bookingId: b.bookingId,
-      bookingCode: b.bookingCode,
-      status: b.status,
-      checkInDate: toYmd(b.checkInDate),
-      checkOutDate: toYmd(b.checkOutDate),
+    }) => {
+      const code = String(b.bookingCode ?? '').trim();
+      if (!code) return null;
+
+      const checkIn = parseCalendarDate(b.checkInDate as Date | string);
+      const checkOut = parseCalendarDate(b.checkOutDate as Date | string);
+      if (!checkIn || !checkOut || !today) return null;
+
+      if (checkOut.getTime() < today.getTime()) {
+        return null;
+      }
+
+      return {
+        bookingId: b.bookingId,
+        bookingCode: code,
+        status: b.status,
+        checkInDate: toYmd(checkIn),
+        checkOutDate: toYmd(checkOut),
+      };
+    };
+    const mapWithCode = (
+      list: Array<{
+        bookingId: number;
+        bookingCode?: string;
+        status: string;
+        checkInDate: unknown;
+        checkOutDate: unknown;
+      }>,
+    ) =>
+      list
+        .map(toEntry)
+        .filter((row): row is NonNullable<typeof row> => row != null);
+
+    const active = mapWithCode(result.active ?? []).filter((row) => {
+      const checkIn = parseCalendarDate(row.checkInDate);
+      return (
+        checkIn != null && today != null && checkIn.getTime() <= today.getTime()
+      );
     });
+    const upcomingFromRepo = mapWithCode(result.upcoming ?? []);
+    const upcoming = upcomingFromRepo.filter((row) => {
+      const checkIn = parseCalendarDate(row.checkInDate);
+      return (
+        checkIn != null && today != null && checkIn.getTime() > today.getTime()
+      );
+    });
+
     return {
       guestId: String(guestId),
-      active: (result.active ?? []).map(toEntry),
-      upcoming: (result.upcoming ?? []).map(toEntry),
+      active,
+      upcoming,
     };
   }
 }

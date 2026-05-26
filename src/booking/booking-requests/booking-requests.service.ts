@@ -1,23 +1,40 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
-  NotFoundException,
 } from '@nestjs/common';
 import {
   BookingRequest,
   BookingRequestListFilterDto,
   BookingRequestRaiseType,
+  BookingRequestType,
   BookingRequestsRepo,
-  BookingRequestStatus,
-  CreateBookingRequestNestedDto,
+  BookingsRepo,
   CreateBookingRequestDto,
+  CreateBookingRequestNestedDto,
+  CreateOrUpdateSpecialRequestBodyDto,
+  Guest,
   GuestsRepo,
   NotificationSendTypeEnum,
   UpdateBookingRequestNestedDto,
   WinstonLogger,
+  validateBookingIdParam,
+  validateBookingRequestIdParam,
+  validateBookingRequestListFilters,
+  validateBookingCodeParam,
+  validateBookingRequestStatusTransition,
+  validateCreateSpecialRequestPayload,
+  validateUpdateSpecialRequestPayload,
 } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import {
+  buildGuestUpdateAdminEmailHtml,
+  buildGuestUpdateClientEmailHtml,
+  buildSpecialRequestAdminEmailHtml,
+  buildSpecialRequestClientEmailHtml,
+  isNormalBookingRequest,
+} from './special-request-submit-email';
 
 @Injectable()
 export class BookingRequestsService {
@@ -26,73 +43,275 @@ export class BookingRequestsService {
   constructor(
     private readonly logger: WinstonLogger,
     private readonly bookingRequestsRepo: BookingRequestsRepo,
+    private readonly bookingsRepo: BookingsRepo,
     private readonly guestsRepo: GuestsRepo,
     private readonly config: ConfigService,
   ) {}
 
   /**
-   * Create a new booking request from nested payload.
+   * Create special request (`booking_request_master`, type SPECIAL, status PENDING).
    */
-  async create(dto: CreateBookingRequestNestedDto): Promise<{
+  async create(
+    dto: CreateBookingRequestNestedDto,
+    authenticatedGuestId: string,
+  ): Promise<{
     success: boolean;
     data: BookingRequest;
     message: string;
   }> {
-    this.logger.log('Creating booking request', this.context, dto);
+    this.logger.log('Creating special booking request', this.context, dto);
 
-    const special =
-      dto.bookingRequest ||
-      ({} as CreateBookingRequestNestedDto['bookingRequest']);
+    const bookingId = validateBookingIdParam(dto.bookingId);
+    validateCreateSpecialRequestPayload(dto.bookingRequest);
 
-    // Map nested POST body into the booking_request_master schema.
+    await this.bookingRequestsRepo.assertBookingBelongsToGuest(
+      bookingId,
+      authenticatedGuestId,
+    );
+
+    const special = dto.bookingRequest;
+
     const requestData: CreateBookingRequestDto = {
-      bookingId: dto.bookingId,
+      bookingId,
       bookingRequestSubject: 'Special Request',
       bookingRequestMessage:
         special.specialRequestMemorableStay ||
         'Special request submitted by guest',
-      bookingRequestStatus: BookingRequestStatus.SUBMITTED,
       bookingRequestRaiseType: BookingRequestRaiseType.GUEST,
       specialRequestEarlyArrival: special.specialRequestEarlyArrival,
       specialRequestSpecialOccasion: special.specialRequestSpecialOccasion,
       specialRequestDietary: special.specialRequestDietary,
       specialRequestIataNumber: special.specialRequestIataNumber,
+      specialRequestEstimatedArrival: special.specialRequestEstimatedArrival,
       specialRequestEstimatedArrivalTime:
         special.specialRequestEstimatedArrivalTime,
       specialRequestMemorableStay: special.specialRequestMemorableStay,
     };
 
     const bookingRequest =
-      await this.bookingRequestsRepo.createBookingRequest(requestData);
+      await this.bookingRequestsRepo.createSpecialBookingRequest(requestData);
 
     this.logger.log(
-      `Booking request created successfully with ID: ${bookingRequest.bookingRequestId}`,
+      `Special booking request created: ${bookingRequest.bookingRequestId}`,
       this.context,
     );
 
-    // Fire-and-forget: notification service emails to guest + admin
     this.sendBookingRequestSubmitNotifications(bookingRequest, {
       memorableStayRequest: special.specialRequestMemorableStay,
       estimatedArrivalTimeText: special.specialRequestEstimatedArrivalTime,
     }).catch((error) =>
       this.logger.warn(
-        'Failed to send booking request notifications (guest/admin)',
+        'Failed to send special booking request notifications',
         this.context,
-        { error: (error as any)?.message },
+        { error: (error as Error)?.message },
       ),
     );
 
     return {
       success: true,
       data: bookingRequest,
-      message: 'Booking request created successfully',
+      message: 'Special booking request created successfully',
     };
   }
 
+  async findAll(
+    filters: BookingRequestListFilterDto,
+    authenticatedGuestId: string,
+  ): Promise<{
+    data: BookingRequest[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    this.logger.log('Listing special booking requests', this.context, {
+      ...filters,
+      guestId: authenticatedGuestId,
+    });
+
+    if (
+      filters.guestId &&
+      String(filters.guestId).trim() !== String(authenticatedGuestId)
+    ) {
+      throw new ForbiddenException(
+        'guestId query parameter must match the authenticated guest.',
+      );
+    }
+
+    validateBookingRequestListFilters({
+      ...filters,
+      guestId: authenticatedGuestId,
+    });
+
+    return this.bookingRequestsRepo.getBookingRequests({
+      ...filters,
+      guestId: authenticatedGuestId,
+      ...(filters.bookingRequestType
+        ? { bookingRequestType: filters.bookingRequestType }
+        : {}),
+    });
+  }
+
   /**
-   * After submit: send HTML emails via notification service to the guest (client) and admin.
-   * Pattern aligned with {@link GuestsService} profile / account notifications.
+   * Guest account update request (NORMAL) — subject + message by booking code.
    */
+  async createGuestUpdate(
+    dto: CreateOrUpdateSpecialRequestBodyDto,
+    authenticatedGuestId: string,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    this.logger.log('Creating guest update booking request', this.context, {
+      bookingCode: dto.bookingCode,
+      guestId: authenticatedGuestId,
+    });
+
+    const row = await this.bookingRequestsRepo.createGuestUpdateRequest(
+      dto.bookingCode,
+      dto.subject,
+      dto.message,
+      authenticatedGuestId,
+    );
+
+    this.logger.log(
+      `Guest update booking request created: ${row.bookingRequestId}`,
+      this.context,
+    );
+
+    this.sendBookingRequestSubmitNotifications(row).catch((error) =>
+      this.logger.warn(
+        'Failed to send guest update booking request notifications',
+        this.context,
+        { error: (error as Error)?.message },
+      ),
+    );
+
+    return {
+      success: true,
+      data: row,
+      message: 'Request submitted successfully',
+    };
+  }
+
+  async findByBookingCode(
+    bookingCode: string,
+    authenticatedGuestId: string,
+    requestType?: BookingRequestType,
+  ): Promise<{
+    bookingId: string;
+    bookingCode: string;
+    data: BookingRequest[];
+    total: number;
+  }> {
+    const code = validateBookingCodeParam(bookingCode);
+    this.logger.log('Finding booking requests by booking code', this.context, {
+      bookingCode: code,
+      guestId: authenticatedGuestId,
+      requestType,
+    });
+
+    const result =
+      await this.bookingRequestsRepo.getBookingRequestsByBookingCodeForGuest(
+        code,
+        authenticatedGuestId,
+        requestType,
+      );
+
+    return {
+      ...result,
+      total: result.data.length,
+    };
+  }
+
+  async findOne(
+    id: string,
+    authenticatedGuestId: string,
+  ): Promise<BookingRequest> {
+    const requestId = validateBookingRequestIdParam(id);
+    this.logger.log('Finding special booking request by ID', this.context, {
+      id: requestId,
+      guestId: authenticatedGuestId,
+    });
+    return this.bookingRequestsRepo.getSpecialBookingRequestByIdForGuest(
+      requestId,
+      authenticatedGuestId,
+    );
+  }
+
+  async update(
+    id: string,
+    dto: UpdateBookingRequestNestedDto,
+    authenticatedGuestId: string,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    this.logger.log('Updating special booking request', this.context, {
+      id,
+      dto,
+    });
+
+    const requestId = validateBookingRequestIdParam(id);
+    const bookingId = validateBookingIdParam(dto.bookingId);
+    validateUpdateSpecialRequestPayload(dto.bookingRequest);
+
+    await this.bookingRequestsRepo.assertBookingBelongsToGuest(
+      bookingId,
+      authenticatedGuestId,
+    );
+
+    const existing =
+      await this.bookingRequestsRepo.getSpecialBookingRequestByIdForGuest(
+        requestId,
+        authenticatedGuestId,
+      );
+
+    if (existing.bookingId !== bookingId) {
+      throw new BadRequestException(
+        `bookingId in body (${bookingId}) does not match this special request (expected ${existing.bookingId}).`,
+      );
+    }
+
+    validateBookingRequestStatusTransition(
+      existing.bookingRequestStatus,
+      dto.bookingRequest.bookingRequestStatus,
+    );
+
+    const updatedRequest =
+      await this.bookingRequestsRepo.updateSpecialBookingRequest(
+        requestId,
+        dto.bookingRequest,
+      );
+
+    return {
+      success: true,
+      data: updatedRequest,
+      message: 'Special booking request updated successfully',
+    };
+  }
+
+  async remove(
+    id: string,
+    authenticatedGuestId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const requestId = validateBookingRequestIdParam(id);
+    this.logger.warn('Deleting special booking request', this.context, {
+      id: requestId,
+      guestId: authenticatedGuestId,
+    });
+    await this.bookingRequestsRepo.getSpecialBookingRequestByIdForGuest(
+      requestId,
+      authenticatedGuestId,
+    );
+    await this.bookingRequestsRepo.deleteSpecialBookingRequest(requestId);
+    return {
+      success: true,
+      message: 'Special booking request deleted successfully',
+    };
+  }
+
   private async sendBookingRequestSubmitNotifications(
     bookingRequest: BookingRequest,
     extras?: {
@@ -102,7 +321,6 @@ export class BookingRequestsService {
   ): Promise<void> {
     const notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
-
     const adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || 'admin@example.com';
 
@@ -112,92 +330,97 @@ export class BookingRequestsService {
       );
 
     let guestEmail: string | null = null;
-    let firstName = 'Guest';
+    let guest: Guest | null = null;
     if (guestId) {
-      const guest = await this.guestsRepo.validateUserById(guestId);
+      guest = await this.guestsRepo.validateUserById(guestId);
       if (guest?.email) {
         guestEmail = guest.email;
-        firstName =
-          [guest.profile?.firstName, guest.profile?.lastName]
-            .filter(Boolean)
-            .join(' ')
-            .trim() ||
-          guest.profile?.firstName ||
-          'Guest';
       }
     }
 
-    const etaDisplay =
-      extras?.estimatedArrivalTimeText?.trim() ||
-      (bookingRequest.specialRequestEstimatedArrival
-        ? bookingRequest.specialRequestEstimatedArrival.toISOString()
-        : '');
+    const submittedAt = bookingRequest.createdAt
+      ? new Date(bookingRequest.createdAt).toLocaleString('en-US', {
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        })
+      : new Date().toLocaleString('en-US');
 
-    const keywords: Record<string, string> = {
-      firstName,
-      bookingCode: bookingCode || '—',
-      bookingRequestId: String(bookingRequest.bookingRequestId),
-      bookingId: String(bookingRequest.bookingId),
-      subject: bookingRequest.bookingRequestSubject,
-      message: bookingRequest.bookingRequestMessage || '—',
-      status: String(bookingRequest.bookingRequestStatus),
-      raisedBy: bookingRequest.bookingRequestRaiseBy || '—',
-      raiseType: String(bookingRequest.bookingRequestRaiseType),
-      earlyArrival: bookingRequest.specialRequestEarlyArrival ? 'Yes' : 'No',
-      specialOccasion: bookingRequest.specialRequestSpecialOccasion
-        ? 'Yes'
-        : 'No',
-      dietary: bookingRequest.specialRequestDietary ? 'Yes' : 'No',
-      iata: bookingRequest.specialRequestIataNumber || '—',
-      eta: etaDisplay || '—',
-      memorableStay: extras?.memorableStayRequest?.trim() || '—',
+    let bookingDetail: Record<string, unknown> | null = null;
+
+    try {
+      bookingDetail = (await this.bookingsRepo.getBookingDetail(
+        String(bookingRequest.bookingId),
+      )) as unknown as Record<string, unknown>;
+    } catch (err) {
+      this.logger.warn(
+        'Could not load booking detail for special-request email',
+        this.context,
+        { bookingId: bookingRequest.bookingId, error: (err as Error)?.message },
+      );
+      bookingDetail = {
+        bookingId: bookingRequest.bookingId,
+        bookingCode: bookingCode || '',
+      };
+    }
+
+    if (bookingDetail && bookingCode) {
+      const existing = String(bookingDetail.bookingCode ?? '').trim();
+      if (!existing) {
+        bookingDetail.bookingCode = bookingCode;
+      }
+    }
+
+    const emailExtras = {
+      memorableStayRequest: extras?.memorableStayRequest,
+      estimatedArrivalTimeText: extras?.estimatedArrivalTimeText,
+      submittedAt,
+      guestEmail: guestEmail || undefined,
     };
 
-    const requestDetailsList = `
-            <ul style="margin: 12px 0; padding-left: 20px;">
-              <li><strong>Booking code:</strong> {{bookingCode}}</li>
-              <li><strong>Booking request #:</strong> {{bookingRequestId}}</li>
-              <li><strong>Subject:</strong> {{subject}}</li>
-              <li><strong>Message:</strong> {{message}}</li>
-              <li><strong>Early arrival:</strong> {{earlyArrival}}</li>
-              <li><strong>Special occasion:</strong> {{specialOccasion}}</li>
-              <li><strong>Dietary specifications:</strong> {{dietary}}</li>
-              <li><strong>IATA #:</strong> {{iata}}</li>
-              <li><strong>Estimated arrival:</strong> {{eta}}</li>
-              <li><strong>What would make your stay memorable:</strong> {{memorableStay}}</li>
-            </ul>`;
+    const isNormal = isNormalBookingRequest(bookingRequest);
 
-    const adminHtml = `
-      <html>
-        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-          <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2 style="color: #2c3e50;">New booking request — special requests</h2>
-            <p>A guest submitted a booking request with the following details.</p>
-            ${requestDetailsList}
-            <p style="font-size: 12px; color: #777;">Internal notification — automated message.</p>
-          </div>
-        </body>
-      </html>
-    `;
+    const clientHtml = isNormal
+      ? buildGuestUpdateClientEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          { submittedAt },
+        )
+      : buildSpecialRequestClientEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          emailExtras,
+        );
+    const adminHtml = isNormal
+      ? buildGuestUpdateAdminEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          emailExtras,
+        )
+      : buildSpecialRequestAdminEmailHtml(
+          this.config,
+          bookingDetail,
+          guest,
+          bookingRequest,
+          emailExtras,
+        );
 
-    const clientHtml = `
-      <html>
-        <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-          <div style="max-width: 600px; margin: 0 auto; padding: 20px;">
-            <h2 style="color: #2c3e50;">We received your special requests</h2>
-            <p>Hello {{firstName}},</p>
-            <p>Thank you for sharing your preferences for reservation <strong>{{bookingCode}}</strong>. Below is a copy of what we received (reference <strong>#{{bookingRequestId}}</strong>).</p>
-            ${requestDetailsList}
-            <p>Our team will do their best to accommodate your requests. If anything changes, please contact us.</p>
-            <p>Best regards,<br/>The AOAP Team</p>
-            <p style="font-size: 12px; color: #777;">This is an automated confirmation — please do not reply directly to this email if you need support; use our contact channels instead.</p>
-          </div>
-        </body>
-      </html>
-    `;
-
-    const adminSubject = `New booking request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`;
-    const clientSubject = `We received your special requests — ${bookingCode || 'your stay'}`;
+    const adminSubject = isNormal
+      ? `New booking request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`
+      : `New booking special request #${bookingRequest.bookingRequestId} — ${bookingCode || 'booking'}`;
+    const clientSubject = isNormal
+      ? 'We have received your request submission'
+      : 'We have received your special request submission';
 
     const baseHeaders = {
       timeout: 10000,
@@ -215,18 +438,12 @@ export class BookingRequestsService {
             type: 'EMAIL',
             subject: clientSubject,
             content: clientHtml,
-            keywords,
-            withGeneralTemplate: true,
+            keywords: {},
+            withGeneralTemplate: false,
             sendNotificationTo: NotificationSendTypeEnum.CLIENT,
           },
           baseHeaders,
         ),
-      );
-    } else {
-      this.logger.warn(
-        'No guest email for booking; skipping client notification',
-        this.context,
-        { bookingId: bookingRequest.bookingId },
       );
     }
 
@@ -239,173 +456,17 @@ export class BookingRequestsService {
             type: 'EMAIL',
             subject: adminSubject,
             content: adminHtml,
-            keywords,
-            withGeneralTemplate: true,
+            keywords: {},
+            withGeneralTemplate: false,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
           },
           baseHeaders,
         ),
       );
-    } else {
-      this.logger.warn(
-        'ADMIN_EMAIL not configured, skipping admin booking request notification',
-        this.context,
-      );
     }
 
-    if (tasks.length === 0) {
-      return;
+    if (tasks.length > 0) {
+      await Promise.all(tasks);
     }
-
-    this.logger.log(
-      'Sending booking request notifications via notification service',
-      this.context,
-      {
-        bookingRequestId: bookingRequest.bookingRequestId,
-        guestEmail: guestEmail ?? null,
-        adminEmail: adminEmail || null,
-      },
-    );
-
-    await Promise.all(tasks);
-  }
-
-  /**
-   * Find all booking requests with filters and pagination
-   */
-  async findAll(filters: BookingRequestListFilterDto): Promise<{
-    data: BookingRequest[];
-    total: number;
-    page: number;
-    limit: number;
-  }> {
-    this.logger.log('Finding all booking requests', this.context, filters);
-
-    const result = await this.bookingRequestsRepo.getBookingRequests(filters);
-
-    this.logger.log(
-      `Fetched ${result.data.length} booking requests (total=${result.total})`,
-      this.context,
-    );
-
-    return result;
-  }
-
-  /**
-   * Find a single booking request by ID
-   */
-  async findOne(id: string): Promise<BookingRequest> {
-    this.logger.log('Finding booking request by ID', this.context, { id });
-
-    const bookingRequest =
-      await this.bookingRequestsRepo.getBookingRequestById(id);
-
-    this.logger.log(
-      `Booking request found successfully with ID: ${id}`,
-      this.context,
-    );
-
-    return bookingRequest;
-  }
-
-  /**
-   * Update a booking request (nested body: `bookingId` + `bookingRequest`).
-   */
-  async update(
-    id: string,
-    dto: UpdateBookingRequestNestedDto,
-  ): Promise<{
-    success: boolean;
-    data: BookingRequest;
-    message: string;
-  }> {
-    this.logger.log('Updating booking request', this.context, { id, dto });
-
-    const existing = await this.bookingRequestsRepo.getBookingRequestById(id);
-
-    if (existing.bookingId !== dto.bookingId) {
-      throw new BadRequestException(
-        `bookingId in body (${dto.bookingId}) does not match this booking request (expected ${existing.bookingId})`,
-      );
-    }
-
-    const updatedRequest = await this.bookingRequestsRepo.updateBookingRequest(
-      id,
-      dto.bookingRequest,
-    );
-
-    this.logger.log(
-      `Booking request updated successfully with ID: ${id}`,
-      this.context,
-    );
-
-    return {
-      success: true,
-      data: updatedRequest,
-      message: 'Booking request updated successfully',
-    };
-  }
-
-  /**
-   * Delete a booking request
-   */
-  async remove(id: string): Promise<{
-    success: boolean;
-    message: string;
-  }> {
-    this.logger.warn('Deleting booking request', this.context, { id });
-
-    // Verify the booking request exists before deleting
-    await this.bookingRequestsRepo.getBookingRequestById(id);
-
-    await this.bookingRequestsRepo.deleteBookingRequest(id);
-
-    this.logger.log(
-      `Booking request deleted successfully with ID: ${id}`,
-      this.context,
-    );
-
-    return {
-      success: true,
-      message: 'Booking request deleted successfully',
-    };
-  }
-
-  /**
-   * Get booking requests by guest ID
-   */
-  async findByGuestId(guestId: string): Promise<BookingRequest[]> {
-    this.logger.log('Finding booking requests by guest ID', this.context, {
-      guestId,
-    });
-
-    const requests =
-      await this.bookingRequestsRepo.getBookingRequestsByGuestId(guestId);
-
-    this.logger.log(
-      `Found ${requests.length} booking requests for guest ${guestId}`,
-      this.context,
-    );
-
-    return requests;
-  }
-
-  /**
-   * Get booking requests by booking ID
-   */
-  async findByBookingId(bookingId: string): Promise<BookingRequest[]> {
-    this.logger.log('Finding booking requests by booking ID', this.context, {
-      bookingId,
-    });
-
-    const requests =
-      await this.bookingRequestsRepo.getBookingRequestsByBookingId(bookingId);
-
-    this.logger.log(
-      `Found ${requests.length} booking requests for booking ${bookingId}`,
-      this.context,
-    );
-
-    return requests;
   }
 }

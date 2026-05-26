@@ -2,7 +2,7 @@
  * Inline HTML builder for guest booking confirmation (admin flow).
  * Styling aligned with aoap-payment-service payment confirmation email.
  */
-import { Guest } from '@aoap/aoap-data-layer';
+import { bookingRequiresWaiverReminder, Guest } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 
 function escMailHtml(v: string): string {
@@ -422,11 +422,12 @@ export function buildGuestBookingConfirmationEmailHtml(
       </div>`
     : '';
 
+  const includeWaiverReminder = bookingRequiresWaiverReminder(bookingDetail);
   const waiverBlock =
-    signWaiverUrl || emailSignatureUrl
+    emailSignatureUrl || (signWaiverUrl && includeWaiverReminder)
       ? `<table role="presentation" style="width:100%; border-collapse:collapse; margin-top:14px;">
                   ${
-                    signWaiverUrl
+                    signWaiverUrl && includeWaiverReminder
                       ? `<tr>
                     <td style="padding:10px 0 4px; font-size:12px; text-align:center; color:${mailTextMuted}; line-height:1.5;">
                       Complete your waiver online before arrival.

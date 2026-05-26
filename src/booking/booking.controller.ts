@@ -27,6 +27,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiBody,
   ApiOperation,
   ApiParam,
@@ -38,6 +39,10 @@ import {
 } from '@nestjs/swagger';
 import { IsNotEmpty, IsString } from 'class-validator';
 import type { Request, Response } from 'express';
+import {
+  type AuthenticatedGuestRequest,
+  resolveGuestIdFromRequest,
+} from './booking-requests/guest-auth.util';
 
 /** DTO for request body that only needs booking code (e.g. generate-lock-code). */
 class BookingLockCodeDto {
@@ -50,20 +55,6 @@ class BookingLockCodeDto {
   bookingCode: string;
 }
 
-/** Query for GET booking-requests by guest (guestId, page, limit). */
-class GuestSpecialRequestsQueryDto {
-  @ApiProperty({ example: '26', description: 'Guest ID (logged-in user)' })
-  @IsString()
-  @IsNotEmpty()
-  guestId: string;
-
-  @ApiProperty({ required: false, default: 1, minimum: 1 })
-  page?: number = 1;
-
-  @ApiProperty({ required: false, default: 100, minimum: 1, maximum: 100 })
-  limit?: number = 100;
-}
-
 @ApiTags('Booking')
 @Controller('/booking')
 export class BookingController {
@@ -72,79 +63,6 @@ export class BookingController {
     private readonly adminBookingService: AdminBookingService,
     private readonly logger: WinstonLogger,
   ) {}
-
-  /**
-   * Guest ID from JWT user, x-aoap-sub / x-guest-id headers, or Bearer token payload.
-   * Returns undefined when the caller is anonymous (no login / no guest headers).
-   */
-  private tryResolveGuestIdFromRequest(
-    req: Request & {
-      user?: { sub?: string | number; userId?: string | number };
-    },
-  ): string | undefined {
-    const guestIdFromUser = (req.user?.sub ?? req.user?.userId)?.toString();
-    const rawGuestIdHeader =
-      req.headers['x-aoap-sub'] ??
-      req.headers['x-guest-id'] ??
-      req.headers['x-guestid'];
-    const guestIdFromHeader = Array.isArray(rawGuestIdHeader)
-      ? rawGuestIdHeader[0]
-      : rawGuestIdHeader;
-    let guestId = guestIdFromUser ?? guestIdFromHeader?.toString();
-
-    if (!guestId) {
-      const authHeader = req.headers['authorization'];
-      const bearerToken =
-        (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
-      if (bearerToken.startsWith('Bearer ')) {
-        const token = bearerToken.slice(7);
-        try {
-          const payloadPart = token.split('.')[1];
-          if (payloadPart) {
-            const decodedPayload = Buffer.from(payloadPart, 'base64').toString(
-              'utf-8',
-            );
-            const payload = JSON.parse(decodedPayload) as {
-              sub?: string | number;
-              userId?: string | number;
-              guestId?: string | number;
-            };
-            guestId =
-              payload.guestId?.toString() ??
-              payload.sub?.toString() ??
-              payload.userId?.toString();
-          }
-        } catch (e) {
-          this.logger.error(
-            'Failed to decode JWT for guestId',
-            e instanceof Error ? e.stack : undefined,
-            'BookingController',
-          );
-        }
-      }
-    }
-
-    return guestId;
-  }
-
-  /** Same as tryResolveGuestIdFromRequest but requires a logged-in guest. */
-  private resolveGuestIdFromRequest(
-    req: Request & {
-      user?: { sub?: string | number; userId?: string | number };
-    },
-  ): string {
-    const guestId = this.tryResolveGuestIdFromRequest(req);
-    if (!guestId) {
-      this.logger.error(
-        'Authenticated user or guestId not found on request',
-        new Error('User missing').stack,
-        'BookingController',
-        { headers: req.headers },
-      );
-      throw new UnauthorizedException('User not authenticated');
-    }
-    return guestId;
-  }
 
   @Get('calendar/bookings')
   @ApiOperation({
@@ -300,6 +218,7 @@ export class BookingController {
   }
 
   @Get('my-bookings')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Get my all bookings (with filter)',
     description:
@@ -444,10 +363,7 @@ export class BookingController {
     description: 'Unauthorized - Invalid or missing token',
   })
   async getMyBookings(
-    @Req()
-    req: Request & {
-      user?: { sub?: string | number; userId?: string | number };
-    },
+    @Req() req: AuthenticatedGuestRequest,
     @Query('filter') filter?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
@@ -457,7 +373,7 @@ export class BookingController {
       headers: req.headers,
     });
 
-    const guestId = this.resolveGuestIdFromRequest(req);
+    const guestId = resolveGuestIdFromRequest(req);
 
     const validFilter =
       filter &&
@@ -478,10 +394,11 @@ export class BookingController {
   }
 
   @Get('my-active-upcoming-booking-codes')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Present guest: active and upcoming booking code list',
     description:
-      'Resolves guest from the same auth as GET /booking/my-bookings (JWT / x-aoap-sub / x-guest-id). Returns guestId plus active and upcoming booking codes.',
+      'Resolves guest from Bearer JWT (guestId / sub), x-aoap-sub, or x-guest-id — same auth as GET /booking/my-bookings. Returns guestId plus active and upcoming booking codes for guest form dropdowns.',
   })
   @ApiResponse({
     status: 200,
@@ -511,13 +428,8 @@ export class BookingController {
     },
   })
   @ApiResponse({ status: 401, description: 'User not authenticated' })
-  async getMyActiveUpcomingBookingCodes(
-    @Req()
-    req: Request & {
-      user?: { sub?: string | number; userId?: string | number };
-    },
-  ) {
-    const guestId = this.resolveGuestIdFromRequest(req);
+  async getMyActiveUpcomingBookingCodes(@Req() req: AuthenticatedGuestRequest) {
+    const guestId = resolveGuestIdFromRequest(req);
     return this.bookingService.getActiveUpcomingBookingCodesForGuest(guestId);
   }
 
@@ -649,7 +561,7 @@ export class BookingController {
               endDate: '2025-12-10',
               guestsCount: 4,
               quantity: 1,
-              attribute: { adult: 1, child: 2, pet: 1 },
+              attribute: { adult: 1, child: 2, pet: 1, isLocked: false },
             },
           ],
           subtotal: 1000.0,
@@ -691,7 +603,7 @@ export class BookingController {
               endDate: '2025-12-10',
               guestsCount: 4,
               quantity: 1,
-              attribute: { adult: 2, child: 2, pet: 0 },
+              attribute: { adult: 2, child: 2, pet: 0, isLocked: false },
             },
           ],
           subtotal: 1000.0,
@@ -717,7 +629,7 @@ export class BookingController {
               endDate: '2025-12-10',
               guestsCount: 12,
               quantity: 1,
-              attribute: { adult: 2, child: 2, pet: 2 },
+              attribute: { adult: 2, child: 2, pet: 2, isLocked: false },
             },
             {
               productId: '102',
@@ -726,7 +638,7 @@ export class BookingController {
               endDate: '2025-12-10',
               guestsCount: 4,
               quantity: 1,
-              attribute: { adult: 1, child: 1, pet: 0 },
+              attribute: { adult: 1, child: 1, pet: 0, isLocked: false },
             },
             {
               productId: '201',
@@ -734,7 +646,7 @@ export class BookingController {
               endDate: '2025-12-10',
               guestsCount: 4,
               quantity: 4,
-              attribute: { adult: 4, child: 0, pet: 1 },
+              attribute: { adult: 4, child: 0, pet: 1, isLocked: false },
             },
           ],
           subtotal: 5000.0,
@@ -789,7 +701,7 @@ export class BookingController {
               endDate: '2025-12-10',
               guestsCount: 4,
               quantity: 2,
-              attribute: { adult: 2, child: 2, pet: 0 },
+              attribute: { adult: 2, child: 2, pet: 0, isLocked: false },
             },
           ],
           subtotal: 750.0,
@@ -1301,54 +1213,6 @@ export class BookingController {
     return this.bookingService.getBookingDetailByCartId(cartId);
   }
 
-  @Get('booking-requests')
-  @ApiTags('Booking', 'Guest request status')
-  @ApiOperation({
-    summary: 'Get special requests for a guest (Request Status)',
-    description:
-      'Guest-facing list of special requests across bookings (pagination). Per-booking create/update: POST /api/booking/booking-special-requests. Query: guestId, page, limit.',
-  })
-  @ApiQuery({
-    name: 'guestId',
-    required: true,
-    description: 'Guest ID (logged-in user)',
-    example: '26',
-  })
-  @ApiQuery({ name: 'page', required: false, type: Number, example: 1 })
-  @ApiQuery({ name: 'limit', required: false, type: Number, example: 100 })
-  @ApiResponse({
-    status: 200,
-    description:
-      'Paginated list of special requests (data, total, page, limit)',
-    schema: {
-      example: {
-        data: [
-          {
-            bookingId: '123',
-            bookingCode: 'A1B2C3',
-            status: 'CONFIRMED',
-            bookingDate: '2025-12-07',
-            requestedDate: '2025-12-18T10:00:00Z',
-            subject: 'Early check-in',
-            message: 'We would like to check in by 2 PM.',
-          },
-        ],
-        total: 1,
-        page: 1,
-        limit: 100,
-      },
-    },
-  })
-  async getGuestSpecialRequests(@Query() query: GuestSpecialRequestsQueryDto) {
-    const page = query.page != null ? Number(query.page) : 1;
-    const limit = query.limit != null ? Number(query.limit) : 100;
-    return this.bookingService.getSpecialRequestsByGuestId({
-      guestId: query.guestId,
-      page: Number.isFinite(page) ? page : 1,
-      limit: Number.isFinite(limit) ? Math.min(100, Math.max(1, limit)) : 100,
-    });
-  }
-
   @Post('generate-lock-code')
   @ApiOperation({
     summary: 'Generate a new unique lock code for a booking',
@@ -1506,6 +1370,16 @@ export class BookingController {
               bookingCode: 'A1B2C3',
               status: 'CONFIRMED',
               isActive: true,
+              bookingRequests: [
+                {
+                  bookingRequestId: '42',
+                  bookingRequestType: 'SPECIAL',
+                  bookingRequestStatus: 'PENDING',
+                  specialRequestEarlyArrival: true,
+                  specialRequestDietary: false,
+                  bookingRequestMessage: 'Anniversary stay',
+                },
+              ],
             },
           },
         },
