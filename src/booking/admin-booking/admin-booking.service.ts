@@ -28,6 +28,7 @@ import {
   BookingStatusRepo,
   BookingHistoryRepo,
   FindBookingHistoryDto,
+  DeleteAdminHoldBookingDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -2778,6 +2779,50 @@ export class AdminBookingService {
     return {
       success: true,
       message: 'Created admin hold booking successfully',
+    };
+  }
+
+  async updateAdminHoldBooking(
+    adminHoldBookingId: string,
+    dto: CreateAdminHoldBookingDto,
+  ) {
+    this.logger.log('Attempting to update booking admin hold...', this.context);
+
+    await this.bookingAdminHoldRepo.updateAdminHoldBooking(
+      adminHoldBookingId,
+      dto,
+    );
+
+    this.logger.log('Updated admin hold booking successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Updated admin hold booking successfully',
+    };
+  }
+
+  async deleteAdminHoldBooking(
+    adminHoldBookingId: string,
+    dto: DeleteAdminHoldBookingDto,
+  ) {
+    this.logger.log(
+      'Attempting to cancel/delete booking admin hold...',
+      this.context,
+    );
+
+    await this.bookingAdminHoldRepo.deleteAdminHoldBooking(
+      adminHoldBookingId,
+      dto,
+    );
+
+    this.logger.log(
+      'Cancelled/Deleted admin hold booking successfully',
+      this.context,
+    );
+
+    return {
+      success: true,
+      message: 'Cancelled/Deleted admin hold booking successfully',
     };
   }
 
