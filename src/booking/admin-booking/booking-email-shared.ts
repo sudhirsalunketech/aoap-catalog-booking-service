@@ -75,6 +75,56 @@ function productGroupKey(unit: any): string {
     : `pname:${String(unit?.product?.name || 'unknown')}`;
 }
 
+/** Units from booking detail, with pricing-breakdown fallback when units are missing. */
+export function resolveUnitsForBookingEmail(bookingDetail: any): any[] {
+  const units = Array.isArray(bookingDetail?.units)
+    ? bookingDetail.units.filter(Boolean)
+    : [];
+  if (units.length > 0) return units;
+
+  const items = Array.isArray(bookingDetail?.pricing?.pricingBreakdown?.items)
+    ? bookingDetail.pricing.pricingBreakdown.items
+    : [];
+  if (items.length === 0) return [];
+
+  return items.map((it: any, idx: number) => {
+    const unitCode = String(it.unitCode || it.unitName || '').trim();
+    const productName = String(
+      it.productName || it.title || it.name || 'Accommodation',
+    ).trim();
+    return {
+      bookingUnitId: it.bookingUnitId || `pb-${idx}`,
+      productId: it.productId,
+      unitId: it.unitId,
+      guestsCount: Number(
+        it.guestsCount ?? it.guestCount ?? bookingDetail?.totalGuests ?? 1,
+      ),
+      quantity: Number(it.quantity ?? 1),
+      attribute: it.attribute,
+      rateSnapshot:
+        it.rateSnapshot ??
+        (it.itemTotal != null
+          ? {
+              lineTotal: Number(it.itemTotal),
+              totalMinPrice: Number(it.itemTotal),
+            }
+          : undefined),
+      product: {
+        productId: it.productId,
+        name: productName,
+        productCode: it.productCode,
+      },
+      unit: unitCode
+        ? {
+            unitId: it.unitId,
+            name: unitCode,
+            unitCode,
+          }
+        : null,
+    };
+  });
+}
+
 function resolveUnitImageUrl(u: any): string {
   const x = u as any;
   const raw =
@@ -186,9 +236,7 @@ export function buildBookingCheckInOutBarHtml(
         )
       : 1;
 
-  const unitsForContact = Array.isArray(bookingDetail?.units)
-    ? bookingDetail.units
-    : [];
+  const unitsForContact = resolveUnitsForBookingEmail(bookingDetail);
   const firstUnit = unitsForContact[0] || {};
   const policyIn =
     (firstUnit as any)?.policySnapshot?.checkInTime ??
@@ -260,13 +308,11 @@ export function buildBookingAccommodationBlocksHtml(
     mailLabel,
   } = theme;
 
-  const unitsForContact = Array.isArray(bookingDetail?.units)
-    ? bookingDetail.units
-    : [];
+  const unitsForContact = resolveUnitsForBookingEmail(bookingDetail);
   const firstUnit = unitsForContact[0] || {};
   const unitType = String(
-    firstUnit?.unit?.name || firstUnit?.unit?.unitCode || '-',
-  );
+    firstUnit?.unit?.name || firstUnit?.unit?.unitCode || '',
+  ).trim();
 
   const pricing = bookingDetail?.pricing || {};
   const roomCharge = Number(
@@ -304,9 +350,10 @@ export function buildBookingAccommodationBlocksHtml(
   };
 
   if (unitGroups.length === 0) {
+    const unitLine = unitType ? esc(unitType) : '—';
     return `<div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:16px; background:${mailBgCard};">
-      <p style="margin:0; font-size:16px; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">Your accommodation</p>
-      <p style="margin:6px 0 0 0; font-size:11px; font-weight:700; color:${mailOrange}; text-transform:uppercase; letter-spacing:0.06em;">UNIT : ${esc(unitType)}</p>
+      <p style="margin:6px 0 0 0; font-size:11px; font-weight:700; color:${mailOrange}; text-transform:uppercase; letter-spacing:0.06em;">UNIT : ${unitLine}</p>
+      <p style="margin:8px 0 0 0; font-size:13px; color:${mailTextMuted}; line-height:1.45;">Accommodation details are not available for this booking.</p>
     </div>`;
   }
 
@@ -429,9 +476,7 @@ export function buildBookingPaymentSummaryHtml(
         )
       : 1;
 
-  const unitsForContact = Array.isArray(bookingDetail?.units)
-    ? bookingDetail.units
-    : [];
+  const unitsForContact = resolveUnitsForBookingEmail(bookingDetail);
   const partySize =
     Number(bookingDetail?.totalGuests || 0) ||
     unitsForContact.reduce(

@@ -7,9 +7,11 @@ import {
   Booking,
   CancelBookingDto,
   CreateAdminHoldBookingDto,
+  DeleteAdminHoldBookingDto,
   FindBookingHistoryDto,
   GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
+  UpdateAdminHoldBookingDto,
   UpdateBookingStatusDto,
   UpdateBookingUnitLockCodeDto,
 } from '@aoap/aoap-data-layer';
@@ -17,6 +19,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -1160,6 +1163,34 @@ export class AdminBookingController {
   })
   async createAdminHoldBooking(@Body() dto: CreateAdminHoldBookingDto) {
     return this.adminBookingService.createAdminHoldBooking(dto);
+  }
+
+  @Put('admin-hold/:adminHoldBookingId')
+  @ApiOperation({
+    summary: 'Use for updating admin hold bookings',
+  })
+  async updateAdminHoldBooking(
+    @Param('adminHoldBookingId') adminHoldBookingId: string,
+    @Body() dto: UpdateAdminHoldBookingDto,
+  ) {
+    return this.adminBookingService.updateAdminHoldBooking(
+      adminHoldBookingId,
+      dto,
+    );
+  }
+
+  @Delete('admin-hold/:adminHoldBookingId')
+  @ApiOperation({
+    summary: 'Use for deleting/cancelling admin hold bookings',
+  })
+  async deleteAdminHoldBooking(
+    @Param('adminHoldBookingId') adminHoldBookingId: string,
+    @Body() dto: DeleteAdminHoldBookingDto,
+  ) {
+    return this.adminBookingService.deleteAdminHoldBooking(
+      adminHoldBookingId,
+      dto,
+    );
   }
 
   @Get('history/:bookingId')
