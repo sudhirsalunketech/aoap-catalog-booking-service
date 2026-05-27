@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
   BookingRequest,
   BookingRequestListFilterDto,
@@ -19,6 +15,7 @@ import {
   UpdateBookingRequestNestedDto,
   WinstonLogger,
   validateBookingIdParam,
+  validateBookingIdMatchesRequest,
   validateBookingRequestIdParam,
   validateBookingRequestListFilters,
   validateBookingCodeParam,
@@ -268,11 +265,7 @@ export class BookingRequestsService {
         authenticatedGuestId,
       );
 
-    if (existing.bookingId !== bookingId) {
-      throw new BadRequestException(
-        `bookingId in body (${bookingId}) does not match this special request (expected ${existing.bookingId}).`,
-      );
-    }
+    validateBookingIdMatchesRequest(bookingId, existing.bookingId);
 
     validateBookingRequestStatusTransition(
       existing.bookingRequestStatus,

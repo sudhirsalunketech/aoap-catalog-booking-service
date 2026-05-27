@@ -1,7 +1,75 @@
 /**
  * Shared HTML sections for booking-related emails (confirmation, special request, etc.).
  */
+import {
+  getLineItemsForPetFeeLabel,
+  buildPetFeeLineLabelFromTotal,
+  formatPolicyTime12Hour,
+  formatUnitCodeForDisplay,
+  getPetFeeAmount,
+  getTaxAmount,
+} from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
+
+export type UnitGuestCounts = {
+  adults: number;
+  children: number;
+  pets: number;
+};
+
+/** 12-hour policy clock for emails (e.g. `03:00 PM`), with fallback label. */
+export function formatPolicyTimeForBookingEmail(
+  raw: unknown,
+  fallback: string,
+): string {
+  return formatPolicyTime12Hour(raw) ?? fallback;
+}
+
+/** Per-unit guest counts from `attribute`; legacy fallback treats `guestsCount` as adults. */
+export function resolveUnitGuestCounts(unit: any): UnitGuestCounts {
+  const attr = unit?.attribute ?? {};
+  let adults = Math.max(0, Number(attr.adult ?? 0));
+  let children = Math.max(0, Number(attr.child ?? 0));
+  const pets = Math.max(0, Number(attr.pet ?? 0));
+  if (adults + children === 0) {
+    adults = Math.max(0, Number(unit?.guestsCount ?? 0));
+  }
+  return { adults, children, pets };
+}
+
+export function formatUnitGuestBreakdownForEmail(
+  unit: any,
+  separator: ' · ' | ', ' = ' · ',
+): string {
+  const { adults, children, pets } = resolveUnitGuestCounts(unit);
+  const parts = [
+    `${adults} Adult${adults === 1 ? '' : 's'}`,
+    `${children} Child${children === 1 ? '' : 'ren'}`,
+    `${pets} Pet${pets === 1 ? '' : 's'}`,
+  ];
+  return parts.join(separator);
+}
+
+export function sumGuestHeadcountForUnits(units: any[]): number {
+  return units.reduce((sum, u) => {
+    const { adults, children } = resolveUnitGuestCounts(u);
+    const qty = Math.max(1, Number(u?.quantity || 1));
+    return sum + (adults + children) * qty;
+  }, 0);
+}
+
+export function sortBookingUnitsForEmail(units: any[]): any[] {
+  return [...units].sort((a, b) =>
+    shortUnitLabelForEmail(a).localeCompare(
+      shortUnitLabelForEmail(b),
+      undefined,
+      {
+        numeric: true,
+        sensitivity: 'base',
+      },
+    ),
+  );
+}
 
 export const BOOKING_EMAIL_THEME = {
   mailOrange: '#F59E0B',
@@ -56,16 +124,7 @@ function stripHtmlForEmail(html: string, maxLen: number): string {
 }
 
 function shortUnitLabelForEmail(unit: any): string {
-  const name = String(unit?.unit?.name || '').trim();
-  const code = String(unit?.unit?.unitCode || '').trim();
-  const raw = name || code;
-  if (!raw) return 'Unit';
-  if (raw.startsWith('STAY_CABINS_')) {
-    const without = raw.replace(/^STAY_CABINS_/, '');
-    return without.split('_').pop() || without;
-  }
-  if (raw.includes('_')) return raw.split('_').pop() || raw;
-  return raw;
+  return formatUnitCodeForDisplay(unit);
 }
 
 function productGroupKey(unit: any): string {
@@ -156,19 +215,6 @@ function resolveUnitAddressLine(u: any): string {
   );
 }
 
-function formatPolicyTime(t: string | undefined, fallback: string): string {
-  if (!t || typeof t !== 'string') return fallback;
-  const parts = t.split(':').map((x) => Number(x));
-  if (!parts.length || Number.isNaN(parts[0])) return fallback;
-  const d = new Date();
-  d.setHours(parts[0], parts[1] || 0, 0, 0);
-  return d.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  });
-}
-
 function resolveUnitLinePrice(
   unit: any,
   bookingDetail: any,
@@ -244,8 +290,14 @@ export function buildBookingCheckInOutBarHtml(
   const policyOut =
     (firstUnit as any)?.policySnapshot?.checkOutTime ??
     (firstUnit as any)?.policy_snapshot?.checkOutTime;
-  const checkInTimeStr = formatPolicyTime(policyIn, '3:00 PM');
-  const checkOutTimeStr = formatPolicyTime(policyOut, '11:00 AM');
+  const checkInTimeStr = formatPolicyTimeForBookingEmail(
+    policyIn ?? bookingDetail?.checkInTime,
+    '3:00 PM',
+  );
+  const checkOutTimeStr = formatPolicyTimeForBookingEmail(
+    policyOut ?? bookingDetail?.checkOutTime,
+    '11:00 AM',
+  );
 
   return `
     <div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:12px; background:${mailBgCard};">
@@ -375,37 +427,31 @@ export function buildBookingAccommodationBlocksHtml(
         addr.trim().length > 0
           ? `<a href="https://www.google.com/maps/search/?api=1&query=${mapsQuery}" style="color:${mailOrange}; font-weight:700; font-size:11px; text-decoration:none; letter-spacing:0.06em;">MAP VIEW</a>`
           : '';
-      const unitLine = us.map(shortUnitLabelForEmail).join(' · ');
-      const groupGuests = us.reduce(
-        (sum: number, u: any) =>
-          sum +
-          Math.max(1, Number(u?.guestsCount || 1)) *
-            Math.max(1, Number(u?.quantity || 1)),
-        0,
-      );
+      const sortedUnits = sortBookingUnitsForEmail(us);
+      const unitLine = sortedUnits.map(shortUnitLabelForEmail).join(' · ');
+      const groupGuests = sumGuestHeadcountForUnits(sortedUnits);
       const groupRooms = us.reduce(
         (sum: number, u: any) => sum + Math.max(1, Number(u?.quantity || 1)),
         0,
       );
-      const unitDetailRows = us
+      const unitDetailRows = sortedUnits
         .map((u) => {
           const unitLabel = shortUnitLabelForEmail(u);
-          const attr = u.attribute ?? {};
-          const adultsCount = Math.max(
-            0,
-            Number(attr.adult ?? u.guestsCount ?? 0),
-          );
-          const childrenCount = Math.max(0, Number(attr.child ?? 0));
-          const petsCount = Math.max(0, Number(attr.pet ?? 0));
-          const breakdown = `${adultsCount} Adult${adultsCount === 1 ? '' : 's'}, ${childrenCount} Child${childrenCount === 1 ? '' : 'ren'}, ${petsCount} Pet${petsCount === 1 ? '' : 's'}`;
+          const breakdown = formatUnitGuestBreakdownForEmail(u, ', ');
           const polIn =
             (u as any)?.policySnapshot?.checkInTime ??
             (u as any)?.policy_snapshot?.checkInTime;
           const polOut =
             (u as any)?.policySnapshot?.checkOutTime ??
             (u as any)?.policy_snapshot?.checkOutTime;
-          const cabinCheckIn = formatPolicyTime(polIn, '3:00 PM');
-          const cabinCheckOut = formatPolicyTime(polOut, '11:00 AM');
+          const cabinCheckIn = formatPolicyTimeForBookingEmail(
+            polIn ?? bookingDetail?.checkInTime,
+            '3:00 PM',
+          );
+          const cabinCheckOut = formatPolicyTimeForBookingEmail(
+            polOut ?? bookingDetail?.checkOutTime,
+            '11:00 AM',
+          );
           const cabinTimesHtml = `<span style="display:block;margin-top:6px;font-size:11px;color:${mailTextMuted};line-height:1.4;">Check-in from ${esc(cabinCheckIn)} · Check-out by ${esc(cabinCheckOut)}</span>`;
           const linePrice = resolveUnitLinePrice(u, bookingDetail, roomCharge);
           return `<tr>
@@ -492,9 +538,10 @@ export function buildBookingPaymentSummaryHtml(
   const roomCharge = Number(
     pricing.subtotal ?? bookingDetail?.totalAmount ?? 0,
   );
+  const petFee = getPetFeeAmount(pricing);
   const memberDiscount = Number(pricing.discountAmount || 0);
   const cleaningFee = Number(pricing.serviceFee || 0);
-  const taxAmount = Number(pricing.taxAmount || 0);
+  const taxAmount = getTaxAmount(pricing);
   const finalizationFee = Number(
     (pricing as { rescheduleFee?: number }).rescheduleFee ??
       (pricing as { reschedule_fee?: number }).reschedule_fee ??
@@ -505,9 +552,6 @@ export function buildBookingPaymentSummaryHtml(
     pricing.totalAmount ?? bookingDetail?.totalAmount ?? 0,
   );
   const currency = String(pricing.currency || 'USD').toUpperCase();
-  const taxPercent =
-    roomCharge > 0 ? Number(((taxAmount / roomCharge) * 100).toFixed(1)) : 0;
-
   const moneyInvoice = (value: number) => {
     const n = Number(value || 0).toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -516,15 +560,25 @@ export function buildBookingPaymentSummaryHtml(
     return `${currency} ${n}`;
   };
 
+  const petFeeLabel = buildPetFeeLineLabelFromTotal(
+    getLineItemsForPetFeeLabel(bookingDetail),
+    petFee,
+  );
+  const petFeeRow =
+    petFee > 0
+      ? `<tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">${esc(petFeeLabel)}</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(petFee))}</td></tr>`
+      : '';
+
   const taxRow =
     taxAmount > 0
-      ? `<tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Tax (${taxPercent}%)</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(taxAmount)}</td></tr>`
+      ? `<tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Taxes</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(taxAmount)}</td></tr>`
       : '';
 
   return `
     <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Payment summary</p>
     <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px;">
-      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Room Charge (${nights} nights × ${partySize} guests)</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Subtotal</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
+      ${petFeeRow}
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Member Discount</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:600; color:${mailGreen};">- ${esc(moneyInvoice(memberDiscount))}</td></tr>
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Cleaning Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(cleaningFee))}</td></tr>
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Finalization Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(finalizationFee))}</td></tr>

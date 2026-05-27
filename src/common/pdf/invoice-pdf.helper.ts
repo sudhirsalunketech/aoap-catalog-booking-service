@@ -1,3 +1,10 @@
+import {
+  getLineItemsForPetFeeLabel,
+  buildPetFeeLineLabelFromTotal,
+  formatUnitCodeForDisplay,
+  getPetFeeAmount,
+  getTaxAmount,
+} from '@aoap/aoap-data-layer';
 import PDFDocument from 'pdfkit';
 
 export interface InvoicePdfInput {
@@ -203,7 +210,12 @@ export class InvoicePdfHelper {
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
     const currency = bookingDetail.pricing?.currency || 'USD';
     const subtotal = Number(bookingDetail.pricing?.subtotal || 0);
-    const taxAmount = Number(bookingDetail.pricing?.taxAmount || 0);
+    const petFee = getPetFeeAmount(bookingDetail.pricing);
+    const petFeeLabel = buildPetFeeLineLabelFromTotal(
+      getLineItemsForPetFeeLabel(bookingDetail),
+      petFee,
+    );
+    const taxAmount = getTaxAmount(bookingDetail.pricing);
     const totalAmount = Number(bookingDetail.totalAmount || 0);
     const invoiceItems = this.extractInvoiceItems(bookingDetail);
     const taxPercent =
@@ -591,25 +603,34 @@ export class InvoicePdfHelper {
         doc.moveTo(40, 72).lineTo(555, 72).stroke('#E5E7EB');
         y = 92;
       }
+      let totalsLineY = y + 14;
+      const totalsLineGap = 30;
       doc.font('Helvetica').fontSize(9).fillColor('#6f7583');
-      doc.text('Subtotal', 40, y + 14);
-      doc.text(`${fmtMoney(subtotal, currency)}`, 460, y + 14, {
+      doc.text('Subtotal', 40, totalsLineY);
+      doc.text(`${fmtMoney(subtotal, currency)}`, 460, totalsLineY, {
         width: 95,
         align: 'right',
       });
+      if (petFee > 0) {
+        totalsLineY += totalsLineGap;
+        doc.font('Helvetica').fontSize(9).fillColor('#6f7583');
+        doc.text(petFeeLabel, 40, totalsLineY, { width: 380 });
+        doc.text(`${fmtMoney(petFee, currency)}`, 460, totalsLineY, {
+          width: 95,
+          align: 'right',
+        });
+      }
+      totalsLineY += totalsLineGap;
       doc.font('Helvetica').fontSize(9).fillColor('#6f7583');
-      doc.text(
-        `Oklahoma Sales Tax (${taxPercent}% On ${Math.round(subtotal)})`,
-        40,
-        y + 44,
-      );
-      doc.text(`${fmtMoney(taxAmount, currency)}`, 460, y + 44, {
+      doc.text('Taxes', 40, totalsLineY);
+      doc.text(`${fmtMoney(taxAmount, currency)}`, 460, totalsLineY, {
         width: 95,
         align: 'right',
       });
+      totalsLineY += totalsLineGap;
       doc.font('Helvetica-Bold').fontSize(9).fillColor('#21262f');
-      doc.text('Total Amount Due (USD)', 40, y + 76);
-      doc.text(`${fmtMoney(totalAmount, currency)}`, 460, y + 76, {
+      doc.text('Total Amount Due (USD)', 40, totalsLineY);
+      doc.text(`${fmtMoney(totalAmount, currency)}`, 460, totalsLineY, {
         width: 95,
         align: 'right',
       });
@@ -623,7 +644,7 @@ export class InvoicePdfHelper {
       const systemLineYBase = footerTopBase + 66;
       // By the time we get here, we should have enough vertical room on the page.
       // Keep a small safety clamp anyway.
-      const totalsBottomY = y + 76 + 18;
+      const totalsBottomY = totalsLineY + 18;
       const minButtonY = totalsBottomY + 14;
       const maxButtonY = pageH - 40 - 82 - 104 - 66 - buttonH - 18;
       const safeHi = Math.max(minButtonY, maxButtonY);
@@ -949,26 +970,13 @@ export class InvoicePdfHelper {
         const rawUnitCode =
           matchedUnit?.unit?.unitCode || it.unitCode || matchedUnit?.unit?.name;
 
-        const normalizeUnitDisplay = (code: unknown): string => {
-          if (!code) return '';
-          const c = String(code).trim();
-          if (!c) return '';
-
-          // Common case in DB: `STAY_CABINS_D20` / `STAY_CABINS_A6` / `STAY_CABINS_BLUE_DUPLEX_D`
-          if (c.startsWith('STAY_CABINS_')) {
-            const withoutPrefix = c.replace(/^STAY_CABINS_/, '');
-            return withoutPrefix.split('_').pop() || withoutPrefix;
-          }
-
-          // Fallback: show last underscore segment (keeps outputs short)
-          return c.split('_').pop() || c;
-        };
-
         const preferredUnitName = matchedUnit?.unit?.name;
         const unitDisplay =
           preferredUnitName && !String(preferredUnitName).startsWith('STAY_')
             ? String(preferredUnitName)
-            : normalizeUnitDisplay(rawUnitCode);
+            : rawUnitCode
+              ? formatUnitCodeForDisplay(String(rawUnitCode))
+              : '';
 
         // Keep unit on the same line to match invoice style.
         const displayName = unitDisplay
