@@ -29,6 +29,10 @@ import {
   BookingHistoryRepo,
   FindBookingHistoryDto,
   DeleteAdminHoldBookingDto,
+  getLineItemsForPetFeeLabel,
+  buildPetFeeLineLabelFromTotal,
+  getPetFeeAmount,
+  getTaxAmount,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -2410,6 +2414,26 @@ export class AdminBookingService {
         ? Number(bookingDetail.totalAmount).toFixed(2)
         : '0.00';
     const currency = bookingDetail.pricing?.currency || 'USD';
+    const pricing = bookingDetail.pricing || {};
+    const subtotal = Number(pricing.subtotal ?? 0);
+    const petFee = getPetFeeAmount(pricing);
+    const taxAmount = getTaxAmount(pricing);
+    const fmtPricing = (value: number) =>
+      Number(value || 0).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    const petFeeLabel = buildPetFeeLineLabelFromTotal(
+      getLineItemsForPetFeeLabel(bookingDetail),
+      petFee,
+    );
+    const petFeeRowHtml =
+      petFee > 0
+        ? `<tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">${esc(petFeeLabel)}</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(currency)} ${esc(fmtPricing(petFee))}</td>
+            </tr>`
+        : '';
     const totalGuests = bookingDetail.totalGuests || 0;
 
     const formatDateForDisplay = (date: Date | string) => {
@@ -2524,6 +2548,15 @@ export class AdminBookingService {
             <tr>
               <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Guests</td>
               <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${totalGuests}</td>
+            </tr>
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Subtotal</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(currency)} ${esc(fmtPricing(subtotal))}</td>
+            </tr>
+            ${petFeeRowHtml}
+            <tr>
+              <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Taxes</td>
+              <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB;">${esc(currency)} ${esc(fmtPricing(taxAmount))}</td>
             </tr>
             <tr>
               <td style="padding:6px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">Total</td>
