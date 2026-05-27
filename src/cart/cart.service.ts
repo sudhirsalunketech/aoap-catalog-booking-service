@@ -17,6 +17,9 @@ import {
   WinstonLogger,
   NotificationSendTypeEnum,
   buildCheckoutResumeUrl,
+  buildPetFeeLineLabelFromTotal,
+  getPetFeeAmount,
+  getTaxAmount,
 } from '@aoap/aoap-data-layer';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -278,6 +281,15 @@ export class CartService {
 
     // Send notification to guest confirming their info has been added
     if (dto.email) {
+      try {
+        await this.cartRepo.refreshCartPricing(dto.cartId);
+      } catch (error) {
+        this.logger.warn(
+          `Unable to refresh cart pricing before guest-info email (cartId=${dto.cartId}): ${error instanceof Error ? error.message : String(error)}`,
+          this.context,
+        );
+      }
+
       let cartSnapshot: any = null;
       try {
         cartSnapshot = await this.cartRepo.getCartById(dto.cartId);
@@ -325,6 +337,7 @@ export class CartService {
         this.config,
       );
       const pricing = cartSnapshot?.pricing?.[0] || {};
+      const cartSummary = cartSnapshot?.summary || {};
 
       // Use date-only parsing to avoid timezone shift in email rendering.
       const formatCartDate = (dateValue: unknown): string => {
@@ -358,11 +371,16 @@ export class CartService {
       const checkOutDate = formatCartDate(firstItem?.endDate);
       const stayNights = Number(firstItem?.stayNights || 0);
       const roomCount = cartItems.length || 1;
-      const roomCharges = Number(pricing?.subtotal || 0);
+      const roomCharges = Number(
+        pricing?.subtotal ?? cartSummary?.subTotalAmount ?? 0,
+      );
+      const petFee = getPetFeeAmount(pricing, cartSummary);
       const memberDiscount = Number(pricing?.discountAmount || 0);
       const cleaningFee = Number(pricing?.serviceFee || 0);
-      const taxAmount = Number(pricing?.taxAmount || 0);
-      const totalCharged = Number(pricing?.totalAmount || 0);
+      const taxAmount = getTaxAmount(pricing, cartSummary);
+      const totalCharged = Number(
+        pricing?.totalAmount ?? cartSummary?.totalAmount ?? 0,
+      );
       const currency = pricing?.currency || 'USD';
       const currencySymbol = currency === 'USD' ? '$' : `${currency} `;
       const supportPhone = this.config.get<string>('SUPPORT_PHONE_NO') || '';
@@ -453,6 +471,12 @@ export class CartService {
             const itemCheckIn = formatCartDate(item?.startDate);
             const itemCheckOut = formatCartDate(item?.endDate);
             const itemNights = Number(item?.stayNights || 0);
+            const attr = item?.attribute || {};
+            const itemAdults =
+              Number(attr.adult ?? 0) || Number(item?.guestsCount ?? 0) || 0;
+            const itemChildren = Number(attr.child ?? 0);
+            const itemPets = Number(attr.pet ?? 0);
+            const guestBreakdown = `${itemAdults} Adult${itemAdults === 1 ? '' : 's'} · ${itemChildren} Child${itemChildren === 1 ? '' : 'ren'} · ${itemPets} Pet${itemPets === 1 ? '' : 's'}`;
             const ordinal =
               cartItems.length > 1
                 ? `<span style="font-size:12px; font-weight:600; color:#9ca3af;">(${index + 1} of ${cartItems.length}) </span>`
@@ -462,7 +486,7 @@ export class CartService {
                 <td style="width: 88px; vertical-align: top;"><img src="${imageSrc}" alt="Accommodation" style="width: 78px; height: 54px; object-fit: cover; border:1px solid #ececec; border-radius: 2px;" /></td>
                 <td style="vertical-align: top;">
                   <p style="margin: 0; font-size: 20px; font-weight: 700; color: #2a2a2a; line-height:1.1;">${ordinal}${title}</p>
-                  <p style="margin: 4px 0 0 0; font-size: 11px; color: #6b6b6b; line-height:1.35;">Check-in ${itemCheckIn} · Check-out ${itemCheckOut} · ${itemNights} night(s)</p>
+                  <p style="margin: 4px 0 0 0; font-size: 11px; color: #6b6b6b; line-height:1.35;">Check-in ${itemCheckIn} · Check-out ${itemCheckOut} · ${itemNights} night(s) · ${escapeHtmlText(guestBreakdown)}</p>
                   <p style="margin: 3px 0 0 0; font-size: 11px; color: #8b8b8b; line-height:1.35;">${address}</p>
                   <p style="margin: 5px 0 0 0; font-size: 11px; font-weight: 700; color: #f5a623; text-transform: uppercase;">UNIT : ${unit}</p>
                 </td>
@@ -484,14 +508,16 @@ export class CartService {
           maximumFractionDigits: 2,
         });
       const roomChargesFmt = formatMoney(roomCharges);
+      const petFeeFmt = formatMoney(petFee);
       const memberDiscountFmt = formatMoney(memberDiscount);
       const cleaningFeeFmt = formatMoney(cleaningFee);
       const taxAmountFmt = formatMoney(taxAmount);
       const totalChargedFmt = formatMoney(totalCharged);
-      const taxPercent =
-        roomCharges > 0
-          ? Number(((taxAmount / roomCharges) * 100).toFixed(1))
-          : 0;
+      const petFeeLabel = buildPetFeeLineLabelFromTotal(cartItems, petFee);
+      const showPetFeeRow = petFee > 0 || pets > 0;
+      const petFeeRowHtml = showPetFeeRow
+        ? `<tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">${escapeHtmlText(petFeeLabel)}</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">${escapeHtmlText(currencySymbol)}${escapeHtmlText(petFeeFmt)}</td></tr>`
+        : '';
 
       const staySubjectSuffix =
         roomCount <= 0
@@ -539,9 +565,10 @@ export class CartService {
                 <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Booking summary</p>
                 <table style="width:100%; border-collapse: collapse; margin-bottom: 12px;">
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Room Charge</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{roomCharges}}</td></tr>
+                  ${petFeeRowHtml}
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Member Discount</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px; color:#22c55e;">-{{currencySymbol}}{{memberDiscount}}</td></tr>
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Cleaning Fee</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{cleaningFee}}</td></tr>
-                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Tax ({{taxPercent}}%)</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{taxAmount}}</td></tr>
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Taxes</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{taxAmount}}</td></tr>
                   <tr><td style="padding:10px 0 0 0; font-size:28px; font-weight:700;">Total Charged</td><td style="padding:10px 0 0 0; text-align:right; font-size:30px; font-weight:700;">{{currencySymbol}}{{totalCharged}}</td></tr>
                 </table>
 
@@ -580,10 +607,10 @@ export class CartService {
           children: String(children || 0),
           pets: String(pets || 0),
           roomCharges: roomChargesFmt,
+          petFee: petFeeFmt,
           memberDiscount: memberDiscountFmt,
           cleaningFee: cleaningFeeFmt,
           taxAmount: taxAmountFmt,
-          taxPercent: String(taxPercent),
           totalCharged: totalChargedFmt,
           currencySymbol,
           supportPhone,
