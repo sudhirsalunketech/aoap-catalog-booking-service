@@ -14,11 +14,13 @@ import {
 import type { Request } from 'express';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiExtraModels,
   ApiOperation,
   ApiParam,
   ApiResponse,
   ApiTags,
+  getSchemaPath,
 } from '@nestjs/swagger';
 import {
   BookingRequestListFilterDto,
@@ -56,7 +58,62 @@ export class BookingRequestsController {
     description:
       'Requires Bearer token. Two body shapes: (1) SPECIAL — `{ bookingId, bookingRequest: { … } }` for check-in special requests; (2) NORMAL — `{ bookingCode, subject, message }` for account update requests.',
   })
-  @ApiResponse({ status: 201, description: 'Booking request created' })
+  @ApiBody({
+    description:
+      'Request body (choose one shape). SPECIAL: numeric `bookingId` plus nested `bookingRequest` (booleans, optional IATA/ETA, required memorable stay). NORMAL: `bookingCode` with `subject` and `message` for account-update requests.',
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(CreateBookingRequestNestedDto) },
+        { $ref: getSchemaPath(CreateOrUpdateSpecialRequestBodyDto) },
+      ],
+    },
+    examples: {
+      special: {
+        summary: 'SPECIAL — check-in special request',
+        value: {
+          bookingId: '5',
+          bookingRequest: {
+            specialRequestEarlyArrival: true,
+            specialRequestSpecialOccasion: false,
+            specialRequestDietary: true,
+            specialRequestIataNumber: 'AI123',
+            specialRequestEstimatedArrivalTime: '3:00 PM',
+            specialRequestEstimatedArrival: '2025-12-24T18:30:00.000Z',
+            specialRequestMemorableStay:
+              'We are celebrating our anniversary — a quiet table recommendation would be lovely.',
+          },
+        },
+      },
+      normal: {
+        summary: 'NORMAL — account update request',
+        value: {
+          bookingCode: 'BK1234',
+          subject: 'Update contact email',
+          message: 'Please change my email to guest@example.com.',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Booking request created',
+    schema: {
+      example: {
+        statusCode: 201,
+        success: true,
+        message: 'Special booking request created successfully',
+        data: {
+          bookingRequestId: '42',
+          bookingId: '5',
+          bookingRequestType: 'SPECIAL',
+          bookingRequestStatus: 'PENDING',
+          bookingRequestSubject: 'Special Request',
+          specialRequestEarlyArrival: true,
+          specialRequestEstimatedArrival: '2025-12-24T18:30:00.000Z',
+        },
+      },
+    },
+  })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized — missing or invalid Bearer token',
@@ -200,12 +257,40 @@ export class BookingRequestsController {
   @ApiOperation({
     summary: 'Update special booking request',
     description:
-      'Requires Bearer token. Updates `booking_request_master` only; does not update `bookings.special_requests`.',
+      'Requires Bearer token. Body must include `bookingId` (validated: booking exists, belongs to guest, and matches this request) plus nested `bookingRequest` with at least one field. Updates `booking_request_master` only.',
   })
   @ApiParam({ name: 'id', description: 'booking_request_id', example: '1' })
+  @ApiBody({
+    type: UpdateBookingRequestNestedDto,
+    description:
+      'Required `bookingId` and nested `bookingRequest` (at least one updatable field).',
+    examples: {
+      updateSpecial: {
+        summary: 'Update special request fields',
+        value: {
+          bookingId: '5',
+          bookingRequest: {
+            specialRequestEarlyArrival: true,
+            specialRequestMemorableStay:
+              'Updated: we would love a quiet table for our anniversary.',
+            specialRequestEstimatedArrival: '2025-12-24T18:30:00.000Z',
+          },
+        },
+      },
+    },
+  })
   @ApiResponse({ status: 200, description: 'Updated successfully' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Validation failed (missing/invalid bookingId, empty bookingRequest, or bookingId mismatch)',
+  })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 403, description: 'Forbidden' })
+  @ApiResponse({
+    status: 404,
+    description: 'Booking or special request not found',
+  })
   async update(
     @Req() req: Request,
     @Param('id') id: string,

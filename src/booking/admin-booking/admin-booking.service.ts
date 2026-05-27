@@ -19,12 +19,14 @@ import {
   S3Service,
   SendBookingDetailsDto,
   UpdateBookingStatusDto,
+  UserBookingListFilterDto,
   UserBookingSummaryDto,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
   WinstonLogger,
   CreateAdminHoldBookingDto,
   BookingAdminHoldRepo,
+  BookingRequestsRepo,
   BookingStatusRepo,
   BookingHistoryRepo,
   FindBookingHistoryDto,
@@ -67,6 +69,7 @@ export class AdminBookingService {
     private readonly config: ConfigService,
     private readonly cartRepo: CartRepo,
     private readonly bookingAdminHoldRepo: BookingAdminHoldRepo,
+    private readonly bookingRequestsRepo: BookingRequestsRepo,
     private readonly bookingStatusService: BookingStatusRepo,
     private readonly bookingHistoryRepo: BookingHistoryRepo,
   ) {
@@ -181,6 +184,197 @@ export class AdminBookingService {
       pastBookings,
       activeBookings,
     };
+  }
+
+  /**
+   * All booking summaries for a guest (active, upcoming, past) for admin panel.
+   */
+  async getGuestBookingsSummary(
+    guestId: string,
+    filters?: UserBookingListFilterDto,
+  ): Promise<{
+    success: true;
+    message: string;
+    guest: {
+      guestId: string;
+      email: string | null;
+      mobile: string | null;
+      firstName: string | null;
+      lastName: string | null;
+      gender: string | null;
+      dob: string | null;
+      status: 'Active' | 'Inactive';
+      isActive: boolean;
+      isRegistered: boolean;
+      isEmailVerified: boolean;
+      isMobileVerified: boolean;
+      address: {
+        addressLine1: string | null;
+        addressLine2: string | null;
+        city: string | null;
+        state: string | null;
+        country: string | null;
+        postalCode: string | null;
+      };
+    };
+    spendAndCredits: {
+      totalSpend: number;
+      availableCredits: number;
+      currency: string;
+    };
+    bookingRequests: Array<{
+      bookingRequestId: string;
+      bookingId: string;
+      bookingCode: string | null;
+      bookingRequestSubject: string;
+      bookingRequestMessage: string | null;
+      bookingRequestStatus: string;
+      bookingRequestType: string;
+      bookingRequestRaiseType: string;
+      createdAt: string;
+      updatedAt: string;
+    }>;
+    data: {
+      activeBookings: UserBookingSummaryDto[];
+      upcomingBookings: UserBookingSummaryDto[];
+      pastBookings: UserBookingSummaryDto[];
+    };
+    summary: {
+      activeCount: number;
+      upcomingCount: number;
+      pastCount: number;
+      totalCount: number;
+      bookingRequestsCount: number;
+    };
+  }> {
+    const normalizedGuestId = String(guestId ?? '').trim();
+    if (!normalizedGuestId) {
+      throw new BadRequestException('guestId is required');
+    }
+
+    const guest = await this.guestsRepo.validateUserById(normalizedGuestId);
+    if (!guest) {
+      throw new NotFoundException(
+        `Guest with ID ${normalizedGuestId} was not found`,
+      );
+    }
+
+    const [bookingList, totalSpendResult, bookingRequestsResult] =
+      await Promise.all([
+        this.bookingsRepo.getUserBookings(normalizedGuestId, {
+          filter: 'all',
+          ...filters,
+        }),
+        this.bookingsRepo.getGuestTotalSpend(normalizedGuestId),
+        this.bookingRequestsRepo.getBookingRequests({
+          guestId: normalizedGuestId,
+          page: 1,
+          limit: 500,
+          sortBy: 'createdAt',
+          order: 'DESC',
+        }),
+      ]);
+
+    const activeBookings = bookingList.active ?? [];
+    const upcomingBookings = bookingList.upcoming ?? [];
+    const pastBookings = bookingList.past ?? [];
+
+    const bookingRequests = (bookingRequestsResult.data ?? []).map((br) => ({
+      bookingRequestId: String(br.bookingRequestId),
+      bookingId: String(br.bookingId),
+      bookingCode: br.booking?.bookingCode ?? null,
+      bookingRequestSubject: br.bookingRequestSubject,
+      bookingRequestMessage: br.bookingRequestMessage ?? null,
+      bookingRequestStatus: String(br.bookingRequestStatus),
+      bookingRequestType: String(br.bookingRequestType),
+      bookingRequestRaiseType: String(br.bookingRequestRaiseType),
+      createdAt: br.createdAt
+        ? new Date(br.createdAt).toISOString()
+        : new Date().toISOString(),
+      updatedAt: br.updatedAt
+        ? new Date(br.updatedAt).toISOString()
+        : new Date().toISOString(),
+    }));
+
+    const availableCredits = this.resolveGuestAvailableCredits(guest.profile);
+
+    this.logger.log('Fetched guest bookings summary for admin', this.context, {
+      guestId: normalizedGuestId,
+      activeCount: activeBookings.length,
+      upcomingCount: upcomingBookings.length,
+      pastCount: pastBookings.length,
+      bookingRequestsCount: bookingRequests.length,
+      totalSpend: totalSpendResult.totalSpend,
+    });
+
+    return {
+      success: true,
+      message: 'Guest bookings retrieved successfully',
+      guest: {
+        guestId: guest.guestId,
+        email: guest.email ?? null,
+        mobile: guest.mobile ?? null,
+        firstName: guest.profile?.firstName ?? null,
+        lastName: guest.profile?.lastName ?? null,
+        gender: guest.profile?.gender ?? null,
+        dob: this.formatGuestDob(guest.profile?.dob),
+        status: guest.isActive ? 'Active' : 'Inactive',
+        isActive: Boolean(guest.isActive),
+        isRegistered: Boolean(guest.isRegistered),
+        isEmailVerified: Boolean(guest.isEmailVerified),
+        isMobileVerified: Boolean(guest.isMobileVerified),
+        address: {
+          addressLine1: guest.profile?.addressLine1 ?? null,
+          addressLine2: guest.profile?.addressLine2 ?? null,
+          city: guest.profile?.city ?? null,
+          state: guest.profile?.state ?? null,
+          country: guest.profile?.country ?? null,
+          postalCode: guest.profile?.postalCode ?? null,
+        },
+      },
+      spendAndCredits: {
+        totalSpend: totalSpendResult.totalSpend,
+        availableCredits,
+        currency: totalSpendResult.currency,
+      },
+      bookingRequests,
+      data: {
+        activeBookings,
+        upcomingBookings,
+        pastBookings,
+      },
+      summary: {
+        activeCount: activeBookings.length,
+        upcomingCount: upcomingBookings.length,
+        pastCount: pastBookings.length,
+        totalCount:
+          activeBookings.length + upcomingBookings.length + pastBookings.length,
+        bookingRequestsCount: bookingRequests.length,
+      },
+    };
+  }
+
+  private formatGuestDob(dob?: Date | string | null): string | null {
+    if (!dob) return null;
+    const parsed = dob instanceof Date ? dob : new Date(dob);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  private resolveGuestAvailableCredits(
+    profile?: {
+      preferences?: Record<string, unknown> | null;
+    } | null,
+  ): number {
+    const prefs = profile?.preferences;
+    if (!prefs || typeof prefs !== 'object') return 0;
+    const raw =
+      prefs.availableCredits ??
+      prefs.available_credits ??
+      prefs.credits ??
+      prefs.creditBalance;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : 0;
   }
 
   /**
@@ -1112,8 +1306,13 @@ export class AdminBookingService {
     const bookingDetail = await this.bookingsRepo.getBookingDetail(
       savedBooking.bookingId,
     );
+
+    // Resolve payment URL once — invoice PDF and confirmation email must not each
+    // call create-booking-checkout (second call expires the first Stripe session).
+    const paymentUrl = await this.resolveInvoicePaymentUrl(bookingDetail);
+
     const { invoiceFilename, invoiceAttachmentUrl } =
-      await this.createAndStoreBookingInvoice(bookingDetail, guest);
+      await this.createAndStoreBookingInvoice(bookingDetail, guest, paymentUrl);
 
     // Get guest with profile for notifications
     const guestWithProfile = await this.guestsRepo.findGuestProfileByGuestId(
@@ -1127,6 +1326,7 @@ export class AdminBookingService {
       guestForNotification,
       invoiceAttachmentUrl,
       invoiceFilename,
+      paymentUrl,
     );
 
     // Send add-booking guest profile details notification (with booking code)
@@ -1312,6 +1512,7 @@ export class AdminBookingService {
   private async createAndStoreBookingInvoice(
     bookingDetail: any,
     guest: Guest,
+    paymentUrl?: string | null,
   ): Promise<{
     invoiceFilename: string;
     invoiceAttachmentUrl: string;
@@ -1319,6 +1520,7 @@ export class AdminBookingService {
     const pdfBuffer = await this.generateBookingInvoicePdf(
       bookingDetail,
       guest,
+      paymentUrl,
     );
 
     const { invoiceFilename, key } = await this.putBookingInvoicePdfOnS3(
@@ -1500,9 +1702,11 @@ export class AdminBookingService {
   private async generateBookingInvoicePdf(
     bookingDetail: any,
     guest: Guest,
+    paymentUrl?: string | null,
   ): Promise<Buffer> {
     const stripeCheckoutUrl =
-      (await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined;
+      paymentUrl ??
+      ((await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined);
     const logoBuffer = await this.loadInvoiceLogoBuffer();
 
     return InvoicePdfHelper.createBookingInvoicePdf({
@@ -1662,6 +1866,7 @@ export class AdminBookingService {
     guest: Guest,
     invoiceAttachmentUrl?: string,
     invoiceFilename?: string,
+    paymentUrl?: string | null,
   ): Promise<void> {
     const notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
@@ -1729,9 +1934,12 @@ export class AdminBookingService {
     const isPaymentPending =
       remainingBalanceRaw > 0.5 ||
       ['PENDING', 'UNPAID', 'PARTIALLY_PAID'].includes(statusUpper);
-    const paymentUrl = isPaymentPending
-      ? await this.resolveInvoicePaymentUrl(bookingDetail)
-      : null;
+    const resolvedPaymentUrl =
+      paymentUrl !== undefined
+        ? paymentUrl
+        : isPaymentPending
+          ? await this.resolveInvoicePaymentUrl(bookingDetail)
+          : null;
 
     const confirmationHtml = buildGuestBookingConfirmationEmailHtml(
       this.config,
@@ -1740,7 +1948,7 @@ export class AdminBookingService {
       (bd, g) => this.resolveGuestDisplayName(bd, g),
       {
         isPaymentPending,
-        paymentUrl,
+        paymentUrl: resolvedPaymentUrl,
       },
     );
 
