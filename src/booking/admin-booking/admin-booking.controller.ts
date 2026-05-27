@@ -11,6 +11,8 @@ import {
   FindBookingHistoryDto,
   GenerateBookingUnitLockCodeDto,
   SendBookingDetailsDto,
+  UserBookingFilter,
+  UserBookingListFilterDto,
   UpdateAdminHoldBookingDto,
   UpdateBookingStatusDto,
   UpdateBookingUnitLockCodeDto,
@@ -41,8 +43,15 @@ import {
   ApiQuery,
   ApiResponse,
   ApiTags,
+  ApiOkResponse,
+  ApiNotFoundResponse,
+  ApiBadRequestResponse,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  ADMIN_GUEST_BOOKINGS_SUMMARY_EXAMPLE,
+  AdminGuestBookingsSummaryResponseDto,
+} from './dto/admin-guest-bookings-summary-response.dto';
 import { AdminBookingService } from './admin-booking.service';
 
 @ApiTags('Admin Booking')
@@ -1121,6 +1130,94 @@ export class AdminBookingController {
   @Get('list')
   async getActiveBookingList() {
     return this.adminBookingService.getActiveBookingsList();
+  }
+
+  @Get('guest/:guestId/bookings')
+  @ApiOperation({
+    summary: 'Get all booking summaries for a guest (admin)',
+    description:
+      'Returns guest profile (dob, status, address), spend & credits, booking requests, and active/upcoming/past booking summaries. ' +
+      'Active = current stay window; upcoming = check-in after today; past = check-out before today. ' +
+      'Optional filter/page/limit query params match GET /booking/my-bookings.',
+  })
+  @ApiParam({
+    name: 'guestId',
+    description: 'Guest ID from auth.guests',
+    example: 'g12345',
+  })
+  @ApiQuery({
+    name: 'filter',
+    required: false,
+    enum: UserBookingFilter,
+    description:
+      'Optional filter: all (default), past, active, or upcoming — returns only the requested bucket',
+    example: 'all',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number when filter is past, active, or upcoming',
+    example: 1,
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Records per page when filter is past, active, or upcoming',
+    example: 20,
+  })
+  @ApiOkResponse({
+    description:
+      'Guest profile, spend & credits, booking requests, and bookings grouped as active / upcoming / past',
+    type: AdminGuestBookingsSummaryResponseDto,
+    schema: {
+      example: ADMIN_GUEST_BOOKINGS_SUMMARY_EXAMPLE,
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Missing or invalid guestId',
+    schema: {
+      example: {
+        statusCode: 400,
+        message: 'guestId is required',
+        error: 'Bad Request',
+      },
+    },
+  })
+  @ApiNotFoundResponse({
+    description: 'Guest not found',
+    schema: {
+      example: {
+        statusCode: 404,
+        message: 'Guest with ID 2 was not found',
+        error: 'Not Found',
+      },
+    },
+  })
+  async getGuestBookingsSummary(
+    @Param('guestId') guestId: string,
+    @Query('filter') filter?: UserBookingListFilterDto['filter'],
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const filters: UserBookingListFilterDto = {};
+    if (filter) {
+      filters.filter = filter;
+    }
+    if (page != null && page !== '') {
+      const parsedPage = Number(page);
+      if (!Number.isNaN(parsedPage) && parsedPage > 0) {
+        filters.page = parsedPage;
+      }
+    }
+    if (limit != null && limit !== '') {
+      const parsedLimit = Number(limit);
+      if (!Number.isNaN(parsedLimit) && parsedLimit > 0) {
+        filters.limit = parsedLimit;
+      }
+    }
+    return this.adminBookingService.getGuestBookingsSummary(guestId, filters);
   }
 
   @Get(':bookingId/booking-guests')
