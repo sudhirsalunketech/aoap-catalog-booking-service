@@ -49,6 +49,7 @@ import axios from 'axios';
 import fs from 'fs';
 import { DeepPartial } from 'typeorm';
 
+import { sendBookingSlackNotificationInBackground } from '@/common/notifications/booking-slack-notification.helper';
 import { getEmailTemplateKeywordDefaults } from '../admin-front-desk/email-template-keywords.util';
 import { buildGuestBookingConfirmationEmailHtml } from './guest-booking-confirmation-email';
 
@@ -2019,6 +2020,17 @@ export class AdminBookingService {
           bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
         },
       );
+    });
+
+    // Slack: only when booking is CONFIRMED and payment is fully settled (post-commit).
+    sendBookingSlackNotificationInBackground({
+      config: this.config,
+      logger: this.logger,
+      context: this.context,
+      bookingDetail,
+      guestEmail,
+      guestName,
+      logContext: { source: 'admin-booking' },
     });
   }
 
