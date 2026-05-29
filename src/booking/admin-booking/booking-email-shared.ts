@@ -58,6 +58,146 @@ export function sumGuestHeadcountForUnits(units: any[]): number {
   }, 0);
 }
 
+/** Sum adult / child / pet counts across all booking units (respects quantity). */
+export function resolveBookingGuestCounts(units: any[]): UnitGuestCounts {
+  if (!Array.isArray(units) || units.length === 0) {
+    return { adults: 0, children: 0, pets: 0 };
+  }
+  return units.reduce(
+    (acc, u) => {
+      const qty = Math.max(1, Number(u?.quantity || 1));
+      const c = resolveUnitGuestCounts(u);
+      return {
+        adults: acc.adults + c.adults * qty,
+        children: acc.children + c.children * qty,
+        pets: acc.pets + c.pets * qty,
+      };
+    },
+    { adults: 0, children: 0, pets: 0 },
+  );
+}
+
+/** Slack / messaging: "2 Adults · 1 Child · 1 Pet" (booking total) */
+export function formatBookingGuestBreakdownForSlack(
+  units: any[],
+  fallbackTotalGuests?: number,
+): string {
+  const sorted = sortBookingUnitsForEmail(units || []);
+  if (sorted.length > 1) {
+    return formatPerUnitGuestBreakdownForSlack(sorted);
+  }
+  const { adults, children, pets } = resolveBookingGuestCounts(units);
+  if (adults + children + pets === 0 && fallbackTotalGuests) {
+    const n = Math.max(0, Number(fallbackTotalGuests) || 0);
+    return `${n} Adult${n === 1 ? '' : 's'}`;
+  }
+  return formatUnitGuestBreakdownCompact(sorted[0] || {});
+}
+
+/** Per-unit: "D1 (2 Adults · 2 Children · 2 Pets), D2 (...)" */
+export function formatUnitGuestBreakdownCompact(unit: any): string {
+  const { adults, children, pets } = resolveUnitGuestCounts(unit);
+  return [
+    `${adults} Adult${adults === 1 ? '' : 's'}`,
+    `${children} Child${children === 1 ? '' : 'ren'}`,
+    `${pets} Pet${pets === 1 ? '' : 's'}`,
+  ].join(' · ');
+}
+
+export function formatPerUnitGuestBreakdownForSlack(units: any[]): string {
+  const sorted = sortBookingUnitsForEmail(units || []);
+  if (!sorted.length) {
+    return '0 Adults · 0 Children · 0 Pets';
+  }
+  return sorted
+    .map((u) => {
+      const label = shortUnitLabelForEmail(u);
+      return `${label} (${formatUnitGuestBreakdownCompact(u)})`;
+    })
+    .join(', ');
+}
+
+/** Short unit codes joined: "D5 . D11D12 . F8" or "D1" */
+export function formatUnitLabelsForSlack(units: any[]): string {
+  const sorted = sortBookingUnitsForEmail(units || []);
+  const labels = sorted
+    .map((u) => shortUnitLabelForEmail(u))
+    .filter((l) => l && l !== 'Unit');
+  if (!labels.length) return '-';
+  if (labels.length === 1) return labels[0];
+  return labels.join(' . ');
+}
+
+export type SlackAccommodationLabels = {
+  /** Unique cabin / product names, e.g. "Odyssey Resort · Lakeside Cabin" */
+  propertyName: string;
+  /** Unit labels, e.g. "D1 · D2" or "Odyssey (D1) · Lakeside (D3)" */
+  unitName: string;
+  /** Per-unit line for multi-cabin bookings */
+  unitsDetail: string;
+  unitCount: number;
+};
+
+/**
+ * Multi-unit Slack labels:
+ * - cabinName: all product names joined
+ * - unitName: short codes only, e.g. "D5 . D11D12 . F8"
+ */
+export function resolveSlackAccommodationLabels(
+  units: any[],
+): SlackAccommodationLabels {
+  const list = Array.isArray(units) ? units : [];
+  if (list.length === 0) {
+    return {
+      propertyName: 'Your stay',
+      unitName: '-',
+      unitsDetail: '-',
+      unitCount: 0,
+    };
+  }
+
+  const sorted = sortBookingUnitsForEmail(list);
+  const cabinNames = [
+    ...new Set(
+      sorted.map((u) => String(u?.product?.name || '').trim()).filter(Boolean),
+    ),
+  ];
+
+  const propertyName =
+    cabinNames.length > 0 ? cabinNames.join(' · ') : 'Your stay';
+  const unitName = formatUnitLabelsForSlack(sorted);
+  const unitsDetail = sorted
+    .map((u) => {
+      const cabin = String(u?.product?.name || '').trim();
+      const label = shortUnitLabelForEmail(u);
+      return cabin ? `${cabin} (${label})` : label;
+    })
+    .join(' · ');
+
+  return {
+    propertyName,
+    unitName,
+    unitsDetail,
+    unitCount: sorted.length,
+  };
+}
+
+/** Resolve guest display name from booking units (primary guest on any unit). */
+export function resolveGuestNameFromBookingUnits(units: any[]): string {
+  const sorted = sortBookingUnitsForEmail(units || []);
+  for (const u of sorted) {
+    const list = Array.isArray(u?.guests) ? u.guests : [];
+    for (const g of list) {
+      const name = [g?.firstName, g?.lastName]
+        .map((s) => String(s ?? '').trim())
+        .filter(Boolean)
+        .join(' ');
+      if (name) return name;
+    }
+  }
+  return '';
+}
+
 export function sortBookingUnitsForEmail(units: any[]): any[] {
   return [...units].sort((a, b) =>
     shortUnitLabelForEmail(a).localeCompare(

@@ -9,6 +9,7 @@ import {
   CreateBookingDto,
   PaymentRepo,
   PaymentResponseDto,
+  PaymentStatusEnum,
   ProcessPaymentDto,
   UserBookingListDto,
   UserBookingListFilterDto,
@@ -24,6 +25,11 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import {
+  type BookingDetailLike,
+  resolveGuestNameFromBookingDetail,
+  sendBookingSlackNotificationInBackground,
+} from '@/common/notifications/booking-slack-notification.helper';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 
@@ -440,6 +446,48 @@ export class BookingService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           { bookingId: result.bookingId },
+        );
+      }
+    }
+
+    const paymentCompleted =
+      String(result.status || '').toUpperCase() === PaymentStatusEnum.COMPLETED;
+    const fullyPaid = Number(result.remainingBalance || 0) <= 0.5;
+
+    if (paymentCompleted && fullyPaid && result.bookingId) {
+      try {
+        const bookingDetail = await this.bookingsRepo.getBookingDetail(
+          String(result.bookingId),
+        );
+        const guestEmail =
+          bookingDetail?.guest?.email ||
+          (bookingDetail as { guestEmail?: string })?.guestEmail ||
+          '';
+        const guestName = resolveGuestNameFromBookingDetail(
+          bookingDetail as BookingDetailLike,
+          guestEmail,
+        );
+
+        sendBookingSlackNotificationInBackground({
+          config: this.config,
+          logger: this.logger,
+          context: this.context,
+          bookingDetail: bookingDetail as BookingDetailLike,
+          guestEmail,
+          guestName,
+          logContext: {
+            source: 'processPayment',
+            bookingCode: dto.bookingCode,
+          },
+        });
+      } catch (error) {
+        this.logger.warn(
+          'Could not load booking for Slack notification after payment',
+          this.context,
+          {
+            bookingId: result.bookingId,
+            error: error instanceof Error ? error.message : String(error),
+          },
         );
       }
     }

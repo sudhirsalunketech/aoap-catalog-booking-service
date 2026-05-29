@@ -1,5 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
+  AdminCreateNormalBookingRequestDto,
+  AdminUpdateNormalBookingRequestDto,
   BookingRequest,
   BookingRequestListFilterDto,
   BookingRequestRaiseType,
@@ -22,6 +24,7 @@ import {
   validateBookingRequestStatusTransition,
   validateCreateSpecialRequestPayload,
   validateUpdateSpecialRequestPayload,
+  validateUpdateNormalRequestPayload,
 } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
@@ -302,6 +305,256 @@ export class BookingRequestsService {
     return {
       success: true,
       message: 'Special booking request deleted successfully',
+    };
+  }
+
+  // --- Admin / staff APIs (no guest ownership check) ---
+
+  async createForStaff(
+    dto: CreateBookingRequestNestedDto,
+    staffId?: string,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    this.logger.log('Admin creating special booking request', this.context, {
+      bookingId: dto.bookingId,
+      staffId,
+    });
+
+    const bookingId = validateBookingIdParam(dto.bookingId);
+    validateCreateSpecialRequestPayload(dto.bookingRequest);
+
+    const special = dto.bookingRequest;
+    const requestData: CreateBookingRequestDto = {
+      bookingId,
+      bookingRequestSubject: 'Special Request',
+      bookingRequestMessage:
+        special.specialRequestMemorableStay ||
+        'Special request submitted by staff',
+      bookingRequestRaiseType: BookingRequestRaiseType.STAFF,
+      bookingRequestRaiseBy: staffId,
+      specialRequestEarlyArrival: special.specialRequestEarlyArrival,
+      specialRequestSpecialOccasion: special.specialRequestSpecialOccasion,
+      specialRequestDietary: special.specialRequestDietary,
+      specialRequestIataNumber: special.specialRequestIataNumber,
+      specialRequestEstimatedArrival: special.specialRequestEstimatedArrival,
+      specialRequestEstimatedArrivalTime:
+        special.specialRequestEstimatedArrivalTime,
+      specialRequestMemorableStay: special.specialRequestMemorableStay,
+    };
+
+    const bookingRequest =
+      await this.bookingRequestsRepo.createSpecialBookingRequest(requestData);
+
+    this.sendBookingRequestSubmitNotifications(bookingRequest, {
+      memorableStayRequest: special.specialRequestMemorableStay,
+      estimatedArrivalTimeText: special.specialRequestEstimatedArrivalTime,
+    }).catch((error) =>
+      this.logger.warn(
+        'Failed to send admin special booking request notifications',
+        this.context,
+        { error: (error as Error)?.message },
+      ),
+    );
+
+    return {
+      success: true,
+      data: bookingRequest,
+      message: 'Special booking request created successfully',
+    };
+  }
+
+  async createNormalForStaff(
+    dto: AdminCreateNormalBookingRequestDto,
+    staffId?: string,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    this.logger.log('Admin creating normal booking request', this.context, {
+      bookingId: dto.bookingId,
+      staffId,
+    });
+
+    const bookingId = validateBookingIdParam(dto.bookingId);
+    const row = await this.bookingRequestsRepo.createStaffNormalBookingRequest(
+      bookingId,
+      dto.subject,
+      dto.message,
+      staffId,
+    );
+
+    this.sendBookingRequestSubmitNotifications(row).catch((error) =>
+      this.logger.warn(
+        'Failed to send admin normal booking request notifications',
+        this.context,
+        { error: (error as Error)?.message },
+      ),
+    );
+
+    return {
+      success: true,
+      data: row,
+      message: 'Booking request created successfully',
+    };
+  }
+
+  async findAllForAdmin(filters: BookingRequestListFilterDto): Promise<{
+    data: BookingRequest[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    validateBookingRequestListFilters(filters);
+    return this.bookingRequestsRepo.getBookingRequests(filters);
+  }
+
+  async findByBookingCodeForAdmin(
+    bookingCode: string,
+    requestType?: BookingRequestType,
+  ): Promise<{
+    bookingId: string;
+    bookingCode: string;
+    data: BookingRequest[];
+    total: number;
+  }> {
+    const result =
+      await this.bookingRequestsRepo.getBookingRequestsByBookingCode(
+        bookingCode,
+        requestType,
+      );
+    return { ...result, total: result.data.length };
+  }
+
+  async findOneForAdmin(id: string): Promise<BookingRequest> {
+    const requestId = validateBookingRequestIdParam(id);
+    return this.bookingRequestsRepo.getSpecialBookingRequestById(requestId);
+  }
+
+  async updateForAdmin(
+    id: string,
+    dto: UpdateBookingRequestNestedDto,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    const requestId = validateBookingRequestIdParam(id);
+    const bookingId = validateBookingIdParam(dto.bookingId);
+    validateUpdateSpecialRequestPayload(dto.bookingRequest);
+
+    const existing =
+      await this.bookingRequestsRepo.getSpecialBookingRequestById(requestId);
+
+    validateBookingIdMatchesRequest(bookingId, existing.bookingId);
+
+    validateBookingRequestStatusTransition(
+      existing.bookingRequestStatus,
+      dto.bookingRequest.bookingRequestStatus,
+    );
+
+    const updatedRequest =
+      await this.bookingRequestsRepo.updateSpecialBookingRequest(
+        requestId,
+        dto.bookingRequest,
+      );
+
+    return {
+      success: true,
+      data: updatedRequest,
+      message: 'Special booking request updated successfully',
+    };
+  }
+
+  async removeForAdmin(
+    id: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const requestId = validateBookingRequestIdParam(id);
+    await this.bookingRequestsRepo.getSpecialBookingRequestById(requestId);
+    await this.bookingRequestsRepo.deleteSpecialBookingRequest(requestId);
+    return {
+      success: true,
+      message: 'Special booking request deleted successfully',
+    };
+  }
+
+  async findAllNormalForAdmin(filters: BookingRequestListFilterDto): Promise<{
+    data: BookingRequest[];
+    total: number;
+    page: number;
+    limit: number;
+  }> {
+    return this.findAllForAdmin({
+      ...filters,
+      bookingRequestType: BookingRequestType.NORMAL,
+    });
+  }
+
+  async findByBookingCodeNormalForAdmin(bookingCode: string): Promise<{
+    bookingId: string;
+    bookingCode: string;
+    data: BookingRequest[];
+    total: number;
+  }> {
+    return this.findByBookingCodeForAdmin(
+      bookingCode,
+      BookingRequestType.NORMAL,
+    );
+  }
+
+  async findOneNormalForAdmin(id: string): Promise<BookingRequest> {
+    const requestId = validateBookingRequestIdParam(id);
+    return this.bookingRequestsRepo.getNormalBookingRequestById(requestId);
+  }
+
+  async updateNormalForAdmin(
+    id: string,
+    dto: AdminUpdateNormalBookingRequestDto,
+  ): Promise<{
+    success: boolean;
+    data: BookingRequest;
+    message: string;
+  }> {
+    const requestId = validateBookingRequestIdParam(id);
+    const bookingId = validateBookingIdParam(dto.bookingId);
+    validateUpdateNormalRequestPayload(dto);
+
+    const existing =
+      await this.bookingRequestsRepo.getNormalBookingRequestById(requestId);
+
+    validateBookingIdMatchesRequest(bookingId, existing.bookingId);
+
+    validateBookingRequestStatusTransition(
+      existing.bookingRequestStatus,
+      dto.bookingRequestStatus,
+    );
+
+    const updatedRequest =
+      await this.bookingRequestsRepo.updateNormalBookingRequest(requestId, {
+        subject: dto.subject,
+        message: dto.message,
+        bookingRequestStatus: dto.bookingRequestStatus,
+      });
+
+    return {
+      success: true,
+      data: updatedRequest,
+      message: 'Normal booking request updated successfully',
+    };
+  }
+
+  async removeNormalForAdmin(
+    id: string,
+  ): Promise<{ success: boolean; message: string }> {
+    const requestId = validateBookingRequestIdParam(id);
+    await this.bookingRequestsRepo.getNormalBookingRequestById(requestId);
+    await this.bookingRequestsRepo.deleteNormalBookingRequest(requestId);
+    return {
+      success: true,
+      message: 'Normal booking request deleted successfully',
     };
   }
 
