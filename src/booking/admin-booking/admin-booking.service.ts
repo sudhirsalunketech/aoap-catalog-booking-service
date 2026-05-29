@@ -35,6 +35,7 @@ import {
   buildPetFeeLineLabelFromTotal,
   getPetFeeAmount,
   getTaxAmount,
+  assertValidStayDateRange,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -1241,26 +1242,14 @@ export class AdminBookingService {
         );
       }
 
-      // Validate dates
-      const startDate = new Date(unit.startDate);
-      const endDate = new Date(unit.endDate);
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      assertValidStayDateRange(unit.startDate, unit.endDate, {
+        unitLabel: `Unit ${unitIndex + 1}`,
+        rejectPastCheckIn: true,
+      });
 
-      if (startDate < today) {
-        throw new BadRequestException(
-          `Unit ${unitIndex + 1}: Start date cannot be in the past. Please select today or a future date.`,
-        );
-      }
-
-      const maxEndDateFromStart = new Date(startDate);
+      const maxEndDateFromStart = new Date(unit.startDate);
       maxEndDateFromStart.setFullYear(maxEndDateFromStart.getFullYear() + 2);
-
-      if (endDate <= startDate) {
-        throw new BadRequestException(
-          `Unit ${unitIndex + 1}: End date must be after start date.`,
-        );
-      }
+      const endDate = new Date(unit.endDate);
 
       if (endDate > maxEndDateFromStart) {
         throw new BadRequestException(
@@ -1432,26 +1421,14 @@ export class AdminBookingService {
         );
       }
 
-      // Validate dates
-      const startDate = new Date(unit.startDate);
-      const endDate = new Date(unit.endDate);
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      assertValidStayDateRange(unit.startDate, unit.endDate, {
+        unitLabel: `Unit ${unitIndex + 1}`,
+        rejectPastCheckIn: true,
+      });
 
-      if (startDate < today) {
-        throw new BadRequestException(
-          `Unit ${unitIndex + 1}: Start date cannot be in the past. Please select today or a future date.`,
-        );
-      }
-
-      const maxEndDateFromStart = new Date(startDate);
+      const maxEndDateFromStart = new Date(unit.startDate);
       maxEndDateFromStart.setFullYear(maxEndDateFromStart.getFullYear() + 2);
-
-      if (endDate <= startDate) {
-        throw new BadRequestException(
-          `Unit ${unitIndex + 1}: End date must be after start date.`,
-        );
-      }
+      const endDate = new Date(unit.endDate);
 
       if (endDate > maxEndDateFromStart) {
         throw new BadRequestException(
