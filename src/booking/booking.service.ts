@@ -743,4 +743,20 @@ export class BookingService {
       upcoming,
     };
   }
+
+  async getUserCurrentBooking(guestId: string) {
+    this.logger.log('Fetching guest current booking...', this.context, {
+      guestId,
+    });
+
+    const data = await this.bookingsRepo.getUserCurrentBooking(guestId);
+
+    this.logger.log('Fetched guest current booking successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Fetched guest current booking successfully',
+      data,
+    };
+  }
 }

@@ -1606,4 +1606,9 @@ export class BookingController {
       return this.bookingService.getBookingDetail(identifier);
     }
   }
+
+  @Get(':guestId/current-booking')
+  async getUserCurrentBooking(@Param('guestId') guestId: string) {
+    return this.bookingService.getUserCurrentBooking(guestId);
+  }
 }
