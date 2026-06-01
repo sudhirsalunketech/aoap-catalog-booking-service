@@ -12,27 +12,28 @@ import {
   HttpStatus,
   Param,
   Post,
-  Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBody,
   ApiConflictResponse,
+  ApiCookieAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
-  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { getCartSessionTokenFromRequest } from './cart-session-token.util';
 import { PartialPaymentService } from './partial-payment.service';
 import { PartialPaymentRateLimitGuard } from './partial-payment-rate-limit.guard';
 
 /** Verified test data: product 23 Standard King, unit 73, 2026-09-20 → 2026-09-23, total $955.80 */
 const EXAMPLE_CART_ID = '62';
-const EXAMPLE_SESSION_TOKEN = '8479af39-00cd-4aa0-b7df-04368c545be2';
 
 @ApiTags('Partial Payment')
 @Controller('partial-payment')
@@ -40,6 +41,7 @@ export class PartialPaymentController {
   constructor(private readonly partialPaymentService: PartialPaymentService) {}
 
   @Get('options/:cartId')
+  @ApiCookieAuth('cartSessionToken')
   @ApiOperation({
     summary: 'Get partial payment options for a cart',
     description:
@@ -47,18 +49,12 @@ export class PartialPaymentController {
       'from cart pricing (product matrix min_price + tax). Reads feature toggle and deposit rules from ' +
       'common.system_config. Does not create a payment quote.\n\n' +
       '**Prerequisite:** Create cart first via POST /api/cart/add-item (e.g. productId 23, unitId 73, ' +
-      'startDate 2026-09-20, endDate 2026-09-23). Use returned cartId and sessionToken.',
+      'startDate 2026-09-20, endDate 2026-09-23). The `cartSessionToken` httpOnly cookie is set automatically.',
   })
   @ApiParam({
     name: 'cartId',
     description: 'Cart ID from POST /api/cart/add-item',
     example: EXAMPLE_CART_ID,
-  })
-  @ApiQuery({
-    name: 'sessionToken',
-    required: true,
-    description: 'Cart session token (UUID from add-item response)',
-    example: EXAMPLE_SESSION_TOKEN,
   })
   @ApiOkResponse({
     description:
@@ -67,30 +63,35 @@ export class PartialPaymentController {
   })
   @ApiNotFoundResponse({ description: 'Cart not found' })
   @ApiBadRequestResponse({
-    description: 'Invalid session token or missing cart pricing',
+    description:
+      'Missing cartSessionToken cookie, invalid session token, or missing cart pricing',
   })
   async getPaymentOptions(
     @Param('cartId') cartId: string,
-    @Query('sessionToken') sessionToken: string,
+    @Req() req: Request,
   ): Promise<PartialPaymentOptionsResponseDto> {
+    const sessionToken = getCartSessionTokenFromRequest(req);
     return this.partialPaymentService.getPaymentOptions(cartId, sessionToken);
   }
 
   @Post('calculate-payment')
   @HttpCode(HttpStatus.OK)
   @UseGuards(PartialPaymentRateLimitGuard)
+  @ApiCookieAuth('cartSessionToken')
   @ApiOperation({
     summary: 'Calculate partial payment and create a payment quote',
     description:
       'Validates payment option (FULL_AMOUNT, DEPOSIT, CUSTOM_AMOUNT) against matrix-backed cart pricing ' +
       'including tax. Applies 50% deposit rule (or full prepayment within 60 days before check-in). ' +
       'Creates a short-lived payment quote in cart.payment_quotes (TTL 20 min). Pass returned paymentQuoteId to ' +
-      'POST /api/payment/create-checkout-session when partial payment is enabled.',
+      'POST /api/payment/create-checkout-session when partial payment is enabled.\n\n' +
+      'Requires the `cartSessionToken` httpOnly cookie from POST /api/cart/add-item (not sent in request body).',
   })
   @ApiBody({
     type: CalculatePartialPaymentDto,
     description:
-      'Cart, session token, payment option. Verified example cart: product 23, unit 73, 3 nights, total $955.80.',
+      'Cart ID and payment option. Session is validated via cartSessionToken cookie. ' +
+      'Verified example cart: product 23, unit 73, 3 nights, total $955.80.',
     examples: {
       'Deposit (50%) — $477.90': {
         summary: 'Pay 50% deposit (verified test case)',
@@ -98,7 +99,6 @@ export class PartialPaymentController {
           'Standard King 3-night stay. Deposit = $477.90 of $955.80 total.',
         value: {
           cartId: EXAMPLE_CART_ID,
-          sessionToken: EXAMPLE_SESSION_TOKEN,
           paymentOption: PaymentOption.DEPOSIT,
         },
       },
@@ -106,7 +106,6 @@ export class PartialPaymentController {
         summary: 'Pay full booking total',
         value: {
           cartId: EXAMPLE_CART_ID,
-          sessionToken: EXAMPLE_SESSION_TOKEN,
           paymentOption: PaymentOption.FULL_AMOUNT,
         },
       },
@@ -114,7 +113,6 @@ export class PartialPaymentController {
         summary: 'Pay custom amount (>= min deposit $477.90)',
         value: {
           cartId: EXAMPLE_CART_ID,
-          sessionToken: EXAMPLE_SESSION_TOKEN,
           paymentOption: PaymentOption.CUSTOM_AMOUNT,
           amount: 487.9,
         },
@@ -123,7 +121,6 @@ export class PartialPaymentController {
         summary: 'Full amount with loyalty points discount',
         value: {
           cartId: EXAMPLE_CART_ID,
-          sessionToken: EXAMPLE_SESSION_TOKEN,
           paymentOption: PaymentOption.FULL_AMOUNT,
           useLoyaltyPoints: true,
           loyaltyPointsAmount: 3200,
@@ -139,7 +136,7 @@ export class PartialPaymentController {
   })
   @ApiBadRequestResponse({
     description:
-      'Invalid amount, below minimum deposit, above total, or missing pricing',
+      'Missing cartSessionToken cookie, invalid amount, below minimum deposit, above total, or missing pricing',
     schema: {
       examples: {
         belowMinimum: {
@@ -166,7 +163,9 @@ export class PartialPaymentController {
   @ApiNotFoundResponse({ description: 'Cart not found' })
   async calculatePayment(
     @Body() dto: CalculatePartialPaymentDto,
+    @Req() req: Request,
   ): Promise<PartialPaymentQuoteResponseDto> {
-    return this.partialPaymentService.calculatePayment(dto);
+    const sessionToken = getCartSessionTokenFromRequest(req);
+    return this.partialPaymentService.calculatePayment(dto, sessionToken);
   }
 }
