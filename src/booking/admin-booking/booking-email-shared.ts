@@ -8,6 +8,7 @@ import {
   formatUnitCodeForDisplay,
   getPetFeeAmount,
   getTaxAmount,
+  resolveNightWisePricingLine,
 } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 
@@ -180,6 +181,382 @@ export function resolveSlackAccommodationLabels(
     unitsDetail,
     unitCount: sorted.length,
   };
+}
+
+export function formatSlackCurrency(amount: number, currency = 'USD'): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: String(currency || 'USD').toUpperCase(),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount) || 0);
+}
+
+export type BookingPaymentTotals = {
+  bookingTotal: number;
+  totalPaid: number;
+  balanceDue: number;
+  paidThisSession: number;
+};
+
+export function getCompletedBookingPayments(bookingDetail: {
+  payments?: Array<{ status?: string; amount?: number; isActive?: boolean }>;
+}) {
+  return Array.isArray(bookingDetail?.payments)
+    ? bookingDetail.payments.filter(
+        (p) =>
+          String(p?.status || '').toUpperCase() === 'COMPLETED' &&
+          p?.isActive !== false,
+      )
+    : [];
+}
+
+export function resolveBookingPaymentTotals(
+  bookingDetail: any,
+  amountPaidThisSession?: number,
+): BookingPaymentTotals {
+  const pricing = bookingDetail?.pricing || {};
+  const bookingTotal = Number(
+    pricing.totalAmount || bookingDetail?.totalAmount || 0,
+  );
+  const completed = getCompletedBookingPayments(bookingDetail);
+  const totalPaid = completed.reduce(
+    (sum, p) => sum + Number(p?.amount || 0),
+    0,
+  );
+  const balanceDue =
+    bookingDetail?.remainingBalance != null
+      ? Math.max(0, Number(bookingDetail.remainingBalance))
+      : Math.max(0, bookingTotal - totalPaid);
+  const paidThisSession =
+    amountPaidThisSession != null &&
+    Number.isFinite(Number(amountPaidThisSession))
+      ? Number(amountPaidThisSession)
+      : completed.length > 0
+        ? Number(completed[completed.length - 1]?.amount || 0)
+        : 0;
+
+  return { bookingTotal, totalPaid, balanceDue, paidThisSession };
+}
+
+export function isBookingPartiallyPaid(
+  bookingDetail: any,
+  amountPaidThisSession?: number,
+): boolean {
+  const totals = resolveBookingPaymentTotals(
+    bookingDetail,
+    amountPaidThisSession,
+  );
+  return totals.totalPaid > 0.5 && totals.balanceDue > 0.5;
+}
+
+export function isBookingUnpaidPending(
+  bookingDetail: any,
+  amountPaidThisSession?: number,
+): boolean {
+  const totals = resolveBookingPaymentTotals(
+    bookingDetail,
+    amountPaidThisSession,
+  );
+  return totals.totalPaid <= 0.5 && totals.balanceDue > 0.5;
+}
+
+/** Payment totals footer for guest booking confirmation emails. */
+export function buildBookingEmailPaymentTotalsHtml(options: {
+  isPartialPayment: boolean;
+  totals: BookingPaymentTotals;
+  bookingTotal: number;
+  formatMoney: (value: number) => string;
+  styles: { border: string; textDark: string; orange: string };
+}): string {
+  const { isPartialPayment, totals, bookingTotal, formatMoney, styles } =
+    options;
+  const { border, textDark, orange } = styles;
+
+  if (!isPartialPayment) {
+    return `<table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px; border-top:2px solid ${border};">
+      <tr>
+        <td style="padding:14px 0 0 0; font-size:18px; font-weight:700; color:${textDark}; letter-spacing:-0.02em;">Total Charged</td>
+        <td style="padding:14px 0 0 0; text-align:right; font-size:22px; font-weight:700; color:${textDark}; letter-spacing:-0.02em;">${formatMoney(bookingTotal)}</td>
+      </tr>
+    </table>`;
+  }
+
+  return `<table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px; border-top:2px solid ${border};">
+      <tr><td style="padding:10px 0 6px; font-size:13px; color:${textDark};">Booking Total</td><td style="padding:10px 0 6px; text-align:right; font-size:13px; font-weight:600; color:${textDark};">${formatMoney(totals.bookingTotal)}</td></tr>
+      <tr><td style="padding:6px 0; font-size:13px; color:${textDark};">Paid This Payment</td><td style="padding:6px 0; text-align:right; font-size:13px; font-weight:500; color:${textDark};">${formatMoney(totals.paidThisSession)}</td></tr>
+      <tr><td style="padding:6px 0; font-size:13px; color:${textDark};">Total Paid to Date</td><td style="padding:6px 0; text-align:right; font-size:13px; font-weight:500; color:${textDark};">${formatMoney(totals.totalPaid)}</td></tr>
+    </table>
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px;">
+      <tr>
+        <td style="padding:14px 0 0 0; font-size:18px; font-weight:700; color:${orange}; letter-spacing:-0.02em;">Balance Due</td>
+        <td style="padding:14px 0 0 0; text-align:right; font-size:22px; font-weight:700; color:${orange}; letter-spacing:-0.02em;">${formatMoney(totals.balanceDue)}</td>
+      </tr>
+    </table>`;
+}
+
+export function buildBookingEmailPartialPaymentNoticeHtml(options: {
+  formatMoney: (value: number) => string;
+  balanceDue: number;
+  styles: {
+    orange: string;
+    textDark: string;
+    supportBg: string;
+  };
+}): string {
+  const { formatMoney, balanceDue, styles } = options;
+  return `<div style="background:${styles.supportBg}; border-left:4px solid ${styles.orange}; border-radius:0 8px 8px 0; padding:14px 16px; margin:0 0 18px 0;">
+    <p style="margin:0; font-size:13px; color:${styles.textDark}; line-height:1.55;">
+      <strong style="font-weight:700;">Partial payment received.</strong>
+      Your remaining balance is <strong>${formatMoney(balanceDue)}</strong>.
+      Click <strong>Complete payment</strong> below to pay the rest of your booking.
+    </p>
+  </div>`;
+}
+
+export type SlackBookingChargeLine = {
+  label: string;
+  amount: number;
+  deduction?: boolean;
+};
+
+/** Structured charge lines for Slack Charges section. */
+export function buildSlackBookingChargeLines(
+  bookingDetail: any,
+): SlackBookingChargeLine[] {
+  const pricing = bookingDetail?.pricing || {};
+  const lines: SlackBookingChargeLine[] = [];
+  const units = resolveUnitsForBookingEmail(bookingDetail);
+  const sorted = sortBookingUnitsForEmail(units);
+  const pbItems = Array.isArray(pricing?.pricingBreakdown?.items)
+    ? pricing.pricingBreakdown.items
+    : [];
+  const roomCharge = Number(pricing.subtotal || 0);
+
+  if (pbItems.length > 0) {
+    pbItems.forEach((it: any, idx: number) => {
+      const unit = sorted.length === pbItems.length ? sorted[idx] : sorted[idx];
+      const unitLabel = unit
+        ? shortUnitLabelForEmail(unit)
+        : it.unitCode
+          ? formatUnitCodeForDisplay(String(it.unitCode))
+          : `Unit ${idx + 1}`;
+      const nightLine = resolveNightWisePricingLine({
+        productName: it.productName,
+        unitCode: it.unitCode,
+        itemTotal: it.itemTotal,
+        unitPrice: it.unitPrice,
+        pricePerNight: it.pricePerNight,
+        stayNights: it.stayNights,
+        quantity: it.quantity,
+        startDate: unit?.startDate ?? it.startDate,
+        endDate: unit?.endDate ?? it.endDate,
+        rateSnapshot: it.rateSnapshot ?? unit?.rateSnapshot,
+      });
+      const nightsLabel =
+        nightLine.stayNights === 1
+          ? '1 night'
+          : `${nightLine.stayNights} nights`;
+      lines.push({
+        label: `${unitLabel} (${nightsLabel})`,
+        amount: nightLine.lineTotal,
+      });
+    });
+  } else if (sorted.length > 0) {
+    for (const u of sorted) {
+      const unitLabel = shortUnitLabelForEmail(u);
+      const lineTotal = resolveUnitLinePrice(u, bookingDetail, roomCharge);
+      const nightLine = resolveNightWisePricingLine({
+        productName: u?.product?.name,
+        itemTotal: lineTotal,
+        stayNights: u?.stayNights ?? u?.rateSnapshot?.stayNight,
+        quantity: u?.quantity,
+        startDate: u?.startDate ?? bookingDetail?.checkInDate,
+        endDate: u?.endDate ?? bookingDetail?.checkOutDate,
+        rateSnapshot: u?.rateSnapshot,
+      });
+      const nightsLabel =
+        nightLine.stayNights === 1
+          ? '1 night'
+          : `${nightLine.stayNights} nights`;
+      lines.push({ label: `${unitLabel} (${nightsLabel})`, amount: lineTotal });
+    }
+  } else if (roomCharge > 0) {
+    lines.push({ label: 'Lodging', amount: roomCharge });
+  }
+
+  const petFee = getPetFeeAmount(pricing);
+  if (petFee > 0) lines.push({ label: 'Pet Fee', amount: petFee });
+
+  const discount = Number(pricing.discountAmount || 0);
+  if (discount > 0) {
+    lines.push({ label: 'Member Discount', amount: discount, deduction: true });
+  }
+
+  const cleaning = Number(pricing.serviceFee || 0);
+  if (cleaning > 0) lines.push({ label: 'Cleaning Fee', amount: cleaning });
+
+  const reschedule = Number(
+    (pricing as { rescheduleFee?: number; reschedule_fee?: number })
+      .rescheduleFee ??
+      (pricing as { reschedule_fee?: number }).reschedule_fee ??
+      0,
+  );
+  if (reschedule > 0) {
+    lines.push({ label: 'Reschedule Fee', amount: reschedule });
+  }
+
+  const tax = getTaxAmount(pricing);
+  if (tax > 0) lines.push({ label: 'Tax', amount: tax });
+
+  return lines;
+}
+
+/** Aligned row inside Slack ``` code blocks (monospace preserves columns). */
+function slackTableRow(label: string, amount: string, labelWidth = 24): string {
+  const safe =
+    label.length > labelWidth
+      ? `${label.slice(0, Math.max(0, labelWidth - 1))}…`
+      : label;
+  return `${safe.padEnd(labelWidth, ' ')}  ${amount}`;
+}
+
+function wrapSlackCodeBlock(lines: string[]): string {
+  if (!lines.length) return '';
+  return ['```', ...lines, '```'].join('\n');
+}
+
+/**
+ * Slack payment breakdown — lodging (night-wise), fees, and payment summary
+ * with aligned table inside a code block (Slack-safe formatting).
+ */
+export function formatBookingPaymentDetailsForSlack(
+  bookingDetail: any,
+  options?: { amountPaidThisSession?: number },
+): string {
+  const pricing = bookingDetail?.pricing || {};
+  const currency = String(pricing.currency || bookingDetail?.currency || 'USD');
+  const fmt = (n: number) => formatSlackCurrency(n, currency);
+  const lodgingLines: string[] = [];
+
+  const units = resolveUnitsForBookingEmail(bookingDetail);
+  const sorted = sortBookingUnitsForEmail(units);
+  const pbItems = Array.isArray(pricing?.pricingBreakdown?.items)
+    ? pricing.pricingBreakdown.items
+    : [];
+  const roomCharge = Number(pricing.subtotal || 0);
+
+  if (pbItems.length > 0) {
+    pbItems.forEach((it: any, idx: number) => {
+      const unit = sorted.length === pbItems.length ? sorted[idx] : sorted[idx];
+      const unitLabel = unit
+        ? shortUnitLabelForEmail(unit)
+        : it.unitCode
+          ? formatUnitCodeForDisplay(String(it.unitCode))
+          : `Unit ${idx + 1}`;
+      const cabin = String(
+        it.productName || unit?.product?.name || 'Accommodation',
+      ).trim();
+      const nightLine = resolveNightWisePricingLine({
+        productName: cabin,
+        unitCode: it.unitCode,
+        itemTotal: it.itemTotal,
+        unitPrice: it.unitPrice,
+        pricePerNight: it.pricePerNight,
+        stayNights: it.stayNights,
+        quantity: it.quantity,
+        startDate: unit?.startDate ?? it.startDate,
+        endDate: unit?.endDate ?? it.endDate,
+        rateSnapshot: it.rateSnapshot ?? unit?.rateSnapshot,
+      });
+      lodgingLines.push(
+        `  ${unitLabel} (${cabin})`,
+        `  ${fmt(nightLine.pricePerNight)}/night × ${nightLine.stayNights} night${nightLine.stayNights === 1 ? '' : 's'} = ${fmt(nightLine.lineTotal)}`,
+      );
+    });
+  } else if (sorted.length > 0) {
+    for (const u of sorted) {
+      const unitLabel = shortUnitLabelForEmail(u);
+      const cabin = String(u?.product?.name || 'Accommodation').trim();
+      const lineTotal = resolveUnitLinePrice(u, bookingDetail, roomCharge);
+      const nightLine = resolveNightWisePricingLine({
+        productName: cabin,
+        itemTotal: lineTotal,
+        stayNights: u?.stayNights ?? u?.rateSnapshot?.stayNight,
+        quantity: u?.quantity,
+        startDate: u?.startDate ?? bookingDetail?.checkInDate,
+        endDate: u?.endDate ?? bookingDetail?.checkOutDate,
+        rateSnapshot: u?.rateSnapshot,
+      });
+      lodgingLines.push(
+        `  ${unitLabel} (${cabin})`,
+        `  ${fmt(nightLine.pricePerNight)}/night × ${nightLine.stayNights} night${nightLine.stayNights === 1 ? '' : 's'} = ${fmt(nightLine.lineTotal)}`,
+      );
+    }
+  } else if (roomCharge > 0) {
+    lodgingLines.push(`  Room Charge: ${fmt(roomCharge)}`);
+  }
+
+  const feeRows: string[] = [];
+  const petFee = getPetFeeAmount(pricing);
+  if (petFee > 0) feeRows.push(slackTableRow('Pet Fee', fmt(petFee)));
+
+  const discount = Number(pricing.discountAmount || 0);
+  if (discount > 0) {
+    feeRows.push(slackTableRow('Member Discount', `-${fmt(discount)}`));
+  }
+
+  const cleaning = Number(pricing.serviceFee || 0);
+  if (cleaning > 0) feeRows.push(slackTableRow('Cleaning Fee', fmt(cleaning)));
+
+  const reschedule = Number(
+    (pricing as { rescheduleFee?: number; reschedule_fee?: number })
+      .rescheduleFee ??
+      (pricing as { reschedule_fee?: number }).reschedule_fee ??
+      0,
+  );
+  if (reschedule > 0) {
+    feeRows.push(slackTableRow('Reschedule Fee', fmt(reschedule)));
+  }
+
+  const tax = getTaxAmount(pricing);
+  if (tax > 0) feeRows.push(slackTableRow('Tax', fmt(tax)));
+
+  const totals = resolveBookingPaymentTotals(
+    bookingDetail,
+    options?.amountPaidThisSession,
+  );
+
+  const summaryBlock: string[] = [...feeRows];
+  if (summaryBlock.length > 0) summaryBlock.push('────────────────────────');
+  summaryBlock.push(slackTableRow('Booking Total', fmt(totals.bookingTotal)));
+  summaryBlock.push(
+    slackTableRow('Paid This Payment', fmt(totals.paidThisSession)),
+  );
+  summaryBlock.push(slackTableRow('Total Paid to Date', fmt(totals.totalPaid)));
+  summaryBlock.push(slackTableRow('Balance Due', fmt(totals.balanceDue)));
+
+  const sections: string[] = [];
+  if (lodgingLines.length > 0) {
+    sections.push('*Lodging*');
+    sections.push(...lodgingLines);
+    sections.push('');
+  }
+
+  sections.push('*Payment Summary*');
+  sections.push(wrapSlackCodeBlock(summaryBlock));
+
+  if (totals.balanceDue > 0.5) {
+    sections.push('');
+    sections.push(
+      `*Balance remaining:* ${fmt(totals.balanceDue)}  ·  *Total paid to date:* ${fmt(totals.totalPaid)}`,
+    );
+  } else if (totals.totalPaid > 0) {
+    sections.push('');
+    sections.push(`*Fully paid:* ${fmt(totals.totalPaid)}`);
+  }
+
+  return sections.join('\n');
 }
 
 /** Resolve guest display name from booking units (primary guest on any unit). */
@@ -717,7 +1094,7 @@ export function buildBookingPaymentSummaryHtml(
   return `
     <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Payment summary</p>
     <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px;">
-      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Subtotal</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Room Charge (${nights} night${nights === 1 ? '' : 's'})</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
       ${petFeeRow}
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Member Discount</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:600; color:${mailGreen};">- ${esc(moneyInvoice(memberDiscount))}</td></tr>
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Cleaning Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(cleaningFee))}</td></tr>

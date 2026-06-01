@@ -13,8 +13,13 @@ import {
 } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 import {
+  buildBookingEmailPartialPaymentNoticeHtml,
+  buildBookingEmailPaymentTotalsHtml,
   formatPolicyTimeForBookingEmail,
   formatUnitGuestBreakdownForEmail,
+  isBookingPartiallyPaid,
+  isBookingUnpaidPending,
+  resolveBookingPaymentTotals,
   sortBookingUnitsForEmail,
   sumGuestHeadcountForUnits,
 } from './booking-email-shared';
@@ -112,6 +117,7 @@ export function buildGuestBookingConfirmationEmailHtml(
   options?: {
     isPaymentPending?: boolean;
     paymentUrl?: string | null;
+    amountPaidThisSession?: number;
   },
 ): string {
   const esc = escMailHtml;
@@ -170,12 +176,24 @@ export function buildGuestBookingConfirmationEmailHtml(
     config.get<string>('BOOKING_DETAILS_BUTTON_TEXT')?.trim() ||
     'Booking details';
   const payNowButtonText =
-    config.get<string>('BOOKING_PAY_NOW_BUTTON_TEXT')?.trim() || 'Pay now';
+    config.get<string>('BOOKING_PAY_NOW_BUTTON_TEXT')?.trim() ||
+    'Complete payment';
 
   const bookingIdStr = String(bookingDetail.bookingId ?? '');
-  const isPaymentPending = Boolean(options?.isPaymentPending);
   const paymentUrl = String(options?.paymentUrl || '').trim();
-  const hasPaymentUrl = /^https?:\/\//i.test(paymentUrl);
+  const paymentTotals = resolveBookingPaymentTotals(
+    bookingDetail,
+    options?.amountPaidThisSession,
+  );
+  const isPartialPayment = isBookingPartiallyPaid(
+    bookingDetail,
+    options?.amountPaidThisSession,
+  );
+  const isUnpaidPending =
+    Boolean(options?.isPaymentPending) &&
+    isBookingUnpaidPending(bookingDetail, options?.amountPaidThisSession);
+  const needsPaymentLink = isPartialPayment || isUnpaidPending;
+  const hasPaymentUrl = needsPaymentLink && /^https?:\/\//i.test(paymentUrl);
   const bookingCodeForMail = String(
     bookingDetail.bookingCode || bookingDetail.bookingId || '',
   );
@@ -453,24 +471,69 @@ export function buildGuestBookingConfirmationEmailHtml(
                 </table>`
       : '';
 
-  const statusLabel = isPaymentPending
-    ? 'Payment Pending'
-    : 'Booking Confirmed';
-  const topKicker = isPaymentPending
-    ? 'Payment required'
-    : 'Booking confirmation';
-  const titleMain = isPaymentPending ? 'Complete payment' : 'Your adventure';
-  const titleAccent = isPaymentPending ? 'to book your stay.' : 'confirmed.';
-  const introText = isPaymentPending
-    ? `Hello ${esc(firstName)}, one step left - complete your payment to confirm your stay at America's Outdoor Adventure Park.`
-    : `Hello ${esc(firstName)}, you're all set. We've reserved your stay at America's Outdoor Adventure Park and can't wait to host you.`;
+  const statusLabel = isPartialPayment
+    ? 'Partial Payment Received'
+    : isUnpaidPending
+      ? 'Payment Pending'
+      : 'Booking Confirmed';
+  const topKicker = isPartialPayment
+    ? 'Partial payment received'
+    : isUnpaidPending
+      ? 'Payment required'
+      : 'Booking confirmation';
+  const titleMain = isPartialPayment
+    ? 'Complete your'
+    : isUnpaidPending
+      ? 'Complete payment'
+      : 'Your adventure';
+  const titleAccent = isPartialPayment
+    ? 'remaining payment.'
+    : isUnpaidPending
+      ? 'to book your stay.'
+      : 'confirmed.';
+  const introText = isPartialPayment
+    ? `Hello ${esc(firstName)}, thank you — we received your partial payment of ${moneyInvoice(
+        paymentTotals.paidThisSession,
+      )}. Please pay the remaining balance of ${moneyInvoice(
+        paymentTotals.balanceDue,
+      )} to fully confirm your stay at America's Outdoor Adventure Park.`
+    : isUnpaidPending
+      ? `Hello ${esc(firstName)}, one step left - complete your payment to confirm your stay at America's Outdoor Adventure Park.`
+      : `Hello ${esc(firstName)}, you're all set. We've reserved your stay at America's Outdoor Adventure Park and can't wait to host you.`;
+  const mailPaymentTotalsHtml = buildBookingEmailPaymentTotalsHtml({
+    isPartialPayment,
+    totals: paymentTotals,
+    bookingTotal: totalCharged,
+    formatMoney: moneyInvoice,
+    styles: {
+      border: mailBorder,
+      textDark: mailTextDark,
+      orange: mailOrange,
+    },
+  });
+  const mailPartialPaymentNoticeHtml = isPartialPayment
+    ? buildBookingEmailPartialPaymentNoticeHtml({
+        formatMoney: moneyInvoice,
+        balanceDue: paymentTotals.balanceDue,
+        styles: {
+          orange: mailOrange,
+          textDark: mailTextDark,
+          supportBg: mailSupportBg,
+        },
+      })
+    : '';
+  const pageTitle = isPartialPayment
+    ? 'Partial payment received'
+    : isUnpaidPending
+      ? 'Payment pending'
+      : 'Booking confirmed';
 
   return `
         <html>
           <head>
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-            <title>${isPaymentPending ? 'Payment pending' : 'Booking confirmed'}</title>
+            <title>${pageTitle}</title>
             <link rel="preconnect" href="https://fonts.googleapis.com" />
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
             <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;1,700&family=Poppins:ital,wght@0,400;0,600;0,700&display=swap" rel="stylesheet" />
@@ -491,7 +554,7 @@ export function buildGuestBookingConfirmationEmailHtml(
 
                 <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">${topKicker}</p>
                 <h1 style="margin:0; font-size:40px; line-height:1.05; font-weight:700; color:${mailTextDark}; letter-spacing:-0.03em;">
-                  ${titleMain}<br/>${isPaymentPending ? '' : 'is '}<span style="color:${mailOrange}; font-style:italic; font-weight:700;">${titleAccent}</span>
+                  ${titleMain}<br/>${isPartialPayment || isUnpaidPending ? '' : 'is '}<span style="color:${mailOrange}; font-style:italic; font-weight:700;">${titleAccent}</span>
                 </h1>
                 <p style="margin:14px 0 20px 0; font-size:13px; color:${mailTextMuted}; line-height:1.55; font-weight:400;">
                   ${introText}
@@ -538,19 +601,16 @@ export function buildGuestBookingConfirmationEmailHtml(
 
                 <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Payment summary</p>
                 <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px;">
-                  <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Subtotal</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(roomCharge)}</td></tr>
+                  <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Room Charge (${nights} night${nights === 1 ? '' : 's'})</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(roomCharge)}</td></tr>
                   ${petFeeRow}
                   <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Member Discount</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:600; color:${mailGreen};">- ${moneyInvoice(memberDiscount)}</td></tr>
                   <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Cleaning Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(cleaningFee)}</td></tr>
                   <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Finalization Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(finalizationFee)}</td></tr>
                   ${taxRow}
                 </table>
-                <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px; border-top:2px solid ${mailBorder};">
-                  <tr>
-                    <td style="padding:14px 0 0 0; font-size:18px; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">Total Charged</td>
-                    <td style="padding:14px 0 0 0; text-align:right; font-size:22px; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">${moneyInvoice(totalCharged)}</td>
-                  </tr>
-                </table>
+                ${mailPaymentTotalsHtml}
+
+                ${mailPartialPaymentNoticeHtml}
 
                 <div style="background:${mailSupportBg}; border-left:4px solid ${mailOrange}; border-radius:0 8px 8px 0; padding:14px 16px; margin:0 0 18px 0;">
                   <table role="presentation" style="width:100%; border-collapse:collapse;">
