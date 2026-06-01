@@ -801,11 +801,12 @@ export class CartController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Cart item not found',
+    description: 'Cart item or cart not found',
   })
   @ApiResponse({
     status: 400,
-    description: 'Bad request - Invalid input data or validation failed',
+    description:
+      'Bad request — missing cartId/cartItemId, cart or item inactive, or cartId mismatch',
   })
   async updateCartItem(@Body() dto: UpdateCartItemDto) {
     return await this.cartService.updateCartItem(dto);
@@ -829,7 +830,12 @@ export class CartController {
   })
   @ApiResponse({
     status: 404,
-    description: 'Cart item not found',
+    description: 'Cart item or cart not found',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Bad request — missing cartId/cartItemId, cart or item inactive, or cartId mismatch',
   })
   async deleteCartItem(@Body() dto: DeleteCartItemDto) {
     return await this.cartService.deleteCartItem(dto);

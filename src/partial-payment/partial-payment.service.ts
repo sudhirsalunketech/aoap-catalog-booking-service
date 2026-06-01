@@ -19,7 +19,8 @@ export class PartialPaymentService {
 
   calculatePayment(
     dto: CalculatePartialPaymentDto,
+    sessionToken: string,
   ): Promise<PartialPaymentQuoteResponseDto> {
-    return this.cartRepo.calculatePartialPayment(dto);
+    return this.cartRepo.calculatePartialPayment(dto, sessionToken);
   }
 }
