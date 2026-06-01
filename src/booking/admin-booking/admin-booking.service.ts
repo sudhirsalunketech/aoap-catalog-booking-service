@@ -205,6 +205,7 @@ export class AdminBookingService {
       lastName: string | null;
       gender: string | null;
       dob: string | null;
+      profilePicUrl: string | null;
       status: 'Active' | 'Inactive';
       isActive: boolean;
       isRegistered: boolean;
@@ -320,6 +321,7 @@ export class AdminBookingService {
         lastName: guest.profile?.lastName ?? null,
         gender: guest.profile?.gender ?? null,
         dob: this.formatGuestDob(guest.profile?.dob),
+        profilePicUrl: guest.profile?.profilePicUrl ?? null,
         status: guest.isActive ? 'Active' : 'Inactive',
         isActive: Boolean(guest.isActive),
         isRegistered: Boolean(guest.isRegistered),
@@ -1909,9 +1911,9 @@ export class AdminBookingService {
       bookingDetail?.remainingBalance != null
         ? Number(bookingDetail.remainingBalance)
         : Math.max(0, totalAmount - totalPaid);
-    const isPaymentPending =
-      remainingBalanceRaw > 0.5 ||
-      ['PENDING', 'UNPAID', 'PARTIALLY_PAID'].includes(statusUpper);
+    const isPartialPayment = totalPaid > 0.5 && remainingBalanceRaw > 0.5;
+    const isUnpaidPending = totalPaid <= 0.5 && remainingBalanceRaw > 0.5;
+    const isPaymentPending = isPartialPayment || isUnpaidPending;
     const resolvedPaymentUrl =
       paymentUrl !== undefined
         ? paymentUrl
@@ -1925,7 +1927,7 @@ export class AdminBookingService {
       guest,
       (bd, g) => this.resolveGuestDisplayName(bd, g),
       {
-        isPaymentPending,
+        isPaymentPending: isUnpaidPending,
         paymentUrl: resolvedPaymentUrl,
       },
     );
@@ -1935,9 +1937,11 @@ export class AdminBookingService {
       to: [guestEmail],
       bcc: this.notificationBcc,
       type: 'EMAIL',
-      subject: isPaymentPending
-        ? `Complete Your Payment - Booking #${bookingCodeStr}`
-        : `Booking Confirmation - Booking #${bookingCodeStr}`,
+      subject: isPartialPayment
+        ? `Partial Payment Received - Booking #${bookingCodeStr}`
+        : isUnpaidPending
+          ? `Complete Your Payment - Booking #${bookingCodeStr}`
+          : `Booking Confirmation - Booking #${bookingCodeStr}`,
       content: confirmationHtml,
       keywords: {
         guestName,

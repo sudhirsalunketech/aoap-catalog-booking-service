@@ -564,7 +564,7 @@ export class CartService {
 
                 <p style="margin: 0 0 8px 0; font-size: 9px; letter-spacing: .9px; color: #a3a3a3; text-transform: uppercase;">Booking summary</p>
                 <table style="width:100%; border-collapse: collapse; margin-bottom: 12px;">
-                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Room Charge</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{roomCharges}}</td></tr>
+                  <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Room Charge (${stayNights} night${stayNights === 1 ? '' : 's'})</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{roomCharges}}</td></tr>
                   ${petFeeRowHtml}
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Member Discount</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px; color:#22c55e;">-{{currencySymbol}}{{memberDiscount}}</td></tr>
                   <tr><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; font-size:13px;">Cleaning Fee</td><td style="padding:6px 0; border-bottom:1px solid #f0f0f0; text-align:right; font-size:13px;">{{currencySymbol}}{{cleaningFee}}</td></tr>

@@ -45,6 +45,12 @@ export class AdminGuestBookingsGuestDto {
   })
   dob: string | null;
 
+  @ApiPropertyOptional({
+    example: 'https://cdn.example.com/guests/2/profile.jpg',
+    description: 'Guest profile picture URL',
+  })
+  profilePicUrl: string | null;
+
   @ApiProperty({ example: 'Active', enum: ['Active', 'Inactive'] })
   status: 'Active' | 'Inactive';
 
@@ -312,6 +318,7 @@ export const ADMIN_GUEST_BOOKINGS_SUMMARY_EXAMPLE: AdminGuestBookingsSummaryResp
       lastName: 'Salunke',
       gender: 'MALE',
       dob: '1990-05-15',
+      profilePicUrl: 'https://cdn.example.com/guests/2/profile.jpg',
       status: 'Active',
       isActive: true,
       isRegistered: true,

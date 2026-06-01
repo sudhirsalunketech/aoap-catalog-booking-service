@@ -4,6 +4,7 @@ import {
   formatUnitCodeForDisplay,
   getPetFeeAmount,
   getTaxAmount,
+  resolveNightWisePricingLine,
 } from '@aoap/aoap-data-layer';
 import PDFDocument from 'pdfkit';
 
@@ -220,10 +221,14 @@ export class InvoicePdfHelper {
     const invoiceItems = this.extractInvoiceItems(bookingDetail);
     const taxPercent =
       subtotal > 0 ? Number(((taxAmount / subtotal) * 100).toFixed(1)) : 0;
-    const isPaid = this.isBookingPaid(bookingDetail);
+    const paymentTotals = this.resolveInvoicePaymentTotals(bookingDetail);
+    const isPaid = paymentTotals.isFullyPaid;
+    const isPartialPayment = paymentTotals.isPartialPayment;
     const amountButtonText = isPaid
       ? 'Paid'
-      : `Pay ${fmtMoney(totalAmount, currency)}`;
+      : isPartialPayment
+        ? `Pay ${fmtMoney(paymentTotals.balanceDue, currency)}`
+        : `Pay ${fmtMoney(totalAmount, currency)}`;
     const paymentUrl = this.resolvePaymentUrl(bookingDetail);
     const checkInTime = fmtTime(bookingDetail?.checkInDate, '3:00 PM');
     const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
@@ -328,7 +333,7 @@ export class InvoicePdfHelper {
         doc.rect(40, yTop - 10, 515, 32).fillAndStroke('#fafafa', '#efefef');
         doc.fillColor('#9ea4b1').fontSize(8).font('Helvetica-Bold');
         doc.text('ITEM NAME', col.item, yTop);
-        doc.text('QTY', col.qty, yTop, { width: 40, align: 'right' });
+        doc.text('NIGHTS', col.qty, yTop, { width: 40, align: 'right' });
         doc.text('AMOUNT', col.amount, yTop, { width: 75, align: 'right' });
         return yTop + 34;
       };
@@ -629,11 +634,57 @@ export class InvoicePdfHelper {
       });
       totalsLineY += totalsLineGap;
       doc.font('Helvetica-Bold').fontSize(9).fillColor('#21262f');
-      doc.text('Total Amount Due (USD)', 40, totalsLineY);
-      doc.text(`${fmtMoney(totalAmount, currency)}`, 460, totalsLineY, {
-        width: 95,
-        align: 'right',
-      });
+      if (isPartialPayment) {
+        doc.text('Booking Total (USD)', 40, totalsLineY);
+        doc.text(
+          `${fmtMoney(paymentTotals.bookingTotal, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+        totalsLineY += totalsLineGap;
+        doc.font('Helvetica').fontSize(9).fillColor('#12B76A');
+        doc.text('Amount Paid (USD)', 40, totalsLineY);
+        doc.text(
+          `${fmtMoney(paymentTotals.totalPaid, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+        totalsLineY += totalsLineGap;
+        doc.font('Helvetica-Bold').fontSize(9).fillColor('#E40046');
+        doc.text('Balance Due (USD)', 40, totalsLineY);
+        doc.text(
+          `${fmtMoney(paymentTotals.balanceDue, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+      } else {
+        doc.text(
+          isPaid ? 'Total Amount Paid (USD)' : 'Total Amount Due (USD)',
+          40,
+          totalsLineY,
+        );
+        doc.text(
+          `${fmtMoney(isPaid ? paymentTotals.totalPaid || totalAmount : totalAmount, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+      }
 
       const buttonW = 132;
       const buttonH = 36;
@@ -983,12 +1034,25 @@ export class InvoicePdfHelper {
           ? `${productName}  Unit: ${unitDisplay}`
           : productName;
 
+        const nightLine = resolveNightWisePricingLine({
+          productName,
+          unitCode: rawUnitCode ? String(rawUnitCode) : undefined,
+          itemTotal: it.itemTotal,
+          unitPrice: it.unitPrice,
+          pricePerNight: it.pricePerNight,
+          stayNights: it.stayNights,
+          quantity: it.quantity,
+          startDate: matchedUnit?.startDate ?? bookingDetail?.checkInDate,
+          endDate: matchedUnit?.endDate ?? bookingDetail?.checkOutDate,
+          rateSnapshot: it.rateSnapshot ?? matchedUnit?.rateSnapshot,
+        });
+
         return {
           name: String(displayName),
-          price: Number(it.unitPrice || 0),
-          qty: Number(it.quantity || 1),
+          price: nightLine.pricePerNight,
+          qty: nightLine.stripeQuantity,
           taxPercent: taxPercentAll,
-          subtotal: Number(it.itemTotal || 0),
+          subtotal: nightLine.lineTotal,
         };
       });
     }
@@ -1003,13 +1067,66 @@ export class InvoicePdfHelper {
     const taxAmount = Number(bookingDetail?.pricing?.taxAmount || 0);
     const taxPercent =
       total > 0 ? Number(((taxAmount / total) * 100).toFixed(2)) : 0;
-    return units.map((u: any) => ({
-      name: `${u.product?.name || 'Booking Item'}${u.unit?.name ? ` - ${u.unit.name}` : ''}`,
-      price: Number((perUnit / Number(u.quantity || 1)).toFixed(2)),
-      qty: Number(u.quantity || 1),
-      taxPercent,
-      subtotal: Number(perUnit.toFixed(2)),
-    }));
+    return units.map((u: any) => {
+      const nightLine = resolveNightWisePricingLine({
+        productName: u.product?.name || 'Booking Item',
+        unitCode: u.unit?.unitCode ?? u.unit?.name,
+        itemTotal: perUnit,
+        quantity: u.quantity,
+        startDate: u.startDate ?? bookingDetail?.checkInDate,
+        endDate: u.endDate ?? bookingDetail?.checkOutDate,
+        rateSnapshot: u.rateSnapshot,
+      });
+      return {
+        name: `${u.product?.name || 'Booking Item'}${u.unit?.name ? ` - ${u.unit.name}` : ''}`,
+        price: nightLine.pricePerNight,
+        qty: nightLine.stripeQuantity,
+        taxPercent,
+        subtotal: nightLine.lineTotal,
+      };
+    });
+  }
+
+  /** Paid / balance breakdown for partial-payment invoices. */
+  private static resolveInvoicePaymentTotals(bookingDetail: any): {
+    bookingTotal: number;
+    totalPaid: number;
+    balanceDue: number;
+    isPartialPayment: boolean;
+    isFullyPaid: boolean;
+  } {
+    const paidStatuses = ['COMPLETED', 'SUCCESS', 'PAID', 'FULLY_PAID'];
+    const normalize = (v: unknown) => String(v || '').toUpperCase();
+    const bookingTotal = Number(
+      bookingDetail?.pricing?.totalAmount || bookingDetail?.totalAmount || 0,
+    );
+    const payments = Array.isArray(bookingDetail?.payments)
+      ? bookingDetail.payments
+      : [];
+    let totalPaid = 0;
+    for (const p of payments) {
+      if (!p) continue;
+      const isActive = p.isActive == null || Boolean(p.isActive);
+      const ps = normalize((p as any).status || (p as any).paymentStatus);
+      const amount = Number((p as any).amount || 0);
+      if (isActive && paidStatuses.includes(ps) && amount > 0) {
+        totalPaid += amount;
+      }
+    }
+    const balanceDue =
+      bookingDetail?.remainingBalance != null
+        ? Math.max(0, Number(bookingDetail.remainingBalance))
+        : Math.max(0, bookingTotal - totalPaid);
+    const isFullyPaid = this.isBookingPaid(bookingDetail) || balanceDue <= 0.5;
+    const isPartialPayment =
+      !isFullyPaid && totalPaid > 0.5 && balanceDue > 0.5;
+    return {
+      bookingTotal,
+      totalPaid,
+      balanceDue,
+      isPartialPayment,
+      isFullyPaid,
+    };
   }
 
   private static isBookingPaid(bookingDetail: any): boolean {
