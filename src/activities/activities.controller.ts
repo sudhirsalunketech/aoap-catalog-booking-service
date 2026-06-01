@@ -7,6 +7,7 @@ import {
   BookingGuestsListQueryDto,
   CreateActivityDto,
   FindAllActivitiesDto,
+  FindAllActivitiesWithBookings,
   FindAssignableActivities,
   UpdateActivityDto,
 } from '@aoap/aoap-data-layer';
@@ -44,6 +45,13 @@ export class ActivitiesController {
   @Get('')
   async getAllActivities(@Query() dto: FindAllActivitiesDto) {
     return this.activitiesService.getAllActivities(dto);
+  }
+
+  @Get('bookings')
+  async getAllActivitiesWithBookings(
+    @Query() dto: FindAllActivitiesWithBookings,
+  ) {
+    return this.activitiesService.getAllActivitiesWithBookings(dto);
   }
 
   @Get('assignable')
