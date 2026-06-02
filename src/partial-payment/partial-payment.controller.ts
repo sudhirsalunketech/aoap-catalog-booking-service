@@ -1,6 +1,6 @@
 import {
   CalculatePartialPaymentDto,
-  PartialPaymentQuoteApiResponseDto,
+  PartialPaymentQuoteResponseDto,
   PaymentOption,
 } from '@aoap/aoap-data-layer';
 import {
@@ -92,7 +92,7 @@ export class PartialPaymentController {
     status: 200,
     description:
       'Payment quote created — deposit example returns paymentAmount 477.90',
-    type: PartialPaymentQuoteApiResponseDto,
+    type: PartialPaymentQuoteResponseDto,
   })
   @ApiBadRequestResponse({
     description:
@@ -124,7 +124,11 @@ export class PartialPaymentController {
   async calculatePayment(
     @Body() dto: CalculatePartialPaymentDto,
     @Req() req: Request,
-  ): Promise<PartialPaymentQuoteApiResponseDto> {
+  ): Promise<{
+    statusCode: HttpStatus;
+    message: string;
+    data: PartialPaymentQuoteResponseDto;
+  }> {
     const sessionToken = getCartSessionTokenFromRequest(req);
     const data = await this.partialPaymentService.calculatePayment(
       dto,

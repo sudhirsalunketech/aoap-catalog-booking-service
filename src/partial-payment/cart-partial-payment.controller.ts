@@ -1,4 +1,4 @@
-import { PartialPaymentOptionsApiResponseDto } from '@aoap/aoap-data-layer';
+import { PartialPaymentOptionsResponseDto } from '@aoap/aoap-data-layer';
 import { Controller, Get, HttpStatus, Param, Req } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -40,7 +40,7 @@ export class CartPartialPaymentController {
   @ApiOkResponse({
     description:
       'Partial payment rules — example: full $955.80, deposit $477.90 (50%), min custom $477.90',
-    type: PartialPaymentOptionsApiResponseDto,
+    type: PartialPaymentOptionsResponseDto,
   })
   @ApiNotFoundResponse({ description: 'Cart not found' })
   @ApiBadRequestResponse({
@@ -50,7 +50,11 @@ export class CartPartialPaymentController {
   async getPartialPaymentRules(
     @Param('cartId') cartId: string,
     @Req() req: Request,
-  ): Promise<PartialPaymentOptionsApiResponseDto> {
+  ): Promise<{
+    statusCode: HttpStatus;
+    message: string;
+    data: PartialPaymentOptionsResponseDto;
+  }> {
     const sessionToken = getCartSessionTokenFromRequest(req);
     const data = await this.partialPaymentService.getPaymentOptions(
       cartId,
