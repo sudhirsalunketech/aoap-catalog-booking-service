@@ -1,16 +1,13 @@
 import {
   CalculatePartialPaymentDto,
-  PartialPaymentOptionsResponseDto,
-  PartialPaymentQuoteResponseDto,
+  PartialPaymentQuoteApiResponseDto,
   PaymentOption,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
   Controller,
-  Get,
   HttpCode,
   HttpStatus,
-  Param,
   Post,
   Req,
   UseGuards,
@@ -18,12 +15,9 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBody,
-  ApiConflictResponse,
   ApiCookieAuth,
   ApiNotFoundResponse,
-  ApiOkResponse,
   ApiOperation,
-  ApiParam,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -39,40 +33,6 @@ const EXAMPLE_CART_ID = '62';
 @Controller('partial-payment')
 export class PartialPaymentController {
   constructor(private readonly partialPaymentService: PartialPaymentService) {}
-
-  @Get('options/:cartId')
-  @ApiCookieAuth('cartSessionToken')
-  @ApiOperation({
-    summary: 'Get partial payment options for a cart',
-    description:
-      'Returns server-calculated full amount, deposit amount, minimum custom amount, and tax breakdown ' +
-      'from cart pricing (product matrix min_price + tax). Reads feature toggle and deposit rules from ' +
-      'common.system_config. Does not create a payment quote.\n\n' +
-      '**Prerequisite:** Create cart first via POST /api/cart/add-item (e.g. productId 23, unitId 73, ' +
-      'startDate 2026-09-20, endDate 2026-09-23). The `cartSessionToken` httpOnly cookie is set automatically.',
-  })
-  @ApiParam({
-    name: 'cartId',
-    description: 'Cart ID from POST /api/cart/add-item',
-    example: EXAMPLE_CART_ID,
-  })
-  @ApiOkResponse({
-    description:
-      'Payment options — example: full $955.80, deposit $477.90 (50%), min custom $477.90',
-    type: PartialPaymentOptionsResponseDto,
-  })
-  @ApiNotFoundResponse({ description: 'Cart not found' })
-  @ApiBadRequestResponse({
-    description:
-      'Missing cartSessionToken cookie, invalid session token, or missing cart pricing',
-  })
-  async getPaymentOptions(
-    @Param('cartId') cartId: string,
-    @Req() req: Request,
-  ): Promise<PartialPaymentOptionsResponseDto> {
-    const sessionToken = getCartSessionTokenFromRequest(req);
-    return this.partialPaymentService.getPaymentOptions(cartId, sessionToken);
-  }
 
   @Post('calculate-payment')
   @HttpCode(HttpStatus.OK)
@@ -132,7 +92,7 @@ export class PartialPaymentController {
     status: 200,
     description:
       'Payment quote created — deposit example returns paymentAmount 477.90',
-    type: PartialPaymentQuoteResponseDto,
+    type: PartialPaymentQuoteApiResponseDto,
   })
   @ApiBadRequestResponse({
     description:
@@ -164,8 +124,16 @@ export class PartialPaymentController {
   async calculatePayment(
     @Body() dto: CalculatePartialPaymentDto,
     @Req() req: Request,
-  ): Promise<PartialPaymentQuoteResponseDto> {
+  ): Promise<PartialPaymentQuoteApiResponseDto> {
     const sessionToken = getCartSessionTokenFromRequest(req);
-    return this.partialPaymentService.calculatePayment(dto, sessionToken);
+    const data = await this.partialPaymentService.calculatePayment(
+      dto,
+      sessionToken,
+    );
+    return {
+      statusCode: HttpStatus.OK,
+      message: 'Partial payment quote created successfully',
+      data,
+    };
   }
 }
