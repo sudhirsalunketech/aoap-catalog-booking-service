@@ -10,6 +10,8 @@ import PDFDocument from 'pdfkit';
 
 export interface InvoicePdfInput {
   bookingDetail: any;
+  /** When true, omit Pay/Paid CTA button and payment link (admin invoices). */
+  hidePaymentButton?: boolean;
   guest: {
     guestId?: string | number | null;
     email?: string | null;
@@ -127,7 +129,7 @@ export class InvoicePdfHelper {
   static async createBookingInvoicePdf(
     input: InvoicePdfInput,
   ): Promise<Buffer> {
-    const { guest, logoBuffer } = input;
+    const { guest, logoBuffer, hidePaymentButton = false } = input;
     const bookingDetail = this.mergeGuestProfileIntoBookingDetail(
       input.bookingDetail,
       guest,
@@ -229,7 +231,9 @@ export class InvoicePdfHelper {
       : isPartialPayment
         ? `Pay ${fmtMoney(paymentTotals.balanceDue, currency)}`
         : `Pay ${fmtMoney(totalAmount, currency)}`;
-    const paymentUrl = this.resolvePaymentUrl(bookingDetail);
+    const paymentUrl = hidePaymentButton
+      ? undefined
+      : this.resolvePaymentUrl(bookingDetail);
     const checkInTime = fmtTime(bookingDetail?.checkInDate, '3:00 PM');
     const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
     const billedToPhone =
@@ -686,39 +690,37 @@ export class InvoicePdfHelper {
         );
       }
 
-      const buttonW = 132;
-      const buttonH = 36;
-      const buttonX = contentRight - buttonRightInset - buttonW;
-      const buttonY = y + 116 + buttonBottomInset;
-      const noteYBase = buttonY + 58;
-      const footerTopBase = noteYBase + 104;
-      const systemLineYBase = footerTopBase + 66;
-      // By the time we get here, we should have enough vertical room on the page.
-      // Keep a small safety clamp anyway.
       const totalsBottomY = totalsLineY + 18;
-      const minButtonY = totalsBottomY + 14;
-      const maxButtonY = pageH - 40 - 82 - 104 - 66 - buttonH - 18;
-      const safeHi = Math.max(minButtonY, maxButtonY);
-      const safeButtonY = clamp(buttonY, minButtonY, safeHi);
-      doc
-        .rect(buttonX, safeButtonY, buttonW, buttonH)
-        .fill(isPaid ? '#12B76A' : '#E40046');
-      // Paid: stronger emphasis (heavier weight + slightly larger than Pay CTA).
-      const paidLabelSize = 12;
-      const payLabelSize = 10;
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(isPaid ? paidLabelSize : payLabelSize)
-        .fillColor('#ffffff')
-        .text(amountButtonText, buttonX, safeButtonY + (isPaid ? 11 : 12), {
-          width: buttonW,
-          align: 'center',
-        });
-      if (!isPaid && paymentUrl) {
-        doc.link(buttonX, safeButtonY, buttonW, buttonH, paymentUrl);
+      let noteY: number;
+      if (!hidePaymentButton) {
+        const buttonW = 132;
+        const buttonH = 36;
+        const buttonX = contentRight - buttonRightInset - buttonW;
+        const buttonY = y + 116 + buttonBottomInset;
+        const minButtonY = totalsBottomY + 14;
+        const maxButtonY = pageH - 40 - 82 - 104 - 66 - buttonH - 18;
+        const safeHi = Math.max(minButtonY, maxButtonY);
+        const safeButtonY = clamp(buttonY, minButtonY, safeHi);
+        doc
+          .rect(buttonX, safeButtonY, buttonW, buttonH)
+          .fill(isPaid ? '#12B76A' : '#E40046');
+        const paidLabelSize = 12;
+        const payLabelSize = 10;
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(isPaid ? paidLabelSize : payLabelSize)
+          .fillColor('#ffffff')
+          .text(amountButtonText, buttonX, safeButtonY + (isPaid ? 11 : 12), {
+            width: buttonW,
+            align: 'center',
+          });
+        if (!isPaid && paymentUrl) {
+          doc.link(buttonX, safeButtonY, buttonW, buttonH, paymentUrl);
+        }
+        noteY = safeButtonY + 58;
+      } else {
+        noteY = totalsBottomY + 24;
       }
-
-      const noteY = safeButtonY + 58;
       doc.rect(40, noteY, 515, 82).fill('#FFFBEF');
       doc.rect(40, noteY, 3, 82).fill('#F6A623');
       doc
