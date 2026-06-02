@@ -500,15 +500,47 @@ export function buildGuestBookingConfirmationEmailHtml(
     : isUnpaidPending
       ? `Hello ${esc(firstName)}, one step left - complete your payment to confirm your stay at America's Outdoor Adventure Park.`
       : `Hello ${esc(firstName)}, you're all set. We've reserved your stay at America's Outdoor Adventure Park and can't wait to host you.`;
+  const partialPaymentRecordDate = isPartialPayment
+    ? (() => {
+        const completed = Array.isArray(bookingDetail?.payments)
+          ? bookingDetail.payments.filter(
+              (p: { status?: string; isActive?: boolean }) =>
+                String(p?.status || '').toUpperCase() === 'COMPLETED' &&
+                p?.isActive !== false,
+            )
+          : [];
+        let latest: Date | null = null;
+        for (const p of completed) {
+          const raw =
+            (p as { paidAt?: string; createdAt?: string }).paidAt ??
+            (p as { createdAt?: string }).createdAt;
+          if (!raw) continue;
+          const d = new Date(raw);
+          if (!latest || d > latest) latest = d;
+        }
+        return latest
+          ? latest.toLocaleDateString('en-US', {
+              month: 'long',
+              day: 'numeric',
+              year: 'numeric',
+              timeZone: 'America/Chicago',
+            })
+          : null;
+      })()
+    : null;
   const mailPaymentTotalsHtml = buildBookingEmailPaymentTotalsHtml({
     isPartialPayment,
     totals: paymentTotals,
     bookingTotal: totalCharged,
     formatMoney: moneyInvoice,
+    partialPaymentDate: partialPaymentRecordDate,
+    bookingDetail,
     styles: {
       border: mailBorder,
       textDark: mailTextDark,
       orange: mailOrange,
+      textMuted: mailTextMuted,
+      supportBg: mailSupportBg,
     },
   });
   const mailPartialPaymentNoticeHtml = isPartialPayment
@@ -599,7 +631,7 @@ export function buildGuestBookingConfirmationEmailHtml(
 
                 ${specialRequestsBlock}
 
-                <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Payment summary</p>
+                <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Booking charges</p>
                 <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px;">
                   <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Room Charge (${nights} night${nights === 1 ? '' : 's'})</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${moneyInvoice(roomCharge)}</td></tr>
                   ${petFeeRow}

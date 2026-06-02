@@ -51,6 +51,10 @@ import { DeepPartial } from 'typeorm';
 
 import { sendBookingSlackNotificationInBackground } from '@/common/notifications/booking-slack-notification.helper';
 import { getEmailTemplateKeywordDefaults } from '../admin-front-desk/email-template-keywords.util';
+import {
+  buildAdminBookingPaymentDetailsHtml,
+  isBookingPartiallyPaid,
+} from './booking-email-shared';
 import { buildGuestBookingConfirmationEmailHtml } from './guest-booking-confirmation-email';
 
 @Injectable()
@@ -1682,20 +1686,16 @@ export class AdminBookingService {
   private async generateBookingInvoicePdf(
     bookingDetail: any,
     guest: Guest,
-    paymentUrl?: string | null,
+    _paymentUrl?: string | null,
   ): Promise<Buffer> {
-    const stripeCheckoutUrl =
-      paymentUrl ??
-      ((await this.resolveInvoicePaymentUrl(bookingDetail)) || undefined);
     const logoBuffer = await this.loadInvoiceLogoBuffer();
 
+    // Admin invoices: payment breakdown only — no Pay/Paid button or Stripe link.
     return InvoicePdfHelper.createBookingInvoicePdf({
-      bookingDetail: {
-        ...bookingDetail,
-        ...(stripeCheckoutUrl ? { stripeCheckoutUrl } : {}),
-      },
+      bookingDetail,
       guest,
       logoBuffer,
+      hidePaymentButton: true,
     });
   }
 
@@ -2442,9 +2442,10 @@ export class AdminBookingService {
           bookingDetail,
           guest,
         );
-        const subject = `New Booking Created - Booking #${
-          bookingDetail.bookingCode || bookingDetail.bookingId
-        }`;
+        const isPartial = isBookingPartiallyPaid(bookingDetail);
+        const subject = isPartial
+          ? `Partial Payment Received - Booking #${bookingDetail.bookingCode || bookingDetail.bookingId}`
+          : `New Booking Created - Booking #${bookingDetail.bookingCode || bookingDetail.bookingId}`;
 
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
@@ -2615,6 +2616,23 @@ export class AdminBookingService {
         ? Number(bookingDetail.totalAmount).toFixed(2)
         : '0.00';
     const currency = bookingDetail.pricing?.currency || 'USD';
+    const isPartialPayment = isBookingPartiallyPaid(bookingDetail);
+    const adminPaymentDetailsHtml = buildAdminBookingPaymentDetailsHtml(
+      bookingDetail,
+      currency,
+    );
+    const notificationKicker = isPartialPayment
+      ? 'Partial payment notification'
+      : 'Booking notification';
+    const notificationTitle = isPartialPayment
+      ? 'Partial payment<br/><span style="color:#F59E0B; font-style:italic; font-weight:700;">received.</span>'
+      : 'New booking<br/>is <span style="color:#F59E0B; font-style:italic; font-weight:700;">created.</span>';
+    const notificationIntro = isPartialPayment
+      ? 'A guest completed a partial payment on this booking. Review the payment breakdown below and collect the remaining balance.'
+      : 'A booking was created from admin panel. Review the booking snapshot below.';
+    const headerStatusLabel = isPartialPayment
+      ? 'Partial Payment Received'
+      : 'New Booking Created';
     const pricing = bookingDetail.pricing || {};
     const subtotal = Number(pricing.subtotal ?? 0);
     const petFee = getPetFeeAmount(pricing);
@@ -2698,18 +2716,20 @@ export class AdminBookingService {
               <img src="${esc(logoMailUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
             </td>
             <td style="text-align:right; vertical-align:middle; font-size:11px; font-weight:600; color:#F59E0B; letter-spacing:0.02em; white-space:nowrap;">
-              <span style="color:#F59E0B; font-size:12px; line-height:0; vertical-align:middle;">●</span> New Booking Created
+              <span style="color:#F59E0B; font-size:12px; line-height:0; vertical-align:middle;">●</span> ${esc(headerStatusLabel)}
             </td>
           </tr>
         </table>
 
-        <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">Booking notification</p>
+        <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:#9ca3af; text-transform:uppercase;">${esc(notificationKicker)}</p>
         <h1 style="margin:0; font-size:32px; line-height:1.08; font-weight:700; color:#1f2937; letter-spacing:-0.03em;">
-          New booking<br/>is <span style="color:#F59E0B; font-style:italic; font-weight:700;">created.</span>
+          ${notificationTitle}
         </h1>
         <p style="margin:12px 0 16px 0; font-size:13px; color:#6b7280; line-height:1.55;">
-          A booking was created from admin panel. Review the booking snapshot below.
+          ${esc(notificationIntro)}
         </p>
+
+        ${adminPaymentDetailsHtml}
 
         <div style="background:#FEF3C7; border-radius:8px; padding:12px 16px; margin-bottom:12px; border:1px solid #E5E7EB;">
           <table role="presentation" style="width:100%; border-collapse:collapse;">
