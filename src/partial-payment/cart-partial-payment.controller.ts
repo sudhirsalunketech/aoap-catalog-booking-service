@@ -1,13 +1,14 @@
 import {
   PartialPaymentOptionsResponseDto,
   PartialPaymentRulesApiResponseDto,
+  PARTIAL_PAYMENT_RULES_RESPONSE_EXAMPLE,
 } from '@aoap/aoap-data-layer';
 import { Controller, Get, Param, Req } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiNotFoundResponse,
-  ApiOkResponse,
   ApiOperation,
+  ApiResponse,
   ApiParam,
   ApiQuery,
   ApiTags,
@@ -44,10 +45,33 @@ export class CartPartialPaymentController {
       'Cart session token from POST /api/cart/add-item (alternative to cartSessionToken cookie/header)',
     example: '8479af39-00cd-4aa0-b7df-04368c545be2',
   })
-  @ApiOkResponse({
+  @ApiResponse({
+    status: 200,
     description:
-      'Partial payment rules wrapped in `{ status, message, data }` (policy only, no amounts)',
+      'Partial payment rules wrapped in `{ status, message, data }` (policy only, no amounts). `message` is a single human-readable string.',
     type: PartialPaymentRulesApiResponseDto,
+    examples: {
+      depositAllowed: {
+        summary: 'Deposit allowed',
+        value: PARTIAL_PAYMENT_RULES_RESPONSE_EXAMPLE,
+      },
+      fullPaymentRequired: {
+        summary: 'Full payment required (within prepayment window)',
+        value: {
+          status: true,
+          message:
+            'Full payment is required. Check-in is in 0 day(s), within the 60-day prepayment window.',
+          data: {
+            partialPaymentEnabled: true,
+            requiresFullPayment: true,
+            daysUntilCheckIn: 0,
+            quoteTtlMinutes: 20,
+            depositPercent: 50,
+            fullPrepaymentDays: 60,
+          },
+        },
+      },
+    },
   })
   @ApiNotFoundResponse({ description: 'Cart not found' })
   @ApiBadRequestResponse({
@@ -65,25 +89,19 @@ export class CartPartialPaymentController {
     );
     return {
       status: true,
-      message: this.buildRulesMessages(data),
+      message: this.buildRulesMessage(data),
       data,
     };
   }
 
-  private buildRulesMessages(data: PartialPaymentOptionsResponseDto): string[] {
+  private buildRulesMessage(data: PartialPaymentOptionsResponseDto): string {
     if (!data.partialPaymentEnabled) {
-      return [
-        'Partial payment is disabled. Full payment is required at checkout.',
-      ];
+      return 'Partial payment is disabled. Full payment is required at checkout.';
     }
     if (data.requiresFullPayment) {
       const days = data.daysUntilCheckIn ?? 0;
-      return [
-        `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`,
-      ];
+      return `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`;
     }
-    return [
-      `Partial payment is available. A ${data.depositPercent}% deposit is allowed; payment quotes expire in ${data.quoteTtlMinutes} minutes.`,
-    ];
+    return `Partial payment is available. A ${data.depositPercent}% deposit is allowed; payment quotes expire in ${data.quoteTtlMinutes} minutes.`;
   }
 }
