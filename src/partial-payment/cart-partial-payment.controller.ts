@@ -65,25 +65,19 @@ export class CartPartialPaymentController {
     );
     return {
       status: true,
-      message: this.buildRulesMessages(data),
+      message: this.buildRulesMessage(data),
       data,
     };
   }
 
-  private buildRulesMessages(data: PartialPaymentOptionsResponseDto): string[] {
+  private buildRulesMessage(data: PartialPaymentOptionsResponseDto): string {
     if (!data.partialPaymentEnabled) {
-      return [
-        'Partial payment is disabled. Full payment is required at checkout.',
-      ];
+      return 'Partial payment is disabled. Full payment is required at checkout.';
     }
     if (data.requiresFullPayment) {
       const days = data.daysUntilCheckIn ?? 0;
-      return [
-        `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`,
-      ];
+      return `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`;
     }
-    return [
-      `Partial payment is available. A ${data.depositPercent}% deposit is allowed; payment quotes expire in ${data.quoteTtlMinutes} minutes.`,
-    ];
+    return `Partial payment is available. A ${data.depositPercent}% deposit is allowed; payment quotes expire in ${data.quoteTtlMinutes} minutes.`;
   }
 }
