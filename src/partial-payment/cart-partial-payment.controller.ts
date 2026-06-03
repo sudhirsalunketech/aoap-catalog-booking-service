@@ -1,12 +1,15 @@
-import { PartialPaymentOptionsResponseDto } from '@aoap/aoap-data-layer';
-import { Controller, Get, HttpStatus, Param, Req } from '@nestjs/common';
+import {
+  PartialPaymentOptionsResponseDto,
+  PartialPaymentRulesApiResponseDto,
+} from '@aoap/aoap-data-layer';
+import { Controller, Get, Param, Req } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
-  ApiCookieAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request } from 'express';
@@ -22,48 +25,65 @@ export class CartPartialPaymentController {
   constructor(private readonly partialPaymentService: PartialPaymentService) {}
 
   @Get(':cartId/partial-payment-rules')
-  @ApiCookieAuth('cartSessionToken')
   @ApiOperation({
     summary: 'Get partial payment rules for a cart',
     description:
-      'Returns server-calculated full amount, deposit amount, minimum custom amount, and tax breakdown ' +
-      'from cart pricing (product matrix min_price + tax). Reads feature toggle and deposit rules from ' +
-      'common.system_config. Does not create a payment quote.\n\n' +
-      '**Prerequisite:** Create cart first via POST /api/cart/add-item (e.g. productId 23, unitId 73, ' +
-      'startDate 2026-09-20, endDate 2026-09-23). The `cartSessionToken` httpOnly cookie is set automatically.',
+      'Public endpoint (no JWT). Returns partial-payment policy rules from system_config and check-in timing. ' +
+      'Does not create a payment quote.\n\n' +
+      'Cart session: `sessionToken` query param, or `cartSessionToken` cookie/header from POST /api/cart/add-item.',
   })
   @ApiParam({
     name: 'cartId',
     description: 'Cart ID from POST /api/cart/add-item',
     example: EXAMPLE_CART_ID,
   })
+  @ApiQuery({
+    name: 'sessionToken',
+    required: false,
+    description:
+      'Cart session token from POST /api/cart/add-item (alternative to cartSessionToken cookie/header)',
+    example: '8479af39-00cd-4aa0-b7df-04368c545be2',
+  })
   @ApiOkResponse({
     description:
-      'Partial payment rules — example: full $955.80, deposit $477.90 (50%), min custom $477.90',
-    type: PartialPaymentOptionsResponseDto,
+      'Partial payment rules wrapped in `{ status, message, data }` (policy only, no amounts)',
+    type: PartialPaymentRulesApiResponseDto,
   })
   @ApiNotFoundResponse({ description: 'Cart not found' })
   @ApiBadRequestResponse({
     description:
-      'Missing cartSessionToken cookie, invalid session token, or missing cart pricing',
+      'Missing cart session token, invalid session token, or missing cart pricing',
   })
   async getPartialPaymentRules(
     @Param('cartId') cartId: string,
     @Req() req: Request,
-  ): Promise<{
-    statusCode: HttpStatus;
-    message: string;
-    data: PartialPaymentOptionsResponseDto;
-  }> {
+  ): Promise<PartialPaymentRulesApiResponseDto> {
     const sessionToken = getCartSessionTokenFromRequest(req);
     const data = await this.partialPaymentService.getPaymentOptions(
       cartId,
       sessionToken,
     );
     return {
-      statusCode: HttpStatus.OK,
-      message: 'Partial payment rules retrieved successfully',
+      status: true,
+      message: this.buildRulesMessages(data),
       data,
     };
+  }
+
+  private buildRulesMessages(data: PartialPaymentOptionsResponseDto): string[] {
+    if (!data.partialPaymentEnabled) {
+      return [
+        'Partial payment is disabled. Full payment is required at checkout.',
+      ];
+    }
+    if (data.requiresFullPayment) {
+      const days = data.daysUntilCheckIn ?? 0;
+      return [
+        `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`,
+      ];
+    }
+    return [
+      `Partial payment is available. A ${data.depositPercent}% deposit is allowed; payment quotes expire in ${data.quoteTtlMinutes} minutes.`,
+    ];
   }
 }
