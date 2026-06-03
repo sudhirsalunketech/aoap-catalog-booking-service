@@ -1,8 +1,8 @@
 import {
   CalculatePartialPaymentDto,
   CartRepo,
+  PartialPaymentCalculateQuoteDataDto,
   PartialPaymentOptionsResponseDto,
-  PartialPaymentQuoteResponseDto,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 
@@ -17,10 +17,20 @@ export class PartialPaymentService {
     return this.cartRepo.getPartialPaymentOptions(cartId, sessionToken);
   }
 
-  calculatePayment(
+  async calculatePayment(
     dto: CalculatePartialPaymentDto,
     sessionToken: string,
-  ): Promise<PartialPaymentQuoteResponseDto> {
-    return this.cartRepo.calculatePartialPayment(dto, sessionToken);
+  ): Promise<PartialPaymentCalculateQuoteDataDto> {
+    const quote = await this.cartRepo.calculatePartialPayment(
+      dto,
+      sessionToken,
+    );
+    return {
+      paymentQuoteId: quote.paymentQuoteId,
+      paymentOption: quote.paymentOption,
+      paymentAmount: quote.paymentAmount,
+      currency: quote.currency,
+      expiresAt: quote.expiresAt,
+    };
   }
 }

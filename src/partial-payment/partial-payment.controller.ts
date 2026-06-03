@@ -1,6 +1,7 @@
 import {
   CalculatePartialPaymentDto,
-  PartialPaymentQuoteResponseDto,
+  PartialPaymentCalculateApiResponseDto,
+  PARTIAL_PAYMENT_CALCULATE_RESPONSE_EXAMPLE,
   PaymentOption,
 } from '@aoap/aoap-data-layer';
 import {
@@ -15,7 +16,6 @@ import {
 import {
   ApiBadRequestResponse,
   ApiBody,
-  ApiCookieAuth,
   ApiNotFoundResponse,
   ApiOperation,
   ApiResponse,
@@ -37,15 +37,13 @@ export class PartialPaymentController {
   @Post('calculate-payment')
   @HttpCode(HttpStatus.OK)
   @UseGuards(PartialPaymentRateLimitGuard)
-  @ApiCookieAuth('cartSessionToken')
   @ApiOperation({
     summary: 'Calculate partial payment and create a payment quote',
     description:
-      'Validates payment option (FULL_AMOUNT, DEPOSIT, CUSTOM_AMOUNT) against matrix-backed cart pricing ' +
-      'including tax. Applies 50% deposit rule (or full prepayment within 60 days before check-in). ' +
-      'Creates a short-lived payment quote in cart.payment_quotes (TTL 20 min). Pass returned paymentQuoteId to ' +
-      'POST /api/payment/create-checkout-session when partial payment is enabled.\n\n' +
-      'Requires the `cartSessionToken` httpOnly cookie from POST /api/cart/add-item (not sent in request body).',
+      'Public endpoint (no JWT). Validates payment option (FULL_AMOUNT, DEPOSIT, CUSTOM_AMOUNT) against ' +
+      'matrix-backed cart pricing including tax. Creates a short-lived payment quote (TTL 20 min). ' +
+      'Pass returned paymentQuoteId to POST /api/payment/create-checkout-session.\n\n' +
+      'Cart session: `sessionToken` in body, or `cartSessionToken` cookie/header from POST /api/cart/add-item.',
   })
   @ApiBody({
     type: CalculatePartialPaymentDto,
@@ -59,6 +57,7 @@ export class PartialPaymentController {
           'Standard King 3-night stay. Deposit = $477.90 of $955.80 total.',
         value: {
           cartId: EXAMPLE_CART_ID,
+          sessionToken: '8479af39-00cd-4aa0-b7df-04368c545be2',
           paymentOption: PaymentOption.DEPOSIT,
         },
       },
@@ -91,12 +90,18 @@ export class PartialPaymentController {
   @ApiResponse({
     status: 200,
     description:
-      'Payment quote created — deposit example returns paymentAmount 477.90',
-    type: PartialPaymentQuoteResponseDto,
+      'Payment quote created — returns paymentQuoteId, paymentOption, paymentAmount, currency, expiresAt',
+    type: PartialPaymentCalculateApiResponseDto,
+    examples: {
+      deposit: {
+        summary: 'Deposit quote ($477.90)',
+        value: PARTIAL_PAYMENT_CALCULATE_RESPONSE_EXAMPLE,
+      },
+    },
   })
   @ApiBadRequestResponse({
     description:
-      'Missing cartSessionToken cookie, invalid amount, below minimum deposit, above total, or missing pricing',
+      'Missing cart session token, invalid amount, below minimum deposit, above total, or missing pricing',
     schema: {
       examples: {
         belowMinimum: {
@@ -124,18 +129,14 @@ export class PartialPaymentController {
   async calculatePayment(
     @Body() dto: CalculatePartialPaymentDto,
     @Req() req: Request,
-  ): Promise<{
-    statusCode: HttpStatus;
-    message: string;
-    data: PartialPaymentQuoteResponseDto;
-  }> {
+  ): Promise<PartialPaymentCalculateApiResponseDto> {
     const sessionToken = getCartSessionTokenFromRequest(req);
     const data = await this.partialPaymentService.calculatePayment(
       dto,
       sessionToken,
     );
     return {
-      statusCode: HttpStatus.OK,
+      status: true,
       message: 'Partial payment quote created successfully',
       data,
     };
