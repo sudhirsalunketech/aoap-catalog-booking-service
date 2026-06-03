@@ -6,6 +6,7 @@ import {
   BookingRequestsRepo,
   BookingsRepo,
   BookingStatusEnum,
+  CartRepo,
   CreateBookingDto,
   PaymentRepo,
   PaymentResponseDto,
@@ -41,6 +42,7 @@ export class BookingService {
     private readonly bookingsRepo: BookingsRepo,
     private readonly bookingRequestsRepo: BookingRequestsRepo,
     private readonly paymentRepo: PaymentRepo,
+    private readonly cartRepo: CartRepo,
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
     private readonly activitiesRepo: ActivitiesRepo,
@@ -480,6 +482,34 @@ export class BookingService {
             bookingCode: dto.bookingCode,
           },
         });
+
+        if (bookingDetail?.cartId) {
+          void this.cartRepo
+            .hardDeleteCartById(String(bookingDetail.cartId))
+            .then((purgeResult) => {
+              if (purgeResult.deleted) {
+                this.logger.log(
+                  'Cart hard-deleted in background after payment',
+                  this.context,
+                  {
+                    bookingId: result.bookingId,
+                    cartId: bookingDetail.cartId,
+                  },
+                );
+              }
+            })
+            .catch((error: unknown) => {
+              this.logger.error(
+                'Failed to hard-delete cart in background after payment',
+                error instanceof Error ? error.stack : String(error),
+                this.context,
+                {
+                  bookingId: result.bookingId,
+                  cartId: bookingDetail.cartId,
+                },
+              );
+            });
+        }
       } catch (error) {
         this.logger.warn(
           'Could not load booking for Slack notification after payment',
@@ -741,6 +771,22 @@ export class BookingService {
       guestId: String(guestId),
       active,
       upcoming,
+    };
+  }
+
+  async getUserCurrentBooking(guestId: string) {
+    this.logger.log('Fetching guest current booking...', this.context, {
+      guestId,
+    });
+
+    const data = await this.bookingsRepo.getUserCurrentBooking(guestId);
+
+    this.logger.log('Fetched guest current booking successfully', this.context);
+
+    return {
+      success: true,
+      message: 'Fetched guest current booking successfully',
+      data,
     };
   }
 }

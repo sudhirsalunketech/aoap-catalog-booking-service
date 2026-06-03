@@ -8,6 +8,7 @@ import {
   formatUnitCodeForDisplay,
   getPetFeeAmount,
   getTaxAmount,
+  resolveNightWisePricingLine,
 } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
 
@@ -180,6 +181,649 @@ export function resolveSlackAccommodationLabels(
     unitsDetail,
     unitCount: sorted.length,
   };
+}
+
+export function formatSlackCurrency(amount: number, currency = 'USD'): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: String(currency || 'USD').toUpperCase(),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount) || 0);
+}
+
+export type BookingPaymentTotals = {
+  bookingTotal: number;
+  totalPaid: number;
+  balanceDue: number;
+  paidThisSession: number;
+};
+
+export type BookingPaymentRecord = {
+  status?: string;
+  amount?: number;
+  isActive?: boolean;
+  paidAt?: string | Date;
+  createdAt?: string | Date;
+  paymentMethod?: string;
+};
+
+export function getCompletedBookingPayments(bookingDetail: {
+  payments?: BookingPaymentRecord[];
+}) {
+  return Array.isArray(bookingDetail?.payments)
+    ? bookingDetail.payments.filter(
+        (p) =>
+          String(p?.status || '').toUpperCase() === 'COMPLETED' &&
+          p?.isActive !== false,
+      )
+    : [];
+}
+
+function resolveLatestCompletedPaymentDate(
+  bookingDetail: { payments?: BookingPaymentRecord[] },
+  options?: { fallbackToNow?: boolean },
+): Date | null {
+  const completed = getCompletedBookingPayments(bookingDetail);
+  let latest: Date | null = null;
+  for (const p of completed) {
+    const raw = p.paidAt ?? p.createdAt;
+    if (!raw) continue;
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) continue;
+    if (!latest || d.getTime() > latest.getTime()) latest = d;
+  }
+  if (!latest && options?.fallbackToNow) return new Date();
+  return latest;
+}
+
+export function formatPartialPaymentRecordDate(
+  bookingDetail: { payments?: BookingPaymentRecord[] },
+  options?: { fallbackToNow?: boolean },
+): string | null {
+  const d = resolveLatestCompletedPaymentDate(bookingDetail, options);
+  if (!d) return null;
+  return d.toLocaleDateString('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'America/Chicago',
+  });
+}
+
+export function resolveBookingPaymentTotals(
+  bookingDetail: any,
+  amountPaidThisSession?: number,
+): BookingPaymentTotals {
+  const pricing = bookingDetail?.pricing || {};
+  const bookingTotal = Number(
+    pricing.totalAmount || bookingDetail?.totalAmount || 0,
+  );
+  const completed = getCompletedBookingPayments(bookingDetail);
+  const totalPaid = completed.reduce(
+    (sum, p) => sum + Number(p?.amount || 0),
+    0,
+  );
+  const balanceDue =
+    bookingDetail?.remainingBalance != null
+      ? Math.max(0, Number(bookingDetail.remainingBalance))
+      : Math.max(0, bookingTotal - totalPaid);
+  const paidThisSession =
+    amountPaidThisSession != null &&
+    Number.isFinite(Number(amountPaidThisSession))
+      ? Number(amountPaidThisSession)
+      : completed.length > 0
+        ? Number(completed[completed.length - 1]?.amount || 0)
+        : 0;
+
+  return { bookingTotal, totalPaid, balanceDue, paidThisSession };
+}
+
+export function isBookingPartiallyPaid(
+  bookingDetail: any,
+  amountPaidThisSession?: number,
+): boolean {
+  const totals = resolveBookingPaymentTotals(
+    bookingDetail,
+    amountPaidThisSession,
+  );
+  return totals.totalPaid > 0.5 && totals.balanceDue > 0.5;
+}
+
+export function isBookingUnpaidPending(
+  bookingDetail: any,
+  amountPaidThisSession?: number,
+): boolean {
+  const totals = resolveBookingPaymentTotals(
+    bookingDetail,
+    amountPaidThisSession,
+  );
+  return totals.totalPaid <= 0.5 && totals.balanceDue > 0.5;
+}
+
+/** Payment totals card for guest booking confirmation emails. */
+export function buildBookingEmailPaymentTotalsHtml(options: {
+  isPartialPayment: boolean;
+  totals: BookingPaymentTotals;
+  bookingTotal: number;
+  formatMoney: (value: number) => string;
+  partialPaymentDate?: string | null;
+  bookingDetail?: { payments?: BookingPaymentRecord[] };
+  styles: {
+    border: string;
+    textDark: string;
+    orange: string;
+    textMuted?: string;
+    supportBg?: string;
+  };
+}): string {
+  const {
+    isPartialPayment,
+    totals,
+    bookingTotal,
+    formatMoney,
+    partialPaymentDate,
+    bookingDetail,
+    styles,
+  } = options;
+  const { border, textDark, orange } = styles;
+  const textMuted = styles.textMuted || '#6b7280';
+  const supportBg = styles.supportBg || '#fff7ed';
+
+  const esc = (v: string) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const amountRow = (
+    label: string,
+    hint: string | undefined,
+    amount: string,
+    emphasize = false,
+    dividerTop = false,
+  ) => {
+    const topBorder = dividerTop
+      ? `border-top:1px solid ${border}; padding-top:10px;`
+      : '';
+    return `<tr>
+      <td style="padding:8px 0; ${topBorder} vertical-align:top;">
+        <span style="font-size:13px; font-weight:${emphasize ? '700' : '600'}; color:${textDark};">${esc(label)}</span>
+        ${hint ? `<br/><span style="font-size:11px; color:${textMuted}; line-height:1.4;">${esc(hint)}</span>` : ''}
+      </td>
+      <td style="padding:8px 0; ${topBorder} text-align:right; vertical-align:top; font-size:13px; font-weight:${emphasize ? '700' : '600'}; color:${textDark}; white-space:nowrap;">${amount}</td>
+    </tr>`;
+  };
+
+  if (!isPartialPayment) {
+    return `<div style="border:1px solid ${border}; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#fff;">
+      <p style="margin:0 0 4px 0; font-size:9px; letter-spacing:0.14em; color:${textMuted}; text-transform:uppercase;">Payment details</p>
+      <p style="margin:0 0 12px 0; font-size:12px; color:${textMuted}; line-height:1.45;">Paid in full — no balance remaining.</p>
+      <table role="presentation" style="width:100%; border-collapse:collapse;">
+        ${amountRow('Total charged', 'Full amount for your booking', formatMoney(bookingTotal), true)}
+      </table>
+    </div>`;
+  }
+
+  const priorPaid = Math.max(
+    0,
+    Math.round((totals.totalPaid - totals.paidThisSession) * 100) / 100,
+  );
+  const percentPaid =
+    totals.bookingTotal > 0
+      ? Math.min(
+          100,
+          Math.round((totals.totalPaid / totals.bookingTotal) * 100),
+        )
+      : 0;
+  const latestPaymentHint = partialPaymentDate
+    ? `Received on ${partialPaymentDate}`
+    : 'Most recent payment toward your booking';
+
+  const completed = getCompletedBookingPayments(bookingDetail || {}).sort(
+    (a, b) => {
+      const ta = new Date(a.paidAt ?? a.createdAt ?? 0).getTime();
+      const tb = new Date(b.paidAt ?? b.createdAt ?? 0).getTime();
+      return ta - tb;
+    },
+  );
+  const historyRows = completed
+    .map((p, idx) => {
+      const pay = p as {
+        paidAt?: string | Date;
+        createdAt?: string | Date;
+        paymentMethod?: string;
+      };
+      const raw = pay.paidAt ?? pay.createdAt;
+      const dateLabel = raw
+        ? new Date(raw).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            timeZone: 'America/Chicago',
+          })
+        : 'Date not recorded';
+      const method = String(
+        (p as { paymentMethod?: string }).paymentMethod || '',
+      ).trim();
+      return amountRow(
+        dateLabel,
+        method ? `Payment ${idx + 1} · ${method}` : `Payment ${idx + 1}`,
+        formatMoney(Number(p.amount || 0)),
+      );
+    })
+    .join('');
+  const historyHtml =
+    historyRows.length > 0
+      ? `<p style="margin:14px 0 6px 0; font-size:9px; letter-spacing:0.12em; color:${textMuted}; text-transform:uppercase;">Payment history</p>
+         <table role="presentation" style="width:100%; border-collapse:collapse;">${historyRows}</table>`
+      : '';
+
+  return `<div style="border:1px solid ${border}; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#fff;">
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:10px;">
+      <tr>
+        <td style="vertical-align:top;">
+          <p style="margin:0 0 4px 0; font-size:9px; letter-spacing:0.14em; color:${textMuted}; text-transform:uppercase;">Payment details</p>
+          <p style="margin:0; font-size:12px; color:${textMuted}; line-height:1.45;">Partial payment received — complete the remaining balance to fully confirm your booking.</p>
+        </td>
+        <td style="text-align:right; vertical-align:top; white-space:nowrap;">
+          <span style="display:inline-block; background:${supportBg}; color:${orange}; font-size:10px; font-weight:700; letter-spacing:0.06em; padding:5px 10px; border-radius:999px; text-transform:uppercase;">Balance pending</span>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin:12px 0 4px 0;">
+      <tr><td style="padding:0 0 6px 0; font-size:11px; color:${textMuted};">${percentPaid}% paid · ${formatMoney(totals.balanceDue)} still due</td></tr>
+      <tr><td style="padding:0;"><div style="background:#e5e7eb; border-radius:999px; height:8px; overflow:hidden;"><div style="background:${orange}; width:${percentPaid}%; max-width:100%; height:8px; border-radius:999px;"></div></div></td></tr>
+    </table>
+    <table role="presentation" style="width:100%; border-collapse:collapse;">
+      ${amountRow('Full booking total', 'Total cost for your stay (fees & taxes included)', formatMoney(totals.bookingTotal))}
+      ${priorPaid > 0.5 ? amountRow('Earlier payments', 'Previously applied to this booking', formatMoney(priorPaid)) : ''}
+      ${amountRow('Latest payment received', latestPaymentHint, formatMoney(totals.paidThisSession))}
+      ${amountRow('Total paid so far', `${percentPaid}% of booking total`, formatMoney(totals.totalPaid), false, true)}
+    </table>
+    ${historyHtml}
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-top:12px; border-top:2px solid ${border};">
+      <tr>
+        <td style="padding:14px 0 0 0; vertical-align:top;">
+          <span style="font-size:16px; font-weight:700; color:${orange}; letter-spacing:-0.02em;">Remaining balance due</span><br/>
+          <span style="font-size:11px; color:${textMuted}; line-height:1.4;">Amount required to fully confirm your booking</span>
+        </td>
+        <td style="padding:14px 0 0 0; text-align:right; vertical-align:top; font-size:22px; font-weight:700; color:${orange}; letter-spacing:-0.02em; white-space:nowrap;">${formatMoney(totals.balanceDue)}</td>
+      </tr>
+    </table>
+  </div>`;
+}
+
+export function buildBookingEmailPartialPaymentNoticeHtml(options: {
+  formatMoney: (value: number) => string;
+  balanceDue: number;
+  styles: {
+    orange: string;
+    textDark: string;
+    supportBg: string;
+  };
+}): string {
+  const { formatMoney, balanceDue, styles } = options;
+  return `<div style="background:${styles.supportBg}; border-left:4px solid ${styles.orange}; border-radius:0 8px 8px 0; padding:14px 16px; margin:0 0 18px 0;">
+    <p style="margin:0; font-size:13px; color:${styles.textDark}; line-height:1.55;">
+      <strong style="font-weight:700;">Partial payment received.</strong>
+      Your remaining balance is <strong>${formatMoney(balanceDue)}</strong>.
+      Click <strong>Complete payment</strong> below to pay the rest of your booking.
+    </p>
+  </div>`;
+}
+
+/** Admin notification: partial / balance payment breakdown (email-safe HTML). */
+export function buildAdminBookingPaymentDetailsHtml(
+  bookingDetail: any,
+  currency = 'USD',
+): string {
+  const esc = (v: string) =>
+    String(v ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  const fmt = (n: number) =>
+    `${String(currency).toUpperCase()} ${Number(n || 0).toLocaleString(
+      'en-US',
+      {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      },
+    )}`;
+
+  const totals = resolveBookingPaymentTotals(bookingDetail);
+  const isPartial = isBookingPartiallyPaid(bookingDetail);
+  if (!isPartial && totals.totalPaid <= 0.5) {
+    return '';
+  }
+
+  const partialDate = formatPartialPaymentRecordDate(bookingDetail, {
+    fallbackToNow: false,
+  });
+  const percentPaid =
+    totals.bookingTotal > 0
+      ? Math.min(
+          100,
+          Math.round((totals.totalPaid / totals.bookingTotal) * 100),
+        )
+      : 0;
+  const priorPaid = Math.max(
+    0,
+    Math.round((totals.totalPaid - totals.paidThisSession) * 100) / 100,
+  );
+
+  const completed = getCompletedBookingPayments(bookingDetail).sort((a, b) => {
+    const ta = new Date(a.paidAt ?? a.createdAt ?? 0).getTime();
+    const tb = new Date(b.paidAt ?? b.createdAt ?? 0).getTime();
+    return ta - tb;
+  });
+  const historyRows = completed
+    .map((p, idx) => {
+      const raw = p.paidAt ?? p.createdAt;
+      const dateLabel = raw
+        ? new Date(raw).toLocaleDateString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+            timeZone: 'America/Chicago',
+          })
+        : '—';
+      const method = String(p.paymentMethod || '').trim();
+      return `<tr>
+        <td style="padding:8px 0; font-size:12px; color:#6b7280; border-top:1px solid #E5E7EB;">${esc(`Payment ${idx + 1} · ${dateLabel}${method ? ` · ${method}` : ''}`)}</td>
+        <td style="padding:8px 0; font-size:12px; color:#1f2937; text-align:right; border-top:1px solid #E5E7EB; font-weight:600;">${esc(fmt(Number(p.amount || 0)))}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const priorRow =
+    priorPaid > 0.5
+      ? `<tr>
+        <td style="padding:6px 0; font-size:12px; color:#6b7280;">Earlier payments</td>
+        <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; font-weight:600;">${esc(fmt(priorPaid))}</td>
+      </tr>`
+      : '';
+
+  const headline = isPartial ? 'Partial payment received' : 'Payment summary';
+  const intro = isPartial
+    ? `Guest paid <strong>${esc(fmt(totals.paidThisSession))}</strong>${partialDate ? ` on ${esc(partialDate)}` : ''}. <strong>${esc(fmt(totals.balanceDue))}</strong> is still due to fully confirm this booking.`
+    : `Total collected: <strong>${esc(fmt(totals.totalPaid))}</strong>.`;
+
+  return `<div style="border:1px solid #FCD34D; border-radius:8px; padding:14px 16px; margin:0 0 14px 0; background:#FFFBEB;">
+    <p style="margin:0 0 4px 0; font-size:9px; letter-spacing:0.14em; color:#92400e; text-transform:uppercase;">Payment details</p>
+    <p style="margin:0 0 10px 0; font-size:14px; font-weight:700; color:#92400e;">${esc(headline)}</p>
+    <p style="margin:0 0 12px 0; font-size:12px; color:#78350f; line-height:1.5;">${intro}</p>
+    <p style="margin:0 0 6px 0; font-size:11px; color:#92400e;">${percentPaid}% paid · ${esc(fmt(totals.balanceDue))} remaining</p>
+    <div style="background:#e5e7eb; border-radius:999px; height:8px; overflow:hidden; margin-bottom:12px;">
+      <div style="background:#F59E0B; width:${percentPaid}%; max-width:100%; height:8px; border-radius:999px;"></div>
+    </div>
+    <table role="presentation" style="width:100%; border-collapse:collapse;">
+      <tr>
+        <td style="padding:6px 0; font-size:12px; color:#6b7280;">Full booking total</td>
+        <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; font-weight:600;">${esc(fmt(totals.bookingTotal))}</td>
+      </tr>
+      ${priorRow}
+      <tr>
+        <td style="padding:6px 0; font-size:12px; color:#6b7280;">Latest payment received</td>
+        <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; font-weight:600;">${esc(fmt(totals.paidThisSession))}</td>
+      </tr>
+      <tr>
+        <td style="padding:6px 0; font-size:12px; color:#6b7280;">Total paid to date</td>
+        <td style="padding:6px 0; font-size:12px; color:#1f2937; text-align:right; font-weight:600;">${esc(fmt(totals.totalPaid))}</td>
+      </tr>
+      <tr>
+        <td style="padding:8px 0; font-size:13px; color:#92400e; font-weight:700; border-top:1px solid #FCD34D;">Remaining balance due</td>
+        <td style="padding:8px 0; font-size:15px; color:#D97706; text-align:right; font-weight:700; border-top:1px solid #FCD34D;">${esc(fmt(totals.balanceDue))}</td>
+      </tr>
+      ${historyRows}
+    </table>
+  </div>`;
+}
+
+export type SlackBookingChargeLine = {
+  label: string;
+  amount: number;
+  deduction?: boolean;
+};
+
+/** Structured charge lines for Slack Charges section. */
+export function buildSlackBookingChargeLines(
+  bookingDetail: any,
+): SlackBookingChargeLine[] {
+  const pricing = bookingDetail?.pricing || {};
+  const lines: SlackBookingChargeLine[] = [];
+  const units = resolveUnitsForBookingEmail(bookingDetail);
+  const sorted = sortBookingUnitsForEmail(units);
+  const pbItems = Array.isArray(pricing?.pricingBreakdown?.items)
+    ? pricing.pricingBreakdown.items
+    : [];
+  const roomCharge = Number(pricing.subtotal || 0);
+
+  if (pbItems.length > 0) {
+    pbItems.forEach((it: any, idx: number) => {
+      const unit = sorted.length === pbItems.length ? sorted[idx] : sorted[idx];
+      const unitLabel = unit
+        ? shortUnitLabelForEmail(unit)
+        : it.unitCode
+          ? formatUnitCodeForDisplay(String(it.unitCode))
+          : `Unit ${idx + 1}`;
+      const nightLine = resolveNightWisePricingLine({
+        productName: it.productName,
+        unitCode: it.unitCode,
+        itemTotal: it.itemTotal,
+        unitPrice: it.unitPrice,
+        pricePerNight: it.pricePerNight,
+        stayNights: it.stayNights,
+        quantity: it.quantity,
+        startDate: unit?.startDate ?? it.startDate,
+        endDate: unit?.endDate ?? it.endDate,
+        rateSnapshot: it.rateSnapshot ?? unit?.rateSnapshot,
+      });
+      const nightsLabel =
+        nightLine.stayNights === 1
+          ? '1 night'
+          : `${nightLine.stayNights} nights`;
+      lines.push({
+        label: `${unitLabel} (${nightsLabel})`,
+        amount: nightLine.lineTotal,
+      });
+    });
+  } else if (sorted.length > 0) {
+    for (const u of sorted) {
+      const unitLabel = shortUnitLabelForEmail(u);
+      const lineTotal = resolveUnitLinePrice(u, bookingDetail, roomCharge);
+      const nightLine = resolveNightWisePricingLine({
+        productName: u?.product?.name,
+        itemTotal: lineTotal,
+        stayNights: u?.stayNights ?? u?.rateSnapshot?.stayNight,
+        quantity: u?.quantity,
+        startDate: u?.startDate ?? bookingDetail?.checkInDate,
+        endDate: u?.endDate ?? bookingDetail?.checkOutDate,
+        rateSnapshot: u?.rateSnapshot,
+      });
+      const nightsLabel =
+        nightLine.stayNights === 1
+          ? '1 night'
+          : `${nightLine.stayNights} nights`;
+      lines.push({ label: `${unitLabel} (${nightsLabel})`, amount: lineTotal });
+    }
+  } else if (roomCharge > 0) {
+    lines.push({ label: 'Lodging', amount: roomCharge });
+  }
+
+  const petFee = getPetFeeAmount(pricing);
+  if (petFee > 0) lines.push({ label: 'Pet Fee', amount: petFee });
+
+  const discount = Number(pricing.discountAmount || 0);
+  if (discount > 0) {
+    lines.push({ label: 'Member Discount', amount: discount, deduction: true });
+  }
+
+  const cleaning = Number(pricing.serviceFee || 0);
+  if (cleaning > 0) lines.push({ label: 'Cleaning Fee', amount: cleaning });
+
+  const reschedule = Number(
+    (pricing as { rescheduleFee?: number; reschedule_fee?: number })
+      .rescheduleFee ??
+      (pricing as { reschedule_fee?: number }).reschedule_fee ??
+      0,
+  );
+  if (reschedule > 0) {
+    lines.push({ label: 'Reschedule Fee', amount: reschedule });
+  }
+
+  const tax = getTaxAmount(pricing);
+  if (tax > 0) lines.push({ label: 'Tax', amount: tax });
+
+  return lines;
+}
+
+/** Aligned row inside Slack ``` code blocks (monospace preserves columns). */
+function slackTableRow(label: string, amount: string, labelWidth = 24): string {
+  const safe =
+    label.length > labelWidth
+      ? `${label.slice(0, Math.max(0, labelWidth - 1))}…`
+      : label;
+  return `${safe.padEnd(labelWidth, ' ')}  ${amount}`;
+}
+
+function wrapSlackCodeBlock(lines: string[]): string {
+  if (!lines.length) return '';
+  return ['```', ...lines, '```'].join('\n');
+}
+
+/**
+ * Slack payment breakdown — lodging (night-wise), fees, and payment summary
+ * with aligned table inside a code block (Slack-safe formatting).
+ */
+export function formatBookingPaymentDetailsForSlack(
+  bookingDetail: any,
+  options?: { amountPaidThisSession?: number },
+): string {
+  const pricing = bookingDetail?.pricing || {};
+  const currency = String(pricing.currency || bookingDetail?.currency || 'USD');
+  const fmt = (n: number) => formatSlackCurrency(n, currency);
+  const lodgingLines: string[] = [];
+
+  const units = resolveUnitsForBookingEmail(bookingDetail);
+  const sorted = sortBookingUnitsForEmail(units);
+  const pbItems = Array.isArray(pricing?.pricingBreakdown?.items)
+    ? pricing.pricingBreakdown.items
+    : [];
+  const roomCharge = Number(pricing.subtotal || 0);
+
+  if (pbItems.length > 0) {
+    pbItems.forEach((it: any, idx: number) => {
+      const unit = sorted.length === pbItems.length ? sorted[idx] : sorted[idx];
+      const unitLabel = unit
+        ? shortUnitLabelForEmail(unit)
+        : it.unitCode
+          ? formatUnitCodeForDisplay(String(it.unitCode))
+          : `Unit ${idx + 1}`;
+      const cabin = String(
+        it.productName || unit?.product?.name || 'Accommodation',
+      ).trim();
+      const nightLine = resolveNightWisePricingLine({
+        productName: cabin,
+        unitCode: it.unitCode,
+        itemTotal: it.itemTotal,
+        unitPrice: it.unitPrice,
+        pricePerNight: it.pricePerNight,
+        stayNights: it.stayNights,
+        quantity: it.quantity,
+        startDate: unit?.startDate ?? it.startDate,
+        endDate: unit?.endDate ?? it.endDate,
+        rateSnapshot: it.rateSnapshot ?? unit?.rateSnapshot,
+      });
+      lodgingLines.push(
+        `  ${unitLabel} (${cabin})`,
+        `  ${fmt(nightLine.pricePerNight)}/night × ${nightLine.stayNights} night${nightLine.stayNights === 1 ? '' : 's'} = ${fmt(nightLine.lineTotal)}`,
+      );
+    });
+  } else if (sorted.length > 0) {
+    for (const u of sorted) {
+      const unitLabel = shortUnitLabelForEmail(u);
+      const cabin = String(u?.product?.name || 'Accommodation').trim();
+      const lineTotal = resolveUnitLinePrice(u, bookingDetail, roomCharge);
+      const nightLine = resolveNightWisePricingLine({
+        productName: cabin,
+        itemTotal: lineTotal,
+        stayNights: u?.stayNights ?? u?.rateSnapshot?.stayNight,
+        quantity: u?.quantity,
+        startDate: u?.startDate ?? bookingDetail?.checkInDate,
+        endDate: u?.endDate ?? bookingDetail?.checkOutDate,
+        rateSnapshot: u?.rateSnapshot,
+      });
+      lodgingLines.push(
+        `  ${unitLabel} (${cabin})`,
+        `  ${fmt(nightLine.pricePerNight)}/night × ${nightLine.stayNights} night${nightLine.stayNights === 1 ? '' : 's'} = ${fmt(nightLine.lineTotal)}`,
+      );
+    }
+  } else if (roomCharge > 0) {
+    lodgingLines.push(`  Room Charge: ${fmt(roomCharge)}`);
+  }
+
+  const feeRows: string[] = [];
+  const petFee = getPetFeeAmount(pricing);
+  if (petFee > 0) feeRows.push(slackTableRow('Pet Fee', fmt(petFee)));
+
+  const discount = Number(pricing.discountAmount || 0);
+  if (discount > 0) {
+    feeRows.push(slackTableRow('Member Discount', `-${fmt(discount)}`));
+  }
+
+  const cleaning = Number(pricing.serviceFee || 0);
+  if (cleaning > 0) feeRows.push(slackTableRow('Cleaning Fee', fmt(cleaning)));
+
+  const reschedule = Number(
+    (pricing as { rescheduleFee?: number; reschedule_fee?: number })
+      .rescheduleFee ??
+      (pricing as { reschedule_fee?: number }).reschedule_fee ??
+      0,
+  );
+  if (reschedule > 0) {
+    feeRows.push(slackTableRow('Reschedule Fee', fmt(reschedule)));
+  }
+
+  const tax = getTaxAmount(pricing);
+  if (tax > 0) feeRows.push(slackTableRow('Tax', fmt(tax)));
+
+  const totals = resolveBookingPaymentTotals(
+    bookingDetail,
+    options?.amountPaidThisSession,
+  );
+
+  const summaryBlock: string[] = [...feeRows];
+  if (summaryBlock.length > 0) summaryBlock.push('────────────────────────');
+  summaryBlock.push(slackTableRow('Booking Total', fmt(totals.bookingTotal)));
+  summaryBlock.push(
+    slackTableRow('Paid This Payment', fmt(totals.paidThisSession)),
+  );
+  summaryBlock.push(slackTableRow('Total Paid to Date', fmt(totals.totalPaid)));
+  summaryBlock.push(slackTableRow('Balance Due', fmt(totals.balanceDue)));
+
+  const sections: string[] = [];
+  if (lodgingLines.length > 0) {
+    sections.push('*Lodging*');
+    sections.push(...lodgingLines);
+    sections.push('');
+  }
+
+  sections.push('*Payment Summary*');
+  sections.push(wrapSlackCodeBlock(summaryBlock));
+
+  if (totals.balanceDue > 0.5) {
+    sections.push('');
+    sections.push(
+      `*Balance remaining:* ${fmt(totals.balanceDue)}  ·  *Total paid to date:* ${fmt(totals.totalPaid)}`,
+    );
+  } else if (totals.totalPaid > 0) {
+    sections.push('');
+    sections.push(`*Fully paid:* ${fmt(totals.totalPaid)}`);
+  }
+
+  return sections.join('\n');
 }
 
 /** Resolve guest display name from booking units (primary guest on any unit). */
@@ -717,7 +1361,7 @@ export function buildBookingPaymentSummaryHtml(
   return `
     <p style="margin:4px 0 8px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">Payment summary</p>
     <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:4px;">
-      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Subtotal</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
+      <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Room Charge (${nights} night${nights === 1 ? '' : 's'})</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(roomCharge))}</td></tr>
       ${petFeeRow}
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Member Discount</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:600; color:${mailGreen};">- ${esc(moneyInvoice(memberDiscount))}</td></tr>
       <tr><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; font-size:13px; color:${mailTextDark};">Cleaning Fee</td><td style="padding:8px 0; border-bottom:1px solid ${mailBorder}; text-align:right; font-size:13px; font-weight:500; color:${mailTextDark};">${esc(moneyInvoice(cleaningFee))}</td></tr>

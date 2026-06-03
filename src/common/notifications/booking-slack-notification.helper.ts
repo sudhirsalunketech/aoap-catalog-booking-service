@@ -3,10 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import {
   formatBookingGuestBreakdownForSlack,
+  buildSlackBookingChargeLines,
   resolveBookingGuestCounts,
+  resolveBookingPaymentTotals,
   resolveGuestNameFromBookingUnits,
   resolveSlackAccommodationLabels,
 } from '../../booking/admin-booking/booking-email-shared';
+import { getTaxAmount } from '@aoap/aoap-data-layer';
 
 export interface BookingSlackNotificationPayload {
   guestName: string;
@@ -19,8 +22,17 @@ export interface BookingSlackNotificationPayload {
   children?: number;
   pets?: number;
   paymentAmount: number;
+  paymentDetails?: string;
+  chargeLines?: Array<{ label: string; amount: number; deduction?: boolean }>;
+  lodgingSubtotal?: number;
+  taxAmount?: number;
+  bookingTotal?: number;
+  paidThisPayment?: number;
+  totalPaidToDate?: number;
+  balanceDue?: number;
   paymentStatus: string;
   bookingId: string;
+  bookingCode?: string;
   propertyName: string;
   unitName: string;
   unitsDetail?: string;
@@ -36,7 +48,24 @@ export type BookingDetailLike = {
   totalGuests?: number;
   remainingBalance?: number;
   totalAmount?: number;
-  pricing?: { totalAmount?: number };
+  pricing?: {
+    totalAmount?: number;
+    subtotal?: number;
+    taxAmount?: number;
+    serviceFee?: number;
+    discountAmount?: number;
+    currency?: string;
+    pricingBreakdown?: {
+      items?: Array<{
+        productId?: string;
+        productName?: string;
+        unitCode?: string;
+        unitPrice?: number;
+        itemTotal?: number;
+        quantity?: number;
+      }>;
+    };
+  };
   payments?: Array<{ status?: string; amount?: number; isActive?: boolean }>;
   units?: Array<{
     product?: { name?: string } | null;
@@ -79,8 +108,7 @@ export function getCompletedPayments(bookingDetail: BookingDetailLike) {
 }
 
 /**
- * Slack is sent only after payment is settled and the booking is confirmed in DB
- * (same rules as Stripe webhook / payment-service flow).
+ * Slack after any successful guest payment — deposit (PARTIALLY_CONFIRMED) or full (CONFIRMED).
  */
 export function canSendBookingSlackNotification(
   bookingDetail: BookingDetailLike,
@@ -92,11 +120,20 @@ export function canSendBookingSlackNotification(
     return false;
   }
 
-  const bookingIsConfirmed = ['CONFIRMED', 'CHECKED_IN'].includes(statusUpper);
-  if (!bookingIsConfirmed) {
-    return false;
+  return ['CONFIRMED', 'PARTIALLY_CONFIRMED', 'CHECKED_IN'].includes(
+    statusUpper,
+  );
+}
+
+export function resolveBookingSlackPaymentStatus(
+  bookingDetail: BookingDetailLike,
+): string {
+  const statusUpper = String(bookingDetail?.status || '').toUpperCase();
+  if (statusUpper === 'PARTIALLY_CONFIRMED') {
+    return 'PARTIAL PAYMENT COMPLETED';
   }
 
+  const completedPayments = getCompletedPayments(bookingDetail);
   const totalPaid = completedPayments.reduce(
     (sum, p) => sum + Number(p?.amount || 0),
     0,
@@ -109,11 +146,11 @@ export function canSendBookingSlackNotification(
       ? Number(bookingDetail.remainingBalance)
       : Math.max(0, totalAmount - totalPaid);
 
-  const isPaymentPending =
-    remainingBalanceRaw > 0.5 ||
-    ['PENDING', 'UNPAID', 'PARTIALLY_PAID'].includes(statusUpper);
+  if (remainingBalanceRaw > 0.5) {
+    return 'PARTIAL PAYMENT COMPLETED';
+  }
 
-  return !isPaymentPending;
+  return 'COMPLETED';
 }
 
 /** Resolve display name from booking detail, guest entity, unit guests, or email. */
@@ -167,12 +204,16 @@ export function buildBookingSlackNotificationPayload(
   bookingDetail: BookingDetailLike,
   guestEmail: string,
   guestName: string,
+  options?: { amountPaidThisSession?: number },
 ): BookingSlackNotificationPayload {
-  const completedPayments = getCompletedPayments(bookingDetail);
-  const totalPaid = completedPayments.reduce(
-    (sum, p) => sum + Number(p?.amount || 0),
-    0,
+  const paymentTotals = resolveBookingPaymentTotals(
+    bookingDetail,
+    options?.amountPaidThisSession,
   );
+  const paidThisSession =
+    options?.amountPaidThisSession != null
+      ? Number(options.amountPaidThisSession)
+      : paymentTotals.paidThisSession;
   const units = Array.isArray(bookingDetail?.units) ? bookingDetail.units : [];
   const accommodation = resolveSlackAccommodationLabels(units);
 
@@ -186,7 +227,6 @@ export function buildBookingSlackNotificationPayload(
     units,
     Number(bookingDetail?.totalGuests) || undefined,
   );
-
   return {
     guestName: resolvedGuestName,
     email: guestEmail.trim(),
@@ -200,9 +240,19 @@ export function buildBookingSlackNotificationPayload(
     adults: guestCounts.adults,
     children: guestCounts.children,
     pets: guestCounts.pets,
-    paymentAmount: totalPaid,
-    paymentStatus: PaymentStatusEnum.COMPLETED,
+    paymentAmount: paidThisSession,
+    chargeLines: buildSlackBookingChargeLines(bookingDetail),
+    lodgingSubtotal: Number(bookingDetail?.pricing?.subtotal || 0),
+    taxAmount: getTaxAmount(bookingDetail?.pricing || {}),
+    bookingTotal: paymentTotals.bookingTotal,
+    paidThisPayment: paidThisSession,
+    totalPaidToDate: paymentTotals.totalPaid,
+    balanceDue: paymentTotals.balanceDue,
+    paymentStatus: resolveBookingSlackPaymentStatus(bookingDetail),
     bookingId: String(
+      bookingDetail?.bookingCode || bookingDetail?.bookingId || '',
+    ),
+    bookingCode: String(
       bookingDetail?.bookingCode || bookingDetail?.bookingId || '',
     ),
     propertyName: accommodation.propertyName,
@@ -249,7 +299,7 @@ export function sendBookingSlackNotificationInBackground(options: {
 
   if (!canSendBookingSlackNotification(bookingDetail)) {
     logger.log(
-      'Skipping Slack booking notification until booking is CONFIRMED with completed payment',
+      'Skipping Slack booking notification — no completed payment or unsupported booking status',
       context,
       {
         bookingId: bookingDetail?.bookingCode || bookingDetail?.bookingId,
@@ -281,7 +331,12 @@ export function sendBookingSlackNotificationInBackground(options: {
   axios
     .post(`${notificationServiceUrl}/api/notification/slack/booking`, payload, {
       timeout: 10000,
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-service-key':
+          config.get<string>('INTERNAL_SERVICE_API_KEY') ||
+          'aoap-dev-internal-key',
+      },
     })
     .then((response) => {
       logger.log(

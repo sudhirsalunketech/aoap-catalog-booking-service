@@ -1083,9 +1083,9 @@ export class AdminBookingController {
 
   @Get('invoice-temp/:bookingCode')
   @ApiOperation({
-    summary: 'Download temporary invoice PDF by booking code',
+    summary: 'Generate and download invoice PDF by booking code',
     description:
-      'Generates invoice on-the-fly and streams it directly. Does not store invoice in S3.',
+      'Builds invoice INV-{bookingCode}, upserts private S3 (invoices/{env}/INV-{bookingCode}.pdf), and streams the PDF.',
   })
   @ApiResponse({
     status: 200,
@@ -1111,7 +1111,7 @@ export class AdminBookingController {
   @ApiOperation({
     summary: 'Download booking invoice PDF',
     description:
-      'Streams invoice PDF stored on S3. Finds the newest invoice file by bookingCode (no DB invoice_url required).',
+      'Streams canonical invoice from private S3 (invoices/{env}/INV-{bookingCode}.pdf), with legacy dated-key fallback.',
   })
   async downloadInvoice(
     @Param('bookingCode') bookingCode: string,

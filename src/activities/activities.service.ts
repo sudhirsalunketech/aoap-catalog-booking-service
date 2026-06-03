@@ -8,6 +8,7 @@ import {
   BookingGuestsListQueryDto,
   CreateActivityDto,
   FindAllActivitiesDto,
+  FindAllActivitiesWithBookings,
   FindAssignableActivities,
   removeAuditFields,
   S3Service,
@@ -50,7 +51,7 @@ export class ActivitiesService {
   }
 
   async getAllActivities(dto: FindAllActivitiesDto) {
-    this.logger.log('Fetching all activities', this.context);
+    this.logger.log('Fetching all activities', this.context, dto);
 
     const result = await this.activitiesRepo.getAllActivities(dto);
 
@@ -68,6 +69,30 @@ export class ActivitiesService {
       success: true,
       message: 'Activities fetched successfully',
       data: cleanedData,
+      total,
+    };
+  }
+
+  async getAllActivitiesWithBookings(dto: FindAllActivitiesWithBookings) {
+    this.logger.log('Fetching all activity with bookings...', this.context);
+
+    const result = await this.activitiesRepo.getAllActivitiesWithBookings(dto);
+
+    const data = result.data || [];
+    const total = result.total || 0;
+
+    this.logger.log(
+      'Fetched all activity with bookings successfully',
+      this.context,
+      {
+        total,
+      },
+    );
+
+    return {
+      success: true,
+      message: 'Fetched all activity with bookings successfully',
+      data,
       total,
     };
   }

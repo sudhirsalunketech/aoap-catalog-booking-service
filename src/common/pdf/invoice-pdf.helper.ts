@@ -1,14 +1,18 @@
 import {
   getLineItemsForPetFeeLabel,
   buildPetFeeLineLabelFromTotal,
+  buildBookingInvoiceNumber,
   formatUnitCodeForDisplay,
   getPetFeeAmount,
   getTaxAmount,
+  resolveNightWisePricingLine,
 } from '@aoap/aoap-data-layer';
 import PDFDocument from 'pdfkit';
 
 export interface InvoicePdfInput {
   bookingDetail: any;
+  /** When true, omit Pay/Paid CTA button and payment link (admin invoices). */
+  hidePaymentButton?: boolean;
   guest: {
     guestId?: string | number | null;
     email?: string | null;
@@ -126,7 +130,7 @@ export class InvoicePdfHelper {
   static async createBookingInvoicePdf(
     input: InvoicePdfInput,
   ): Promise<Buffer> {
-    const { guest, logoBuffer } = input;
+    const { guest, logoBuffer, hidePaymentButton = false } = input;
     const bookingDetail = this.mergeGuestProfileIntoBookingDetail(
       input.bookingDetail,
       guest,
@@ -150,19 +154,6 @@ export class InvoicePdfHelper {
       const day = String(date.getDate()).padStart(2, '0');
       const year = date.getFullYear();
       return `${month} ${day}, ${year}`;
-    };
-    const fmtTime = (
-      t: Date | string | null | undefined,
-      fallback: string,
-    ): string => {
-      if (!t) return fallback;
-      const date = new Date(t);
-      if (Number.isNaN(date.getTime())) return fallback;
-      return date.toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      });
     };
     /** Header row dates — matches reference: March 2, 2026 */
     const fmtHeaderLongDate = (d: Date | string | null | undefined) => {
@@ -205,8 +196,10 @@ export class InvoicePdfHelper {
     };
 
     const bookingCode = bookingDetail.bookingCode || bookingDetail.bookingId;
-    const invoiceDatePart = fmtInvoiceDatePart(new Date());
-    const invoiceNumber = `INV-${invoiceDatePart}-${bookingCode}`;
+    const invoiceNumber =
+      String(bookingDetail?.invoiceNumber || '').trim() ||
+      buildBookingInvoiceNumber(bookingCode) ||
+      `INV-${String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '')}`;
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
     const currency = bookingDetail.pricing?.currency || 'USD';
     const subtotal = Number(bookingDetail.pricing?.subtotal || 0);
@@ -220,13 +213,17 @@ export class InvoicePdfHelper {
     const invoiceItems = this.extractInvoiceItems(bookingDetail);
     const taxPercent =
       subtotal > 0 ? Number(((taxAmount / subtotal) * 100).toFixed(1)) : 0;
-    const isPaid = this.isBookingPaid(bookingDetail);
+    const paymentTotals = this.resolveInvoicePaymentTotals(bookingDetail);
+    const isPaid = paymentTotals.isFullyPaid;
+    const isPartialPayment = paymentTotals.isPartialPayment;
     const amountButtonText = isPaid
       ? 'Paid'
-      : `Pay ${fmtMoney(totalAmount, currency)}`;
-    const paymentUrl = this.resolvePaymentUrl(bookingDetail);
-    const checkInTime = fmtTime(bookingDetail?.checkInDate, '3:00 PM');
-    const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
+      : isPartialPayment
+        ? `Pay ${fmtMoney(paymentTotals.balanceDue, currency)}`
+        : `Pay ${fmtMoney(totalAmount, currency)}`;
+    const paymentUrl = hidePaymentButton
+      ? undefined
+      : this.resolvePaymentUrl(bookingDetail);
     const billedToPhone =
       bookingDetail?.guest?.mobile ||
       bookingDetail?.guest?.phone ||
@@ -328,7 +325,7 @@ export class InvoicePdfHelper {
         doc.rect(40, yTop - 10, 515, 32).fillAndStroke('#fafafa', '#efefef');
         doc.fillColor('#9ea4b1').fontSize(8).font('Helvetica-Bold');
         doc.text('ITEM NAME', col.item, yTop);
-        doc.text('QTY', col.qty, yTop, { width: 40, align: 'right' });
+        doc.text('NIGHTS', col.qty, yTop, { width: 40, align: 'right' });
         doc.text('AMOUNT', col.amount, yTop, { width: 75, align: 'right' });
         return yTop + 34;
       };
@@ -629,45 +626,89 @@ export class InvoicePdfHelper {
       });
       totalsLineY += totalsLineGap;
       doc.font('Helvetica-Bold').fontSize(9).fillColor('#21262f');
-      doc.text('Total Amount Due (USD)', 40, totalsLineY);
-      doc.text(`${fmtMoney(totalAmount, currency)}`, 460, totalsLineY, {
-        width: 95,
-        align: 'right',
-      });
-
-      const buttonW = 132;
-      const buttonH = 36;
-      const buttonX = contentRight - buttonRightInset - buttonW;
-      const buttonY = y + 116 + buttonBottomInset;
-      const noteYBase = buttonY + 58;
-      const footerTopBase = noteYBase + 104;
-      const systemLineYBase = footerTopBase + 66;
-      // By the time we get here, we should have enough vertical room on the page.
-      // Keep a small safety clamp anyway.
-      const totalsBottomY = totalsLineY + 18;
-      const minButtonY = totalsBottomY + 14;
-      const maxButtonY = pageH - 40 - 82 - 104 - 66 - buttonH - 18;
-      const safeHi = Math.max(minButtonY, maxButtonY);
-      const safeButtonY = clamp(buttonY, minButtonY, safeHi);
-      doc
-        .rect(buttonX, safeButtonY, buttonW, buttonH)
-        .fill(isPaid ? '#12B76A' : '#E40046');
-      // Paid: stronger emphasis (heavier weight + slightly larger than Pay CTA).
-      const paidLabelSize = 12;
-      const payLabelSize = 10;
-      doc
-        .font('Helvetica-Bold')
-        .fontSize(isPaid ? paidLabelSize : payLabelSize)
-        .fillColor('#ffffff')
-        .text(amountButtonText, buttonX, safeButtonY + (isPaid ? 11 : 12), {
-          width: buttonW,
-          align: 'center',
-        });
-      if (!isPaid && paymentUrl) {
-        doc.link(buttonX, safeButtonY, buttonW, buttonH, paymentUrl);
+      if (isPartialPayment) {
+        doc.text('Booking Total (USD)', 40, totalsLineY);
+        doc.text(
+          `${fmtMoney(paymentTotals.bookingTotal, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+        totalsLineY += totalsLineGap;
+        doc.font('Helvetica').fontSize(9).fillColor('#12B76A');
+        doc.text('Amount Paid (USD)', 40, totalsLineY);
+        doc.text(
+          `${fmtMoney(paymentTotals.totalPaid, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+        totalsLineY += totalsLineGap;
+        doc.font('Helvetica-Bold').fontSize(9).fillColor('#E40046');
+        doc.text('Balance Due (USD)', 40, totalsLineY);
+        doc.text(
+          `${fmtMoney(paymentTotals.balanceDue, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
+      } else {
+        doc.text(
+          isPaid ? 'Total Amount Paid (USD)' : 'Total Amount Due (USD)',
+          40,
+          totalsLineY,
+        );
+        doc.text(
+          `${fmtMoney(isPaid ? paymentTotals.totalPaid || totalAmount : totalAmount, currency)}`,
+          460,
+          totalsLineY,
+          {
+            width: 95,
+            align: 'right',
+          },
+        );
       }
 
-      const noteY = safeButtonY + 58;
+      const totalsBottomY = totalsLineY + 18;
+      let noteY: number;
+      if (!hidePaymentButton) {
+        const buttonW = 132;
+        const buttonH = 36;
+        const buttonX = contentRight - buttonRightInset - buttonW;
+        const buttonY = y + 116 + buttonBottomInset;
+        const minButtonY = totalsBottomY + 14;
+        const maxButtonY = pageH - 40 - 82 - 104 - 66 - buttonH - 18;
+        const safeHi = Math.max(minButtonY, maxButtonY);
+        const safeButtonY = clamp(buttonY, minButtonY, safeHi);
+        doc
+          .rect(buttonX, safeButtonY, buttonW, buttonH)
+          .fill(isPaid ? '#12B76A' : '#E40046');
+        const paidLabelSize = 12;
+        const payLabelSize = 10;
+        doc
+          .font('Helvetica-Bold')
+          .fontSize(isPaid ? paidLabelSize : payLabelSize)
+          .fillColor('#ffffff')
+          .text(amountButtonText, buttonX, safeButtonY + (isPaid ? 11 : 12), {
+            width: buttonW,
+            align: 'center',
+          });
+        if (!isPaid && paymentUrl) {
+          doc.link(buttonX, safeButtonY, buttonW, buttonH, paymentUrl);
+        }
+        noteY = safeButtonY + 58;
+      } else {
+        noteY = totalsBottomY + 24;
+      }
       doc.rect(40, noteY, 515, 82).fill('#FFFBEF');
       doc.rect(40, noteY, 3, 82).fill('#F6A623');
       doc
@@ -707,16 +748,7 @@ export class InvoicePdfHelper {
         .font('Helvetica')
         .fontSize(8)
         .fillColor('#98a1ad')
-        .text(
-          `Check-in: ${checkInTime}  |  Check-out: ${checkOutTime}`,
-          40,
-          footerTop + 54,
-        );
-      doc
-        .font('Helvetica')
-        .fontSize(8)
-        .fillColor('#98a1ad')
-        .text(systemGeneratedAtLine(false), 40, footerTop + 66);
+        .text(systemGeneratedAtLine(false), 40, footerTop + 54);
       drawFooter();
 
       pageNo += 1;
@@ -983,12 +1015,25 @@ export class InvoicePdfHelper {
           ? `${productName}  Unit: ${unitDisplay}`
           : productName;
 
+        const nightLine = resolveNightWisePricingLine({
+          productName,
+          unitCode: rawUnitCode ? String(rawUnitCode) : undefined,
+          itemTotal: it.itemTotal,
+          unitPrice: it.unitPrice,
+          pricePerNight: it.pricePerNight,
+          stayNights: it.stayNights,
+          quantity: it.quantity,
+          startDate: matchedUnit?.startDate ?? bookingDetail?.checkInDate,
+          endDate: matchedUnit?.endDate ?? bookingDetail?.checkOutDate,
+          rateSnapshot: it.rateSnapshot ?? matchedUnit?.rateSnapshot,
+        });
+
         return {
           name: String(displayName),
-          price: Number(it.unitPrice || 0),
-          qty: Number(it.quantity || 1),
+          price: nightLine.pricePerNight,
+          qty: nightLine.stripeQuantity,
           taxPercent: taxPercentAll,
-          subtotal: Number(it.itemTotal || 0),
+          subtotal: nightLine.lineTotal,
         };
       });
     }
@@ -1003,13 +1048,66 @@ export class InvoicePdfHelper {
     const taxAmount = Number(bookingDetail?.pricing?.taxAmount || 0);
     const taxPercent =
       total > 0 ? Number(((taxAmount / total) * 100).toFixed(2)) : 0;
-    return units.map((u: any) => ({
-      name: `${u.product?.name || 'Booking Item'}${u.unit?.name ? ` - ${u.unit.name}` : ''}`,
-      price: Number((perUnit / Number(u.quantity || 1)).toFixed(2)),
-      qty: Number(u.quantity || 1),
-      taxPercent,
-      subtotal: Number(perUnit.toFixed(2)),
-    }));
+    return units.map((u: any) => {
+      const nightLine = resolveNightWisePricingLine({
+        productName: u.product?.name || 'Booking Item',
+        unitCode: u.unit?.unitCode ?? u.unit?.name,
+        itemTotal: perUnit,
+        quantity: u.quantity,
+        startDate: u.startDate ?? bookingDetail?.checkInDate,
+        endDate: u.endDate ?? bookingDetail?.checkOutDate,
+        rateSnapshot: u.rateSnapshot,
+      });
+      return {
+        name: `${u.product?.name || 'Booking Item'}${u.unit?.name ? ` - ${u.unit.name}` : ''}`,
+        price: nightLine.pricePerNight,
+        qty: nightLine.stripeQuantity,
+        taxPercent,
+        subtotal: nightLine.lineTotal,
+      };
+    });
+  }
+
+  /** Paid / balance breakdown for partial-payment invoices. */
+  private static resolveInvoicePaymentTotals(bookingDetail: any): {
+    bookingTotal: number;
+    totalPaid: number;
+    balanceDue: number;
+    isPartialPayment: boolean;
+    isFullyPaid: boolean;
+  } {
+    const paidStatuses = ['COMPLETED', 'SUCCESS', 'PAID', 'FULLY_PAID'];
+    const normalize = (v: unknown) => String(v || '').toUpperCase();
+    const bookingTotal = Number(
+      bookingDetail?.pricing?.totalAmount || bookingDetail?.totalAmount || 0,
+    );
+    const payments = Array.isArray(bookingDetail?.payments)
+      ? bookingDetail.payments
+      : [];
+    let totalPaid = 0;
+    for (const p of payments) {
+      if (!p) continue;
+      const isActive = p.isActive == null || Boolean(p.isActive);
+      const ps = normalize((p as any).status || (p as any).paymentStatus);
+      const amount = Number((p as any).amount || 0);
+      if (isActive && paidStatuses.includes(ps) && amount > 0) {
+        totalPaid += amount;
+      }
+    }
+    const balanceDue =
+      bookingDetail?.remainingBalance != null
+        ? Math.max(0, Number(bookingDetail.remainingBalance))
+        : Math.max(0, bookingTotal - totalPaid);
+    const isFullyPaid = this.isBookingPaid(bookingDetail) || balanceDue <= 0.5;
+    const isPartialPayment =
+      !isFullyPaid && totalPaid > 0.5 && balanceDue > 0.5;
+    return {
+      bookingTotal,
+      totalPaid,
+      balanceDue,
+      isPartialPayment,
+      isFullyPaid,
+    };
   }
 
   private static isBookingPaid(bookingDetail: any): boolean {

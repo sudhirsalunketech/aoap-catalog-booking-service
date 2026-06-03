@@ -201,11 +201,12 @@ export class BookingController {
   @ApiOperation({
     summary: 'Get booking details by booking code (public)',
     description:
-      'Returns booking details and basic guest info for the given booking code. This endpoint does not require authentication and is intended for trusted integrations (for example, links in emails).',
+      'Returns booking details and basic guest info for the given booking code. This endpoint does not require authentication and is intended for trusted integrations (for example, links in emails). When the booking is partially paid, the response includes partialPaymentUrl — a Stripe checkout link for the remaining balance.',
   })
   @ApiResponse({
     status: 200,
-    description: 'Booking detail found for the provided booking code',
+    description:
+      'Booking detail found for the provided booking code. Includes partialPaymentUrl when the booking has a remaining balance after partial payment.',
   })
   @ApiResponse({
     status: 404,
@@ -1313,36 +1314,6 @@ export class BookingController {
     };
   }
 
-  @Get('public-details/:bookingCode')
-  @ApiOperation({
-    summary: 'Get booking details by booking code (public)',
-    description:
-      'No authentication required. Returns the same booking detail payload as lookup by booking code when the guest has the code (e.g. from confirmation email).',
-  })
-  @ApiParam({
-    name: 'bookingCode',
-    description: 'Booking code',
-    example: 'A1B2C3',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Booking details retrieved successfully',
-    type: BookingDetailDto,
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Booking not found',
-  })
-  async getPublicBookingDetailsByCode(
-    @Param('bookingCode') bookingCode: string,
-  ): Promise<BookingDetailDto> {
-    const code = String(bookingCode ?? '').trim();
-    if (!code) {
-      throw new BadRequestException('bookingCode is required');
-    }
-    return this.bookingService.getBookingDetailByCode(code);
-  }
-
   @Get(['confirmation-details/:bookingIdOrCode'])
   @ApiOperation({
     summary: 'Get booking confirmation details by booking ID or code',
@@ -1605,5 +1576,10 @@ export class BookingController {
       // Assume it's a booking ID
       return this.bookingService.getBookingDetail(identifier);
     }
+  }
+
+  @Get(':guestId/current-booking')
+  async getUserCurrentBooking(@Param('guestId') guestId: string) {
+    return this.bookingService.getUserCurrentBooking(guestId);
   }
 }
