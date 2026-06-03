@@ -36,6 +36,9 @@ import {
   getPetFeeAmount,
   getTaxAmount,
   assertValidStayDateRange,
+  buildBookingInvoiceFilename,
+  buildBookingInvoiceNumber,
+  buildBookingInvoiceS3Key,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -1476,7 +1479,8 @@ export class AdminBookingService {
   }
 
   /**
-   * Writes invoice PDF to private S3 (invoices/&lt;env&gt;/INV-YYYYMMDD-CODE.pdf).
+   * Writes invoice PDF to private S3 (invoices/&lt;env&gt;/INV-{bookingCode}.pdf).
+   * Overwrites the canonical object when payment status or totals change.
    */
   private async putBookingInvoicePdfOnS3(
     bookingDetail: any,
@@ -1485,10 +1489,12 @@ export class AdminBookingService {
     const safeCode = String(
       bookingDetail.bookingCode || bookingDetail.bookingId || 'UNKNOWN',
     ).replace(/[^A-Za-z0-9_-]/g, '');
-    const datePart = this.formatInvoiceDatePart(new Date());
     const envFolder = this.getInvoiceS3EnvFolder();
-    const invoiceFilename = `INV-${datePart}-${safeCode}.pdf`;
-    const key = `invoices/${envFolder}/${invoiceFilename}`;
+    const key =
+      buildBookingInvoiceS3Key(envFolder, safeCode) ||
+      `invoices/${envFolder}/INV-${safeCode}.pdf`;
+    const invoiceFilename =
+      buildBookingInvoiceFilename(safeCode) || `INV-${safeCode}.pdf`;
     await this.s3.putObject(key, pdfBuffer);
     return { invoiceFilename, key };
   }
@@ -1582,11 +1588,6 @@ export class AdminBookingService {
     return 'dev';
   }
 
-  private formatInvoiceDatePart(date: Date): string {
-    // Filename token: YYYYMMDD
-    return date.toISOString().slice(0, 10).replace(/-/g, '');
-  }
-
   /**
    * Downloads booking invoice PDF from S3 (works even when S3 objects are not public).
    */
@@ -1617,38 +1618,61 @@ export class AdminBookingService {
     }
 
     const envFolder = this.getInvoiceS3EnvFolder();
-    // Keys are like: invoices/<env>/INV-<YYYYMMDD>-<BOOKINGCODE>.pdf
+    const canonicalKey =
+      buildBookingInvoiceS3Key(envFolder, safeCode) ||
+      `invoices/${envFolder}/INV-${safeCode}.pdf`;
+    const canonicalFilename =
+      buildBookingInvoiceFilename(safeCode) || `INV-${safeCode}.pdf`;
+
+    let key = canonicalKey;
+    let filename = canonicalFilename;
+
+    try {
+      const s3Obj = await this.s3.getObject(canonicalKey);
+      return this.bufferFromS3InvoiceObject(
+        s3Obj,
+        canonicalFilename,
+        canonicalKey,
+      );
+    } catch {
+      // Fall through to legacy dated keys (INV-YYYYMMDD-CODE.pdf)
+    }
+
     const prefix = `invoices/${envFolder}/INV-`;
-
     const objects = await this.s3.listObjectsWithPrefix(prefix);
-
-    // Expected filename: INV-<YYYYMMDD>-<BOOKINGCODE>.pdf
-    const candidates = objects
+    const legacyCandidates = objects
       .filter((o) => o.key.endsWith(`-${safeCode}.pdf`))
-      .filter((o) => o.key.includes('/INV-'));
+      .filter((o) => o.key.includes('/INV-') && o.key !== canonicalKey);
 
-    if (!candidates.length) {
+    if (!legacyCandidates.length) {
       throw new NotFoundException(
         `Invoice not found in S3 for booking code ${bookingCode}`,
       );
     }
 
-    // Pick newest invoice file (handles accidental re-uploads)
-    candidates.sort((a, b) => {
+    legacyCandidates.sort((a, b) => {
       const at = a.lastModified ? +a.lastModified : 0;
       const bt = b.lastModified ? +b.lastModified : 0;
       return bt - at;
     });
 
-    const key = candidates[0].key;
+    key = legacyCandidates[0].key;
+    filename = key.split('/').pop() || canonicalFilename;
 
     const s3Obj = await this.s3.getObject(key);
+    return this.bufferFromS3InvoiceObject(s3Obj, filename, key);
+  }
+
+  private async bufferFromS3InvoiceObject(
+    s3Obj: unknown,
+    filename: string,
+    _key: string,
+  ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
     const body = (s3Obj as any)?.Body;
     const contentType = (s3Obj as any)?.ContentType || 'application/pdf';
-    const filename = key.split('/').pop() || `INV-${safeCode}.pdf`;
 
     if (!body) {
-      throw new BadRequestException(`S3 object body empty for key ${key}`);
+      throw new BadRequestException('S3 invoice object body empty');
     }
 
     if (typeof body === 'string') {
@@ -1683,19 +1707,100 @@ export class AdminBookingService {
     return { buffer: buf, filename, contentType };
   }
 
+  /** Admin-panel bookings have no cart; web/guest bookings always have a cartId. */
+  private isAdminPanelBooking(bookingDetail: any): boolean {
+    const cartId = bookingDetail?.cartId;
+    return cartId == null || String(cartId).trim() === '';
+  }
+
+  private getExistingInvoicePaymentUrl(bookingDetail: any): string | null {
+    const candidates = [
+      bookingDetail?.stripeCheckoutUrl,
+      bookingDetail?.paymentUrl,
+      bookingDetail?.checkoutUrl,
+      bookingDetail?.paymentLink,
+      bookingDetail?.payments?.[0]?.checkoutUrl,
+      bookingDetail?.payments?.[0]?.paymentUrl,
+      bookingDetail?.payments?.[0]?.paymentLink,
+    ];
+    for (const c of candidates) {
+      const raw = String(c || '').trim();
+      if (/^https?:\/\//i.test(raw)) return raw;
+    }
+    return null;
+  }
+
+  private bookingInvoiceNeedsPaymentLink(bookingDetail: any): boolean {
+    const totalAmount = Number(
+      bookingDetail?.pricing?.totalAmount || bookingDetail?.totalAmount || 0,
+    );
+    const payments = Array.isArray(bookingDetail?.payments)
+      ? bookingDetail.payments
+      : [];
+    const paidStatuses = ['COMPLETED', 'SUCCESS', 'PAID', 'FULLY_PAID'];
+    let totalPaid = 0;
+    for (const p of payments) {
+      if (!p || p.isActive === false) continue;
+      const ps = String(p?.status || p?.paymentStatus || '').toUpperCase();
+      if (paidStatuses.includes(ps)) {
+        totalPaid += Number(p?.amount || 0);
+      }
+    }
+    const balance =
+      bookingDetail?.remainingBalance != null
+        ? Math.max(0, Number(bookingDetail.remainingBalance))
+        : Math.max(0, totalAmount - totalPaid);
+    return balance > 0.5;
+  }
+
+  private enrichBookingDetailWithPaymentUrl(
+    bookingDetail: any,
+    paymentUrl: string | null | undefined,
+  ): any {
+    const url = String(paymentUrl || '').trim();
+    if (!/^https?:\/\//i.test(url)) return bookingDetail;
+    return {
+      ...bookingDetail,
+      paymentUrl: url,
+      stripeCheckoutUrl: bookingDetail?.stripeCheckoutUrl || url,
+    };
+  }
+
   private async generateBookingInvoicePdf(
     bookingDetail: any,
     guest: Guest,
-    _paymentUrl?: string | null,
+    paymentUrl?: string | null,
   ): Promise<Buffer> {
     const logoBuffer = await this.loadInvoiceLogoBuffer();
+    const hidePaymentButton = this.isAdminPanelBooking(bookingDetail);
 
-    // Admin invoices: payment breakdown only — no Pay/Paid button or Stripe link.
+    let detailForPdf = bookingDetail;
+    if (!hidePaymentButton) {
+      let resolvedUrl =
+        paymentUrl && /^https?:\/\//i.test(String(paymentUrl))
+          ? String(paymentUrl).trim()
+          : this.getExistingInvoicePaymentUrl(bookingDetail);
+      if (!resolvedUrl && this.bookingInvoiceNeedsPaymentLink(bookingDetail)) {
+        resolvedUrl = await this.resolveInvoicePaymentUrl(bookingDetail);
+      }
+      detailForPdf = this.enrichBookingDetailWithPaymentUrl(
+        bookingDetail,
+        resolvedUrl,
+      );
+    }
+
+    const invoiceNumber = buildBookingInvoiceNumber(
+      bookingDetail?.bookingCode || bookingDetail?.bookingId,
+    );
+
     return InvoicePdfHelper.createBookingInvoicePdf({
-      bookingDetail,
+      bookingDetail: {
+        ...detailForPdf,
+        ...(invoiceNumber ? { invoiceNumber } : {}),
+      },
       guest,
       logoBuffer,
-      hidePaymentButton: true,
+      hidePaymentButton,
     });
   }
 
@@ -1793,17 +1898,7 @@ export class AdminBookingService {
     }
 
     // Fallback to any pre-existing URL only if fresh generation failed.
-    const existing = [
-      bookingDetail?.stripeCheckoutUrl,
-      bookingDetail?.paymentUrl,
-      bookingDetail?.checkoutUrl,
-      bookingDetail?.paymentLink,
-      bookingDetail?.payments?.[0]?.checkoutUrl,
-      bookingDetail?.payments?.[0]?.paymentUrl,
-      bookingDetail?.payments?.[0]?.paymentLink,
-    ]
-      .map((v) => String(v || '').trim())
-      .find((v) => /^https?:\/\//i.test(v));
+    const existing = this.getExistingInvoicePaymentUrl(bookingDetail);
     if (existing) return existing;
 
     if (!cartId) return webCheckoutFallback;
@@ -2886,8 +2981,8 @@ export class AdminBookingService {
   }
 
   /**
-   * Generates a fresh invoice PDF for a booking code without storing on S3.
-   * Intended for direct download/testing use.
+   * Generates invoice PDF for a booking code and upserts private S3 (INV-{bookingCode}.pdf).
+   * Used by payment confirmation emails and guest download before stored copy exists.
    */
   async generateBookingInvoiceTempByCode(bookingCode: string): Promise<{
     buffer: Buffer;
@@ -2924,14 +3019,35 @@ export class AdminBookingService {
       bookingDetail,
       guest,
     );
-    const datePart = this.formatInvoiceDatePart(new Date());
-    const filename = `INV-${datePart}-${safeCode}.pdf`;
+    const { invoiceFilename } = await this.putBookingInvoicePdfOnS3(
+      bookingDetail,
+      pdfBuffer,
+    );
 
     return {
       buffer: pdfBuffer,
-      filename,
+      filename: invoiceFilename,
       contentType: 'application/pdf',
     };
+  }
+
+  /**
+   * Stripe checkout URL for the remaining balance on partially paid web bookings.
+   */
+  private async resolvePartialPaymentUrl(
+    bookingDetail: any,
+  ): Promise<string | null> {
+    if (
+      this.isAdminPanelBooking(bookingDetail) ||
+      !isBookingPartiallyPaid(bookingDetail)
+    ) {
+      return null;
+    }
+
+    const existing = this.getExistingInvoicePaymentUrl(bookingDetail);
+    if (existing) return existing;
+
+    return this.resolveInvoicePaymentUrl(bookingDetail);
   }
 
   /**
@@ -2947,6 +3063,7 @@ export class AdminBookingService {
       firstName: string | null;
       lastName: string | null;
     } | null;
+    partialPaymentUrl?: string | null;
   }> {
     const safeCode = String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '');
     if (!safeCode) {
@@ -2984,9 +3101,23 @@ export class AdminBookingService {
       }
     }
 
+    const partialPaymentUrl =
+      await this.resolvePartialPaymentUrl(bookingDetail);
+    const booking =
+      partialPaymentUrl != null
+        ? {
+            ...this.enrichBookingDetailWithPaymentUrl(
+              bookingDetail,
+              partialPaymentUrl,
+            ),
+            partialPaymentUrl,
+          }
+        : bookingDetail;
+
     return {
-      booking: bookingDetail,
+      booking,
       guest: guestSummary,
+      ...(partialPaymentUrl ? { partialPaymentUrl } : {}),
     };
   }
 

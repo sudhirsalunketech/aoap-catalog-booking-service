@@ -1,6 +1,7 @@
 import {
   getLineItemsForPetFeeLabel,
   buildPetFeeLineLabelFromTotal,
+  buildBookingInvoiceNumber,
   formatUnitCodeForDisplay,
   getPetFeeAmount,
   getTaxAmount,
@@ -154,19 +155,6 @@ export class InvoicePdfHelper {
       const year = date.getFullYear();
       return `${month} ${day}, ${year}`;
     };
-    const fmtTime = (
-      t: Date | string | null | undefined,
-      fallback: string,
-    ): string => {
-      if (!t) return fallback;
-      const date = new Date(t);
-      if (Number.isNaN(date.getTime())) return fallback;
-      return date.toLocaleTimeString('en-US', {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      });
-    };
     /** Header row dates — matches reference: March 2, 2026 */
     const fmtHeaderLongDate = (d: Date | string | null | undefined) => {
       if (!d) return 'N/A';
@@ -208,8 +196,10 @@ export class InvoicePdfHelper {
     };
 
     const bookingCode = bookingDetail.bookingCode || bookingDetail.bookingId;
-    const invoiceDatePart = fmtInvoiceDatePart(new Date());
-    const invoiceNumber = `INV-${invoiceDatePart}-${bookingCode}`;
+    const invoiceNumber =
+      String(bookingDetail?.invoiceNumber || '').trim() ||
+      buildBookingInvoiceNumber(bookingCode) ||
+      `INV-${String(bookingCode || '').replace(/[^A-Za-z0-9_-]/g, '')}`;
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
     const currency = bookingDetail.pricing?.currency || 'USD';
     const subtotal = Number(bookingDetail.pricing?.subtotal || 0);
@@ -234,8 +224,6 @@ export class InvoicePdfHelper {
     const paymentUrl = hidePaymentButton
       ? undefined
       : this.resolvePaymentUrl(bookingDetail);
-    const checkInTime = fmtTime(bookingDetail?.checkInDate, '3:00 PM');
-    const checkOutTime = fmtTime(bookingDetail?.checkOutDate, '11:00 AM');
     const billedToPhone =
       bookingDetail?.guest?.mobile ||
       bookingDetail?.guest?.phone ||
@@ -760,16 +748,7 @@ export class InvoicePdfHelper {
         .font('Helvetica')
         .fontSize(8)
         .fillColor('#98a1ad')
-        .text(
-          `Check-in: ${checkInTime}  |  Check-out: ${checkOutTime}`,
-          40,
-          footerTop + 54,
-        );
-      doc
-        .font('Helvetica')
-        .fontSize(8)
-        .fillColor('#98a1ad')
-        .text(systemGeneratedAtLine(false), 40, footerTop + 66);
+        .text(systemGeneratedAtLine(false), 40, footerTop + 54);
       drawFooter();
 
       pageNo += 1;
