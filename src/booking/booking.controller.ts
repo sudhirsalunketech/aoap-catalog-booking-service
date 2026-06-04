@@ -1318,7 +1318,7 @@ export class BookingController {
   @ApiOperation({
     summary: 'Get booking confirmation details by booking ID or code',
     description:
-      'Returns full booking details only when the booking is active, status is CONFIRMED, and payment is not blocking (latest payment not PENDING or FAILED; if there are no payment rows yet, booking must not still be PENDING). If payment is pending or failed, returns a warning with a specific message and no booking data.',
+      'Returns full booking details only when the booking is active, status is CONFIRMED or PARTIALLY_CONFIRMED, and payment is not blocking (latest payment not PENDING or FAILED; if there are no payment rows yet, booking must not still be PENDING). If payment is pending or failed, returns a warning with a specific message and no booking data.',
   })
   @ApiParam({
     name: 'bookingIdOrCode',
