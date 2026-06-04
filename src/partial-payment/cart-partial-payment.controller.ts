@@ -29,7 +29,8 @@ export class CartPartialPaymentController {
   @ApiOperation({
     summary: 'Get partial payment rules for a cart',
     description:
-      'Public endpoint (no JWT). Returns partial-payment policy rules from system_config and check-in timing. ' +
+      'Public endpoint (no JWT). Returns partial-payment policy rules from system_config and check-in timing, ' +
+      'including `requiresFullPayment` when check-in is within the full-prepayment window. ' +
       'Does not create a payment quote.\n\n' +
       'Cart session: `sessionToken` query param, or `cartSessionToken` cookie/header from POST /api/cart/add-item.',
   })
@@ -62,7 +63,7 @@ export class CartPartialPaymentController {
           message:
             'Full payment is required. Check-in is in 0 day(s), within the 60-day prepayment window.',
           data: {
-            partialPaymentEnabled: true,
+            partialPaymentEnabled: false,
             requiresFullPayment: true,
             daysUntilCheckIn: 0,
             quoteTtlMinutes: 20,
@@ -96,11 +97,11 @@ export class CartPartialPaymentController {
 
   private buildRulesMessage(data: PartialPaymentOptionsResponseDto): string {
     if (!data.partialPaymentEnabled) {
+      const days = data.daysUntilCheckIn;
+      if (days != null && days <= data.fullPrepaymentDays) {
+        return `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`;
+      }
       return 'Partial payment is disabled. Full payment is required at checkout.';
-    }
-    if (data.requiresFullPayment) {
-      const days = data.daysUntilCheckIn ?? 0;
-      return `Full payment is required. Check-in is in ${days} day(s), within the ${data.fullPrepaymentDays}-day prepayment window.`;
     }
     return `Partial payment is available. A ${data.depositPercent}% deposit is allowed; payment quotes expire in ${data.quoteTtlMinutes} minutes.`;
   }

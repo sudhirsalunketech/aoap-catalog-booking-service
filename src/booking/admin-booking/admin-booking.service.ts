@@ -1714,6 +1714,10 @@ export class AdminBookingService {
   }
 
   private getExistingInvoicePaymentUrl(bookingDetail: any): string | null {
+    // Remaining balance requires a new Stripe session; deposit links are often expired.
+    if (this.bookingInvoiceNeedsPaymentLink(bookingDetail)) {
+      return null;
+    }
     const candidates = [
       bookingDetail?.stripeCheckoutUrl,
       bookingDetail?.paymentUrl,
@@ -1850,13 +1854,17 @@ export class AdminBookingService {
       : '';
     const cartId = bookingDetail?.cartId ? String(bookingDetail.cartId) : '';
     const webBaseUrl = this.config.get<string>('WEB_BASE_URL') || '';
-    const successUrl = webBaseUrl
-      ? `${webBaseUrl.replace(
-          /\/$/,
-          '',
-        )}/booking-confirmation?session_id={CHECKOUT_SESSION_ID}&booking_id=${encodeURIComponent(
-          bookingId,
-        )}`
+    const locale = String(this.config.get<string>('DEFAULT_LOCALE') || 'en')
+      .trim()
+      .replace(/^\/+|\/+$/g, '');
+    const base = webBaseUrl ? webBaseUrl.replace(/\/$/, '') : '';
+    const hasLocalePath = base
+      ? new RegExp(`/${locale}(/|$)`).test(base)
+      : false;
+    const prefix = hasLocalePath ? '' : `/${locale}`;
+    const encodedId = encodeURIComponent(bookingId);
+    const successUrl = base
+      ? `${base}${prefix}/booking-confirmation?session_id={CHECKOUT_SESSION_ID}&booking_id=${encodedId}&bookingId=${encodedId}`
       : undefined;
     const cancelUrl = webBaseUrl
       ? `${webBaseUrl.replace(
@@ -2104,12 +2112,7 @@ export class AdminBookingService {
       });
 
     // Send admin notification using shared booking email template (same pattern as contact/newsletter services)
-    this.sendAdminBookingNotification(
-      bookingDetail,
-      guest,
-      effectiveInvoiceAttachmentUrl,
-      effectiveInvoiceFilename,
-    ).catch((error) => {
+    this.sendAdminBookingNotification(bookingDetail, guest).catch((error) => {
       this.logger.error(
         'Failed to send admin booking notification',
         error instanceof Error ? error.stack : String(error),
@@ -2528,8 +2531,6 @@ export class AdminBookingService {
   private async sendAdminBookingNotification(
     bookingDetail: any,
     guest: Guest,
-    invoiceAttachmentUrl?: string,
-    invoiceFilename?: string,
   ): Promise<void> {
     if (this.notificationServiceUrl) {
       try {
@@ -2560,17 +2561,7 @@ export class AdminBookingService {
             },
             withGeneralTemplate: false,
             sendNotificationTo: NotificationSendTypeEnum.ADMIN,
-            attachments: invoiceAttachmentUrl
-              ? [
-                  {
-                    filename:
-                      invoiceFilename ||
-                      `INV-${bookingDetail.bookingCode || bookingDetail.bookingId}.pdf`,
-                    url: invoiceAttachmentUrl,
-                    contentType: 'application/pdf',
-                  },
-                ]
-              : [],
+            attachments: [],
           },
           {
             timeout: 10000,
@@ -2984,7 +2975,10 @@ export class AdminBookingService {
    * Generates invoice PDF for a booking code and upserts private S3 (INV-{bookingCode}.pdf).
    * Used by payment confirmation emails and guest download before stored copy exists.
    */
-  async generateBookingInvoiceTempByCode(bookingCode: string): Promise<{
+  async generateBookingInvoiceTempByCode(
+    bookingCode: string,
+    paymentUrl?: string | null,
+  ): Promise<{
     buffer: Buffer;
     filename: string;
     contentType: string;
@@ -3018,6 +3012,7 @@ export class AdminBookingService {
     const pdfBuffer = await this.generateBookingInvoicePdf(
       bookingDetail,
       guest,
+      paymentUrl,
     );
     const { invoiceFilename } = await this.putBookingInvoicePdfOnS3(
       bookingDetail,

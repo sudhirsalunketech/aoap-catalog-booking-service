@@ -290,6 +290,20 @@ export function isBookingPartiallyPaid(
   return totals.totalPaid > 0.5 && totals.balanceDue > 0.5;
 }
 
+/** Guest completed final payment after an earlier deposit/partial payment. */
+export function isBookingFullyPaidAfterPartial(
+  totals: BookingPaymentTotals,
+  bookingDetail?: { payments?: BookingPaymentRecord[] },
+): boolean {
+  if (totals.balanceDue > 0.5) return false;
+  const priorPaid = Math.max(
+    0,
+    Math.round((totals.totalPaid - totals.paidThisSession) * 100) / 100,
+  );
+  if (priorPaid > 0.5) return true;
+  return getCompletedBookingPayments(bookingDetail || {}).length > 1;
+}
+
 export function isBookingUnpaidPending(
   bookingDetail: any,
   amountPaidThisSession?: number,
@@ -313,6 +327,7 @@ export function buildBookingEmailPaymentTotalsHtml(options: {
     border: string;
     textDark: string;
     orange: string;
+    green?: string;
     textMuted?: string;
     supportBg?: string;
   };
@@ -327,6 +342,8 @@ export function buildBookingEmailPaymentTotalsHtml(options: {
     styles,
   } = options;
   const { border, textDark, orange } = styles;
+  const green = styles.green || '#10B981';
+  const paidInFullBg = '#ecfdf5';
   const textMuted = styles.textMuted || '#6b7280';
   const supportBg = styles.supportBg || '#fff7ed';
 
@@ -356,13 +373,100 @@ export function buildBookingEmailPaymentTotalsHtml(options: {
   };
 
   if (!isPartialPayment) {
-    return `<div style="border:1px solid ${border}; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#fff;">
+    const paidAfterPartial = isBookingFullyPaidAfterPartial(
+      totals,
+      bookingDetail,
+    );
+
+    if (!paidAfterPartial) {
+      return `<div style="border:1px solid ${border}; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#fff;">
       <p style="margin:0 0 4px 0; font-size:9px; letter-spacing:0.14em; color:${textMuted}; text-transform:uppercase;">Payment details</p>
       <p style="margin:0 0 12px 0; font-size:12px; color:${textMuted}; line-height:1.45;">Paid in full — no balance remaining.</p>
       <table role="presentation" style="width:100%; border-collapse:collapse;">
         ${amountRow('Total charged', 'Full amount for your booking', formatMoney(bookingTotal), true)}
       </table>
     </div>`;
+    }
+
+    const priorPaid = Math.max(
+      0,
+      Math.round((totals.totalPaid - totals.paidThisSession) * 100) / 100,
+    );
+    const finalPaymentHint = partialPaymentDate
+      ? `Final payment received on ${partialPaymentDate}`
+      : 'Final payment toward your booking';
+    const completed = getCompletedBookingPayments(bookingDetail || {}).sort(
+      (a, b) => {
+        const ta = new Date(a.paidAt ?? a.createdAt ?? 0).getTime();
+        const tb = new Date(b.paidAt ?? b.createdAt ?? 0).getTime();
+        return ta - tb;
+      },
+    );
+    const historyRows = completed
+      .map((p, idx) => {
+        const pay = p as {
+          paidAt?: string | Date;
+          createdAt?: string | Date;
+          paymentMethod?: string;
+        };
+        const raw = pay.paidAt ?? pay.createdAt;
+        const dateLabel = raw
+          ? new Date(raw).toLocaleDateString('en-US', {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+              timeZone: 'America/Chicago',
+            })
+          : 'Date not recorded';
+        const method = String(
+          (p as { paymentMethod?: string }).paymentMethod || '',
+        ).trim();
+        return amountRow(
+          dateLabel,
+          method ? `Payment ${idx + 1} · ${method}` : `Payment ${idx + 1}`,
+          formatMoney(Number(p.amount || 0)),
+        );
+      })
+      .join('');
+    const historyHtml =
+      historyRows.length > 0
+        ? `<p style="margin:14px 0 6px 0; font-size:9px; letter-spacing:0.12em; color:${textMuted}; text-transform:uppercase;">Payment history</p>
+         <table role="presentation" style="width:100%; border-collapse:collapse;">${historyRows}</table>`
+        : '';
+
+    return `<div style="border:1px solid ${border}; border-radius:8px; padding:14px 16px; margin-bottom:18px; background:#fff;">
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:10px;">
+      <tr>
+        <td style="vertical-align:top;">
+          <p style="margin:0 0 4px 0; font-size:9px; letter-spacing:0.14em; color:${textMuted}; text-transform:uppercase;">Payment details</p>
+          <p style="margin:0; font-size:12px; color:${textMuted}; line-height:1.45;">Paid in full — no balance remaining. Your booking is fully confirmed.</p>
+        </td>
+        <td style="text-align:right; vertical-align:top; white-space:nowrap;">
+          <span style="display:inline-block; background:${paidInFullBg}; color:${green}; font-size:10px; font-weight:700; letter-spacing:0.06em; padding:5px 10px; border-radius:999px; text-transform:uppercase;">Paid in full</span>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin:12px 0 4px 0;">
+      <tr><td style="padding:0 0 6px 0; font-size:11px; color:${textMuted};">100% paid · booking fully confirmed</td></tr>
+      <tr><td style="padding:0;"><div style="background:#e5e7eb; border-radius:999px; height:8px; overflow:hidden;"><div style="background:${green}; width:100%; height:8px; border-radius:999px;"></div></div></td></tr>
+    </table>
+    <table role="presentation" style="width:100%; border-collapse:collapse;">
+      ${amountRow('Full booking total', 'Total cost for your stay (fees & taxes included)', formatMoney(totals.bookingTotal))}
+      ${priorPaid > 0.5 ? amountRow('Earlier payments', 'Previously applied to this booking', formatMoney(priorPaid)) : ''}
+      ${amountRow('Final payment received', finalPaymentHint, formatMoney(totals.paidThisSession))}
+      ${amountRow('Total paid', '100% of booking total', formatMoney(totals.totalPaid), false, true)}
+    </table>
+    ${historyHtml}
+    <table role="presentation" style="width:100%; border-collapse:collapse; margin-top:12px; border-top:2px solid ${border};">
+      <tr>
+        <td style="padding:14px 0 0 0; vertical-align:top;">
+          <span style="font-size:16px; font-weight:700; color:${green}; letter-spacing:-0.02em;">Total charged</span><br/>
+          <span style="font-size:11px; color:${textMuted}; line-height:1.4;">Full amount for your booking</span>
+        </td>
+        <td style="padding:14px 0 0 0; text-align:right; vertical-align:top; font-size:22px; font-weight:700; color:${green}; letter-spacing:-0.02em; white-space:nowrap;">${formatMoney(bookingTotal)}</td>
+      </tr>
+    </table>
+  </div>`;
   }
 
   const priorPaid = Math.max(
