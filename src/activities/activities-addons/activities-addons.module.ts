@@ -1,6 +1,4 @@
-import {
-  ActivitiesModule as DataActivitiesModule,
-} from '@aoap/aoap-data-layer';
+import { ActivitiesModule as DataActivitiesModule } from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
 import { ActivitiesAddonsController } from './activities-addons.controller';
 import { ActivitiesAddonsService } from './activities-addons.service';
