@@ -1,4 +1,7 @@
 import {
+  CatalogDetailApiResponseDto,
+  CATALOG_DETAIL_NOT_FOUND_EXAMPLE,
+  CATALOG_DETAIL_SUCCESS_EXAMPLE,
   CreateProductDto,
   FindProductUnitsDto,
   ProductCatalogMaster,
@@ -220,8 +223,36 @@ export class ProductCatalogController {
   }
 
   @Get('detail/:id')
-  @ApiOperation({ summary: 'Get catalog product details' })
-  async getProductDetail(@Param('id') id: number) {
+  @ApiOperation({
+    summary: 'Get catalog product details',
+    description:
+      'Returns catalog detail wrapped in `{ status, message, data }`. ' +
+      'When the product ID is missing or invalid, or no active catalog exists for that ID, `status` is false and `data` is null.',
+  })
+  @ApiParam({
+    name: 'id',
+    type: Number,
+    description: 'Catalog product ID',
+    example: 101,
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Catalog detail envelope',
+    type: CatalogDetailApiResponseDto,
+    examples: {
+      success: {
+        summary: 'Catalog found',
+        value: CATALOG_DETAIL_SUCCESS_EXAMPLE,
+      },
+      notFound: {
+        summary: 'Catalog not found',
+        value: CATALOG_DETAIL_NOT_FOUND_EXAMPLE,
+      },
+    },
+  })
+  async getProductDetail(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<CatalogDetailApiResponseDto> {
     return this.catalogService.getProductDetail(id);
   }
 

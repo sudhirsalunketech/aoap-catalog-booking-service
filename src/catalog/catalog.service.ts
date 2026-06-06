@@ -205,11 +205,27 @@ export class ProductCatalogService {
   }
 
   async getProductDetail(productId: number) {
+    if (!Number.isFinite(productId) || productId <= 0) {
+      this.logger.warn('Invalid product ID for catalog detail', this.context, {
+        productId,
+      });
+      return {
+        status: false,
+        message:
+          'Invalid product ID. Please provide a valid numeric catalog ID.',
+        data: null,
+      };
+    }
+
     this.logger.log('Fetching product detail', this.context, { productId });
     const product = await this.productCatalogRepo.findProductDetails(productId);
     if (!product) {
       this.logger.warn(`Product ${productId} not found`, this.context);
-      return null;
+      return {
+        status: false,
+        message: `Catalog details not found for product ID ${productId}. Please verify the ID is correct.`,
+        data: null,
+      };
     }
     const cleaned = this.cleanProductOutput([product])[0];
     this.logger.log(
@@ -217,7 +233,11 @@ export class ProductCatalogService {
       this.context,
       cleaned,
     );
-    return cleaned;
+    return {
+      status: true,
+      message: 'Catalog details fetched successfully.',
+      data: cleaned,
+    };
   }
 
   /** Create product
