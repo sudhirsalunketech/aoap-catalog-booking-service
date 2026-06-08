@@ -6,6 +6,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
+import { Response } from 'express';
 
 @Injectable()
 export class CampaignsSubmissionsService {
@@ -37,7 +38,10 @@ export class CampaignsSubmissionsService {
     };
   }
 
-  async createCampaignsSubmissions(dto: CreateCampaignsSubmissionsDto) {
+  async createCampaignsSubmissions(
+    dto: CreateCampaignsSubmissionsDto,
+    res: Response,
+  ) {
     this.logger.log('Creating campaigns...', this.context, dto);
 
     const result =
@@ -46,6 +50,8 @@ export class CampaignsSubmissionsService {
     this.logger.log('Created campaign successfully', this.context, {
       result,
     });
+
+    this.setCampaignsSessionsCookie(res, result.campaignSubmissionId);
 
     return {
       success: true,
@@ -57,6 +63,7 @@ export class CampaignsSubmissionsService {
   async updateCampaignsSubmissions(
     campaignSubmissionsId: string,
     dto: UpdateCampaignsSubmissionsDto,
+    res: Response,
   ) {
     this.logger.log('Updating campaigns...', this.context, {
       campaignSubmissionsId,
@@ -72,6 +79,8 @@ export class CampaignsSubmissionsService {
     this.logger.log('Updated campaign successfully', this.context, {
       result,
     });
+
+    this.setCampaignsSessionsCookie(res, result.campaignSubmissionId);
 
     return {
       success: true,
@@ -99,5 +108,18 @@ export class CampaignsSubmissionsService {
       message: 'Deleted campaign successfully',
       data: result,
     };
+  }
+
+  // ========== Helpers functions ==========
+
+  setCampaignsSessionsCookie(res: Response, campaignSubmissionId: string) {
+    // Set session token as cookie (30 days expiry, same as cart expiration)
+    res.cookie('campaignSubmissionId', campaignSubmissionId, {
+      httpOnly: true, // Prevents XSS attacks
+      secure: process.env.NODE_ENV === 'production', // HTTPS only in production
+      sameSite: 'strict', // Prevents CSRF attacks
+      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days (matches cart expiration)
+      path: '/', // Available for all routes
+    });
   }
 }
