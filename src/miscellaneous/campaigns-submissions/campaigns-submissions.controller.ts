@@ -6,6 +6,7 @@ import {
   Param,
   Post,
   Put,
+  Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -15,9 +16,10 @@ import {
 } from '@aoap/aoap-data-layer';
 
 import { CampaignsSubmissionsService } from './campaigns-submissions.service';
+import { type Response } from 'express';
 
 @ApiTags('Campaigns Submissions')
-@Controller('campaigns-submissions')
+@Controller('campaigns/submissions')
 export class CampaignsSubmissionsController {
   constructor(
     private readonly campaignsSubmissionsService: CampaignsSubmissionsService,
@@ -33,9 +35,13 @@ export class CampaignsSubmissionsController {
   }
 
   @Post()
-  async createCampaignsSubmissions(dto: CreateCampaignsSubmissionsDto) {
+  async createCampaignsSubmissions(
+    @Body() dto: CreateCampaignsSubmissionsDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     return await this.campaignsSubmissionsService.createCampaignsSubmissions(
       dto,
+      res,
     );
   }
 
@@ -43,10 +49,12 @@ export class CampaignsSubmissionsController {
   async updateCampaignsSubmissions(
     @Param('campaignSubmissionsId') campaignSubmissionsId: string,
     @Body() dto: UpdateCampaignsSubmissionsDto,
+    @Res({ passthrough: true }) res: Response,
   ) {
     return await this.campaignsSubmissionsService.updateCampaignsSubmissions(
       campaignSubmissionsId,
       dto,
+      res,
     );
   }
 

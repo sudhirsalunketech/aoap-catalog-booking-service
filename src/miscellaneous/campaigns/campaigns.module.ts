@@ -6,10 +6,11 @@ import {
 
 import { CampaignsController } from './campaigns.controller';
 import { CampaignsService } from './campaigns.service';
+import { CampaignsCookieGuard } from './campaigns.guard';
 
 @Module({
   imports: [DataMiscellaneousModule, WinstonLoggingModule],
   controllers: [CampaignsController],
-  providers: [CampaignsService],
+  providers: [CampaignsService, CampaignsCookieGuard],
 })
 export class CampaignsModule {}

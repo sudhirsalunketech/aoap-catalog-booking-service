@@ -7,6 +7,7 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   CreateCampaignsDto,
@@ -16,11 +17,18 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 
 import { CampaignsService } from './campaigns.service';
+import { CampaignsCookieGuard } from './campaigns.guard';
 
 @ApiTags('Campaigns')
 @Controller('campaigns')
 export class CampaignsController {
   constructor(private readonly campaignsService: CampaignsService) {}
+
+  @UseGuards(CampaignsCookieGuard)
+  @Get('check')
+  checkCampaigns() {
+    return this.campaignsService.checkCampaigns();
+  }
 
   @Get()
   async findAllCampaigns(@Query() dto: FindAllCampaignsDto) {

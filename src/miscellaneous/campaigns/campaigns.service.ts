@@ -16,6 +16,13 @@ export class CampaignsService {
     private readonly logger: WinstonLogger,
   ) {}
 
+  checkCampaigns() {
+    return {
+      success: true,
+      message: 'Campaign session is valid',
+    };
+  }
+
   async findAllCampaigns(dto: FindAllCampaignsDto) {
     this.logger.log('Fetching all campaigns...', this.context, dto);
 
