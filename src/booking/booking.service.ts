@@ -453,35 +453,15 @@ export class BookingService {
     }
 
     const paymentCompleted =
-      String(result.status || '').toUpperCase() === PaymentStatusEnum.COMPLETED;
+      String(result.status || '').toUpperCase() ===
+      String(PaymentStatusEnum.COMPLETED).toUpperCase();
     const fullyPaid = Number(result.remainingBalance || 0) <= 0.5;
 
-    if (paymentCompleted && fullyPaid && result.bookingId) {
+    if (paymentCompleted && result.bookingId) {
       try {
         const bookingDetail = await this.bookingsRepo.getBookingDetail(
           String(result.bookingId),
         );
-        const guestEmail =
-          bookingDetail?.guest?.email ||
-          (bookingDetail as { guestEmail?: string })?.guestEmail ||
-          '';
-        const guestName = resolveGuestNameFromBookingDetail(
-          bookingDetail as BookingDetailLike,
-          guestEmail,
-        );
-
-        sendBookingSlackNotificationInBackground({
-          config: this.config,
-          logger: this.logger,
-          context: this.context,
-          bookingDetail: bookingDetail as BookingDetailLike,
-          guestEmail,
-          guestName,
-          logContext: {
-            source: 'processPayment',
-            bookingCode: dto.bookingCode,
-          },
-        });
 
         if (bookingDetail?.cartId) {
           void this.cartRepo
@@ -510,15 +490,35 @@ export class BookingService {
               );
             });
         }
+
+        if (fullyPaid) {
+          const guestEmail =
+            bookingDetail?.guest?.email ||
+            (bookingDetail as { guestEmail?: string })?.guestEmail ||
+            '';
+          const guestName = resolveGuestNameFromBookingDetail(
+            bookingDetail as BookingDetailLike,
+            guestEmail,
+          );
+
+          sendBookingSlackNotificationInBackground({
+            config: this.config,
+            logger: this.logger,
+            context: this.context,
+            bookingDetail: bookingDetail as BookingDetailLike,
+            guestEmail,
+            guestName,
+            logContext: {
+              source: 'processPayment',
+              bookingCode: dto.bookingCode,
+            },
+          });
+        }
       } catch (error) {
-        this.logger.warn(
-          'Could not load booking for Slack notification after payment',
-          this.context,
-          {
-            bookingId: result.bookingId,
-            error: error instanceof Error ? error.message : String(error),
-          },
-        );
+        this.logger.warn('Could not load booking after payment', this.context, {
+          bookingId: result.bookingId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
 
@@ -619,7 +619,12 @@ export class BookingService {
       };
     }
 
-    if (detail.status !== 'CONFIRMED') {
+    const statusUpper = String(detail.status ?? '').toUpperCase();
+    const isConfirmationEligible = [
+      BookingStatusEnum.CONFIRMED,
+      BookingStatusEnum.PARTIALLY_CONFIRMED,
+    ].includes(statusUpper as BookingStatusEnum);
+    if (!isConfirmationEligible) {
       return {
         status: 'warning',
         message: 'No such booking details available',

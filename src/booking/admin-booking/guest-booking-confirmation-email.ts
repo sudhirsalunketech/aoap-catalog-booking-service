@@ -17,6 +17,7 @@ import {
   buildBookingEmailPaymentTotalsHtml,
   formatPolicyTimeForBookingEmail,
   formatUnitGuestBreakdownForEmail,
+  isBookingFullyPaidAfterPartial,
   isBookingPartiallyPaid,
   isBookingUnpaidPending,
   resolveBookingPaymentTotals,
@@ -471,26 +472,38 @@ export function buildGuestBookingConfirmationEmailHtml(
                 </table>`
       : '';
 
+  const paidAfterPartial =
+    !isPartialPayment && !isUnpaidPending
+      ? isBookingFullyPaidAfterPartial(paymentTotals, bookingDetail)
+      : false;
   const statusLabel = isPartialPayment
     ? 'Partial Payment Received'
     : isUnpaidPending
       ? 'Payment Pending'
-      : 'Booking Confirmed';
+      : paidAfterPartial
+        ? 'Fully paid'
+        : 'Booking Confirmed';
   const topKicker = isPartialPayment
     ? 'Partial payment received'
     : isUnpaidPending
       ? 'Payment required'
-      : 'Booking confirmation';
+      : paidAfterPartial
+        ? 'Final payment received · booking confirmed'
+        : 'Booking confirmation';
   const titleMain = isPartialPayment
     ? 'Complete your'
     : isUnpaidPending
       ? 'Complete payment'
-      : 'Your adventure';
+      : paidAfterPartial
+        ? 'Payment complete'
+        : 'Your adventure';
   const titleAccent = isPartialPayment
     ? 'remaining payment.'
     : isUnpaidPending
       ? 'to book your stay.'
-      : 'confirmed.';
+      : paidAfterPartial
+        ? '· fully confirmed.'
+        : 'confirmed.';
   const introText = isPartialPayment
     ? `Hello ${esc(firstName)}, thank you — we received your partial payment of ${moneyInvoice(
         paymentTotals.paidThisSession,
@@ -499,35 +512,42 @@ export function buildGuestBookingConfirmationEmailHtml(
       )} to fully confirm your stay at America's Outdoor Adventure Park.`
     : isUnpaidPending
       ? `Hello ${esc(firstName)}, one step left - complete your payment to confirm your stay at America's Outdoor Adventure Park.`
-      : `Hello ${esc(firstName)}, you're all set. We've reserved your stay at America's Outdoor Adventure Park and can't wait to host you.`;
-  const partialPaymentRecordDate = isPartialPayment
-    ? (() => {
-        const completed = Array.isArray(bookingDetail?.payments)
-          ? bookingDetail.payments.filter(
-              (p: { status?: string; isActive?: boolean }) =>
-                String(p?.status || '').toUpperCase() === 'COMPLETED' &&
-                p?.isActive !== false,
-            )
-          : [];
-        let latest: Date | null = null;
-        for (const p of completed) {
-          const raw =
-            (p as { paidAt?: string; createdAt?: string }).paidAt ??
-            (p as { createdAt?: string }).createdAt;
-          if (!raw) continue;
-          const d = new Date(raw);
-          if (!latest || d > latest) latest = d;
-        }
-        return latest
-          ? latest.toLocaleDateString('en-US', {
-              month: 'long',
-              day: 'numeric',
-              year: 'numeric',
-              timeZone: 'America/Chicago',
-            })
-          : null;
-      })()
-    : null;
+      : paidAfterPartial
+        ? `Hello ${esc(firstName)}, thank you — we received your final payment of ${moneyInvoice(
+            paymentTotals.paidThisSession,
+          )}. Your booking is now fully paid (${moneyInvoice(
+            paymentTotals.bookingTotal,
+          )}) and confirmed. We can't wait to host you at America's Outdoor Adventure Park.`
+        : `Hello ${esc(firstName)}, you're all set. We've reserved your stay at America's Outdoor Adventure Park and can't wait to host you.`;
+  const partialPaymentRecordDate =
+    isPartialPayment || paidAfterPartial
+      ? (() => {
+          const completed = Array.isArray(bookingDetail?.payments)
+            ? bookingDetail.payments.filter(
+                (p: { status?: string; isActive?: boolean }) =>
+                  String(p?.status || '').toUpperCase() === 'COMPLETED' &&
+                  p?.isActive !== false,
+              )
+            : [];
+          let latest: Date | null = null;
+          for (const p of completed) {
+            const raw =
+              (p as { paidAt?: string; createdAt?: string }).paidAt ??
+              (p as { createdAt?: string }).createdAt;
+            if (!raw) continue;
+            const d = new Date(raw);
+            if (!latest || d > latest) latest = d;
+          }
+          return latest
+            ? latest.toLocaleDateString('en-US', {
+                month: 'long',
+                day: 'numeric',
+                year: 'numeric',
+                timeZone: 'America/Chicago',
+              })
+            : null;
+        })()
+      : null;
   const mailPaymentTotalsHtml = buildBookingEmailPaymentTotalsHtml({
     isPartialPayment,
     totals: paymentTotals,
@@ -539,6 +559,7 @@ export function buildGuestBookingConfirmationEmailHtml(
       border: mailBorder,
       textDark: mailTextDark,
       orange: mailOrange,
+      green: mailGreen,
       textMuted: mailTextMuted,
       supportBg: mailSupportBg,
     },
@@ -558,7 +579,9 @@ export function buildGuestBookingConfirmationEmailHtml(
     ? 'Partial payment received'
     : isUnpaidPending
       ? 'Payment pending'
-      : 'Booking confirmed';
+      : paidAfterPartial
+        ? 'Booking fully paid'
+        : 'Booking confirmed';
 
   return `
         <html>

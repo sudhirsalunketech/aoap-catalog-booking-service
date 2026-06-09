@@ -2,8 +2,11 @@ import { BadRequestException } from '@nestjs/common';
 import { Request } from 'express';
 
 /**
- * Cart session from `cartSessionToken` httpOnly cookie (set by POST /api/cart/add-item),
- * or `cartSessionToken` request header for server-side / scripted clients.
+ * Cart session from any of:
+ * - `cartSessionToken` httpOnly cookie (POST /api/cart/add-item)
+ * - `cartSessionToken` request header
+ * - `sessionToken` query param (GET)
+ * - `sessionToken` request body (POST calculate-payment)
  */
 export function getCartSessionTokenFromRequest(req: Request): string {
   const fromCookie = req.cookies?.cartSessionToken;
@@ -14,10 +17,23 @@ export function getCartSessionTokenFromRequest(req: Request): string {
       : Array.isArray(headerVal)
         ? headerVal[0]
         : undefined;
-  const token = fromCookie || fromHeader;
+  const queryVal = req.query?.sessionToken;
+  const fromQuery =
+    typeof queryVal === 'string'
+      ? queryVal
+      : Array.isArray(queryVal)
+        ? queryVal[0]
+        : undefined;
+  const bodyToken =
+    req.body &&
+    typeof req.body === 'object' &&
+    typeof req.body.sessionToken === 'string'
+      ? req.body.sessionToken
+      : undefined;
+  const token = fromCookie || fromHeader || fromQuery || bodyToken;
   if (!token || typeof token !== 'string') {
     throw new BadRequestException(
-      'Cart session token is required via cartSessionToken cookie or cartSessionToken header.',
+      'Cart session token is required via cartSessionToken cookie, cartSessionToken header, sessionToken query param, or sessionToken in request body.',
     );
   }
   return token;

@@ -1087,17 +1087,25 @@ export class AdminBookingController {
     description:
       'Builds invoice INV-{bookingCode}, upserts private S3 (invoices/{env}/INV-{bookingCode}.pdf), and streams the PDF.',
   })
+  @ApiQuery({
+    name: 'paymentUrl',
+    required: false,
+    description:
+      'Stripe checkout URL to embed in the invoice. When set, avoids creating a second session (which would expire the link used in the confirmation email).',
+  })
   @ApiResponse({
     status: 200,
     description: 'Temporary invoice PDF stream',
   })
   async downloadTempInvoice(
     @Param('bookingCode') bookingCode: string,
+    @Query('paymentUrl') paymentUrl: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
     const result =
       await this.adminBookingService.generateBookingInvoiceTempByCode(
         bookingCode,
+        paymentUrl,
       );
     res.setHeader('Content-Type', result.contentType);
     res.setHeader(
