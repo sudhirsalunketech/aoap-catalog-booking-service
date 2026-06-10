@@ -60,7 +60,7 @@ export class CampaignsSubmissionsService {
 
       // Check if the submission ids is present
       if (!submissionIds || (submissionIds && submissionIds?.length <= 0)) {
-        await this.createCampaignsSubmissions(
+        return await this.createCampaignsSubmissions(
           {
             campaignId: dto.campaignId,
             email: dto.email,
@@ -91,7 +91,7 @@ export class CampaignsSubmissionsService {
       );
 
       if (existingSubmission) {
-        await this.updateCampaignsSubmissions(
+        return await this.updateCampaignsSubmissions(
           existingSubmission.campaignSubmissionId,
           {
             email: dto.email,
@@ -106,7 +106,7 @@ export class CampaignsSubmissionsService {
           res,
         );
       } else {
-        await this.createCampaignsSubmissions(
+        return await this.createCampaignsSubmissions(
           {
             campaignId: dto.campaignId,
             email: dto.email,
@@ -121,7 +121,7 @@ export class CampaignsSubmissionsService {
     }
 
     //create new submission
-    await this.createCampaignsSubmissions(
+    return await this.createCampaignsSubmissions(
       {
         campaignId: dto.campaignId,
         email: dto.email,
