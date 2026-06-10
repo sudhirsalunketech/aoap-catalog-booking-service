@@ -33,6 +33,20 @@ import {
 } from '@/common/notifications/booking-slack-notification.helper';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import { AdminBookingService } from './admin-booking/admin-booking.service';
+
+export type BookingConfirmationDetailsResponse =
+  | {
+      status: 'success' | 'warning';
+      message?: string;
+      paymentType: 'partial' | 'full';
+      paymentUrl: string | null;
+      data: BookingDetailDto;
+    }
+  | {
+      status: 'warning';
+      message: string;
+    };
 
 @Injectable()
 export class BookingService {
@@ -46,6 +60,7 @@ export class BookingService {
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
     private readonly activitiesRepo: ActivitiesRepo,
+    private readonly adminBookingService: AdminBookingService,
   ) {}
 
   async getAdminBookings(filters: BookingListFilterDto) {
@@ -550,13 +565,26 @@ export class BookingService {
   }
 
   /**
-   * Blocks confirmation details when payment is not settled: latest payment
-   * PENDING/FAILED, or no payments yet while booking is still PENDING.
-   * Does not expose booking `data` in those cases.
+   * Message and top-level status based on booking / payment state.
    */
-  private getConfirmationBlockedByPaymentMessage(
-    detail: BookingDetailDto,
-  ): string | null {
+  private resolveConfirmationStatusAndMessage(detail: BookingDetailDto): {
+    responseStatus: 'success' | 'warning';
+    message?: string;
+  } {
+    const bookingStatus = String(detail.status ?? '').toUpperCase();
+
+    if (bookingStatus === BookingStatusEnum.CONFIRMED) {
+      return { responseStatus: 'success' };
+    }
+
+    if (bookingStatus === BookingStatusEnum.PARTIALLY_CONFIRMED) {
+      return {
+        responseStatus: 'success',
+        message:
+          'Partial payment received. Please complete the remaining balance to confirm your booking.',
+      };
+    }
+
     const payments = detail.payments ?? [];
     const sorted = [...payments].sort(
       (a, b) => +new Date(b.createdAt) - +new Date(a.createdAt),
@@ -565,23 +593,83 @@ export class BookingService {
     if (latest) {
       const s = String(latest.status ?? '').toUpperCase();
       if (s === 'PENDING') {
-        return 'Your payment is still pending. Booking confirmation will be available once payment completes successfully.';
+        return {
+          responseStatus: 'warning',
+          message:
+            'Your payment is still pending. Booking confirmation will be available once payment completes successfully.',
+        };
       }
       if (s === 'FAILED') {
-        return 'Payment was unsuccessful. Please complete payment to view your booking confirmation.';
+        return {
+          responseStatus: 'warning',
+          message:
+            'Payment was unsuccessful. Please complete payment to view your booking confirmation.',
+        };
       }
-    } else if (String(detail.status ?? '').toUpperCase() === 'PENDING') {
-      return 'Payment is pending. Please complete payment to confirm your booking.';
     }
-    return null;
+
+    if (bookingStatus === BookingStatusEnum.PENDING) {
+      return {
+        responseStatus: 'warning',
+        message:
+          'Payment is pending. Please complete payment to confirm your booking.',
+      };
+    }
+
+    return { responseStatus: 'success' };
+  }
+
+  private buildConfirmationResponse(params: {
+    responseStatus: 'success' | 'warning';
+    message?: string;
+    paymentType: 'partial' | 'full';
+    paymentUrl: string | null;
+    data: BookingDetailDto;
+  }): BookingConfirmationDetailsResponse {
+    const { responseStatus, message, paymentType, paymentUrl, data } = params;
+    if (message) {
+      return { status: responseStatus, message, paymentType, paymentUrl, data };
+    }
+    return { status: responseStatus, paymentType, paymentUrl, data };
+  }
+
+  private async prepareConfirmationDetail(
+    detail: BookingDetailDto,
+  ): Promise<BookingDetailDto> {
+    const cleanedDetail = removeAuditFields(detail, [
+      'isActive',
+      'createdAt',
+      'updatedAt',
+      'createdBy',
+      'updatedBy',
+    ]) as BookingDetailDto;
+
+    try {
+      cleanedDetail.bookingRequests =
+        await this.bookingRequestsRepo.getSpecialBookingRequestsByBookingId(
+          String(detail.bookingId),
+        );
+    } catch (err) {
+      this.logger.warn(
+        'Could not load booking requests for confirmation details',
+        this.context,
+        { bookingId: detail.bookingId, error: (err as Error)?.message },
+      );
+      cleanedDetail.bookingRequests = [];
+    }
+
+    return cleanedDetail;
+  }
+
+  private async buildConfirmationPaymentFields(
+    detail: BookingDetailDto,
+  ): Promise<{ paymentType: 'partial' | 'full'; paymentUrl: string | null }> {
+    return this.adminBookingService.getConfirmationPaymentInfo(detail);
   }
 
   async getBookingConfirmationDetails(
     bookingIdOrCode: string,
-  ): Promise<
-    | { status: 'success'; data: BookingDetailDto }
-    | { status: 'warning'; message: string }
-  > {
+  ): Promise<BookingConfirmationDetailsResponse> {
     const raw = String(bookingIdOrCode ?? '').trim();
     if (!raw) {
       return {
@@ -611,49 +699,19 @@ export class BookingService {
       };
     }
 
-    const paymentMessage = this.getConfirmationBlockedByPaymentMessage(detail);
-    if (paymentMessage) {
-      return {
-        status: 'warning',
-        message: paymentMessage,
-      };
-    }
+    const cleanedDetail = await this.prepareConfirmationDetail(detail);
+    const { paymentType, paymentUrl } =
+      await this.buildConfirmationPaymentFields(cleanedDetail);
+    const { responseStatus, message } =
+      this.resolveConfirmationStatusAndMessage(detail);
 
-    const statusUpper = String(detail.status ?? '').toUpperCase();
-    const isConfirmationEligible = [
-      BookingStatusEnum.CONFIRMED,
-      BookingStatusEnum.PARTIALLY_CONFIRMED,
-    ].includes(statusUpper as BookingStatusEnum);
-    if (!isConfirmationEligible) {
-      return {
-        status: 'warning',
-        message: 'No such booking details available',
-      };
-    }
-
-    const cleanedDetail = removeAuditFields(detail, [
-      'isActive',
-      'createdAt',
-      'updatedAt',
-      'createdBy',
-      'updatedBy',
-    ]) as BookingDetailDto;
-
-    try {
-      cleanedDetail.bookingRequests =
-        await this.bookingRequestsRepo.getSpecialBookingRequestsByBookingId(
-          String(detail.bookingId),
-        );
-    } catch (err) {
-      this.logger.warn(
-        'Could not load booking requests for confirmation details',
-        this.context,
-        { bookingId: detail.bookingId, error: (err as Error)?.message },
-      );
-      cleanedDetail.bookingRequests = [];
-    }
-
-    return { status: 'success', data: cleanedDetail };
+    return this.buildConfirmationResponse({
+      responseStatus,
+      message,
+      paymentType,
+      paymentUrl,
+      data: cleanedDetail,
+    });
   }
 
   /**

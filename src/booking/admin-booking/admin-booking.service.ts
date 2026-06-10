@@ -57,6 +57,7 @@ import { getEmailTemplateKeywordDefaults } from '../admin-front-desk/email-templ
 import {
   buildAdminBookingPaymentDetailsHtml,
   isBookingPartiallyPaid,
+  resolveBookingPaymentTotals,
 } from './booking-email-shared';
 import { buildGuestBookingConfirmationEmailHtml } from './guest-booking-confirmation-email';
 
@@ -3029,15 +3030,47 @@ export class AdminBookingService {
   }
 
   /**
-   * Stripe checkout URL for the remaining balance on partially paid web bookings.
+   * Payment type and checkout URL for booking confirmation / public detail flows.
+   * paymentUrl is generated when booking status is PARTIALLY_CONFIRMED or payments
+   * show a partial deposit with remaining balance; null when fully paid / CONFIRMED.
+   */
+  async getConfirmationPaymentInfo(bookingDetail: any): Promise<{
+    paymentType: 'partial' | 'full';
+    paymentUrl: string | null;
+  }> {
+    const bookingStatus = String(bookingDetail?.status ?? '').toUpperCase();
+    const isPartiallyConfirmed =
+      bookingStatus === BookingStatusEnum.PARTIALLY_CONFIRMED;
+    const isPartialPaid = isBookingPartiallyPaid(bookingDetail);
+    const isPartial = isPartiallyConfirmed || isPartialPaid;
+    const paymentType = isPartial ? 'partial' : 'full';
+    const { balanceDue } = resolveBookingPaymentTotals(bookingDetail);
+
+    if (balanceDue <= 0.5 || bookingStatus === BookingStatusEnum.CONFIRMED) {
+      return { paymentType: 'full', paymentUrl: null };
+    }
+
+    if (!isPartial) {
+      return { paymentType, paymentUrl: null };
+    }
+
+    const paymentUrl = await this.resolvePartialPaymentUrl(bookingDetail);
+    return { paymentType: 'partial', paymentUrl };
+  }
+
+  /**
+   * Stripe checkout URL for the remaining balance on partially paid bookings.
+   * Uses bookingId checkout (works without cartId) for admin / legacy bookings.
    */
   private async resolvePartialPaymentUrl(
     bookingDetail: any,
   ): Promise<string | null> {
-    if (
-      this.isAdminPanelBooking(bookingDetail) ||
-      !isBookingPartiallyPaid(bookingDetail)
-    ) {
+    const bookingStatus = String(bookingDetail?.status ?? '').toUpperCase();
+    const isPartiallyConfirmed =
+      bookingStatus === BookingStatusEnum.PARTIALLY_CONFIRMED;
+    const isPartialPaid = isBookingPartiallyPaid(bookingDetail);
+
+    if (!isPartiallyConfirmed && !isPartialPaid) {
       return null;
     }
 

@@ -1318,7 +1318,7 @@ export class BookingController {
   @ApiOperation({
     summary: 'Get booking confirmation details by booking ID or code',
     description:
-      'Returns full booking details only when the booking is active, status is CONFIRMED or PARTIALLY_CONFIRMED, and payment is not blocking (latest payment not PENDING or FAILED; if there are no payment rows yet, booking must not still be PENDING). If payment is pending or failed, returns a warning with a specific message and no booking data.',
+      'Returns booking details for active bookings. Response order: status, message (when applicable), paymentType, paymentUrl, data. paymentUrl is a Stripe checkout link when booking status is PARTIALLY_CONFIRMED or partial payment with balance due; null when CONFIRMED / fully paid. status is success for CONFIRMED and PARTIALLY_CONFIRMED; warning when payment is still pending or failed.',
   })
   @ApiParam({
     name: 'bookingIdOrCode',
@@ -1335,22 +1335,41 @@ export class BookingController {
       oneOf: [
         {
           example: {
+            status: 'warning',
+            message:
+              'Payment is pending. Please complete payment to confirm your booking.',
+            paymentType: 'full',
+            paymentUrl: null,
+            data: {
+              bookingId: '5',
+              bookingCode: 'M5F5YJ',
+              status: 'PENDING',
+            },
+          },
+        },
+        {
+          example: {
             status: 'success',
+            message:
+              'Partial payment received. Please complete the remaining balance to confirm your booking.',
+            paymentType: 'partial',
+            paymentUrl: 'https://checkout.stripe.com/c/pay/cs_test_example',
+            data: {
+              bookingId: '123456789',
+              bookingCode: 'A1B2C3',
+              status: 'PARTIALLY_CONFIRMED',
+            },
+          },
+        },
+        {
+          example: {
+            status: 'success',
+            paymentType: 'full',
+            paymentUrl: null,
             data: {
               bookingId: '123456789',
               bookingCode: 'A1B2C3',
               status: 'CONFIRMED',
-              isActive: true,
-              bookingRequests: [
-                {
-                  bookingRequestId: '42',
-                  bookingRequestType: 'SPECIAL',
-                  bookingRequestStatus: 'PENDING',
-                  specialRequestEarlyArrival: true,
-                  specialRequestDietary: false,
-                  bookingRequestMessage: 'Anniversary stay',
-                },
-              ],
             },
           },
         },
@@ -1358,20 +1377,6 @@ export class BookingController {
           example: {
             status: 'warning',
             message: 'No such booking details available',
-          },
-        },
-        {
-          example: {
-            status: 'warning',
-            message:
-              'Your payment is still pending. Booking confirmation will be available once payment completes successfully.',
-          },
-        },
-        {
-          example: {
-            status: 'warning',
-            message:
-              'Payment was unsuccessful. Please complete payment to view your booking confirmation.',
           },
         },
       ],
