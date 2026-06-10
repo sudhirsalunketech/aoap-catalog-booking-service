@@ -1,12 +1,15 @@
 import {
+  CampaignsRepo,
   CampaignsSubmissionsRepo,
   CreateCampaignsSubmissionsDto,
+  CreateOrUpdateCampaignsSubmissionsDto,
   FindAllCampaignSubmissionsDto,
   UpdateCampaignsSubmissionsDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
-import { Response } from 'express';
+import type { Request, Response } from 'express';
+import { CAMPAIGN_COOKIE_KEY } from '../constants';
 
 @Injectable()
 export class CampaignsSubmissionsService {
@@ -14,6 +17,7 @@ export class CampaignsSubmissionsService {
 
   constructor(
     private readonly campaignsSubmissionsRepo: CampaignsSubmissionsRepo,
+    private readonly campaignsRepo: CampaignsRepo,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -38,8 +42,101 @@ export class CampaignsSubmissionsService {
     };
   }
 
+  async createOrUpdateCampaignsSubmissions(
+    dto: CreateOrUpdateCampaignsSubmissionsDto,
+    req: Request,
+    res: Response,
+  ) {
+    const cookieSubmissionIds: string[] | undefined =
+      req.cookies[CAMPAIGN_COOKIE_KEY];
+    if (cookieSubmissionIds) {
+      // Now get the valid submission ids
+      const submissionIds: string[] = [];
+      for (const submissionId of cookieSubmissionIds) {
+        if (Number.isInteger(Number(submissionId))) {
+          submissionIds.push(submissionId);
+        }
+      }
+
+      // Check if the submission ids is present
+      if (!submissionIds || (submissionIds && submissionIds?.length <= 0)) {
+        await this.createCampaignsSubmissions(
+          {
+            campaignId: dto.campaignId,
+            email: dto.email,
+            phoneNo: dto.phoneNo,
+            currentStepId: dto.currentStepId,
+            smsConsent: dto.smsConsent,
+          },
+          req,
+          res,
+        );
+      }
+
+      this.logger.log('Campaign submission ids: ', this.context, {
+        submissionIds,
+      });
+
+      // Get all the submissions for that campaignId
+      const result =
+        await this.campaignsSubmissionsRepo.findAllCampaignsSubmissions({
+          campaignIds: [dto.campaignId],
+          campaignSubmissionIds: submissionIds,
+        });
+
+      const submissions = result.data || [];
+
+      const existingSubmission = submissions.find(
+        (submission) => submission.campaignId === dto.campaignId,
+      );
+
+      if (existingSubmission) {
+        await this.updateCampaignsSubmissions(
+          existingSubmission.campaignSubmissionId,
+          {
+            email: dto.email,
+            phoneNo: dto.phoneNo,
+            smsConsent: dto.smsConsent,
+            currentStepId: dto.currentStepId,
+            isEmailSync: dto.isEmailSync,
+            isPhoneSync: dto.isPhoneSync,
+            isActive: dto.isActive,
+          },
+          req,
+          res,
+        );
+      } else {
+        await this.createCampaignsSubmissions(
+          {
+            campaignId: dto.campaignId,
+            email: dto.email,
+            phoneNo: dto.phoneNo,
+            currentStepId: dto.currentStepId,
+            smsConsent: dto.smsConsent,
+          },
+          req,
+          res,
+        );
+      }
+    }
+
+    //create new submission
+    await this.createCampaignsSubmissions(
+      {
+        campaignId: dto.campaignId,
+        email: dto.email,
+        phoneNo: dto.phoneNo,
+        currentStepId: dto.currentStepId,
+        smsConsent: dto.smsConsent,
+      },
+      req,
+      res,
+    );
+  }
+
   async createCampaignsSubmissions(
     dto: CreateCampaignsSubmissionsDto,
+    req: Request,
     res: Response,
   ) {
     this.logger.log('Creating campaigns...', this.context, dto);
@@ -51,7 +148,16 @@ export class CampaignsSubmissionsService {
       result,
     });
 
-    this.setCampaignsSessionsCookie(res, result.campaignSubmissionId);
+    const campaign = await this.campaignsRepo.findOneCampaignById(
+      dto.campaignId,
+    );
+
+    this.setCampaignsSessionsCookie(
+      req,
+      res,
+      result.campaignSubmissionId,
+      campaign?.dismissResurfaceDays,
+    );
 
     return {
       success: true,
@@ -63,6 +169,7 @@ export class CampaignsSubmissionsService {
   async updateCampaignsSubmissions(
     campaignSubmissionsId: string,
     dto: UpdateCampaignsSubmissionsDto,
+    req: Request,
     res: Response,
   ) {
     this.logger.log('Updating campaigns...', this.context, {
@@ -80,7 +187,7 @@ export class CampaignsSubmissionsService {
       result,
     });
 
-    this.setCampaignsSessionsCookie(res, result.campaignSubmissionId);
+    this.setCampaignsSessionsCookie(req, res, result.campaignSubmissionId);
 
     return {
       success: true,
@@ -112,13 +219,23 @@ export class CampaignsSubmissionsService {
 
   // ========== Helpers functions ==========
 
-  setCampaignsSessionsCookie(res: Response, campaignSubmissionId: string) {
+  setCampaignsSessionsCookie(
+    req: Request,
+    res: Response,
+    newCampaignSubmissionId: string,
+    dismissResurfaceDays?: number,
+  ) {
+    const campaignSubmissionIds = req.cookies[CAMPAIGN_COOKIE_KEY] || [];
+
+    const updatedCampaignSubmissionIds = new Set(campaignSubmissionIds);
+    updatedCampaignSubmissionIds.add(newCampaignSubmissionId);
+
     // Set session token as cookie (30 days expiry, same as cart expiration)
-    res.cookie('campaignSubmissionId', campaignSubmissionId, {
+    res.cookie(CAMPAIGN_COOKIE_KEY, Array.from(updatedCampaignSubmissionIds), {
       httpOnly: true, // Prevents XSS attacks
       secure: process.env.NODE_ENV === 'production', // HTTPS only in production
       sameSite: 'strict', // Prevents CSRF attacks
-      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days (matches cart expiration)
+      maxAge: (dismissResurfaceDays || 30) * 24 * 60 * 60 * 1000, // 30 days (matches cart expiration)
       path: '/', // Available for all routes
     });
   }
