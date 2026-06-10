@@ -5,18 +5,18 @@ import {
   Get,
   Param,
   Post,
-  Put,
+  Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  CreateCampaignsSubmissionsDto,
   FindAllCampaignSubmissionsDto,
-  UpdateCampaignsSubmissionsDto,
+  CreateOrUpdateCampaignsSubmissionsDto,
 } from '@aoap/aoap-data-layer';
+import type { Request, Response } from 'express';
 
 import { CampaignsSubmissionsService } from './campaigns-submissions.service';
-import { type Response } from 'express';
 
 @ApiTags('Campaigns Submissions')
 @Controller('campaigns/submissions')
@@ -27,7 +27,7 @@ export class CampaignsSubmissionsController {
 
   @Get()
   async findAllCampaignsSubmissions(
-    @Body() dto: FindAllCampaignSubmissionsDto,
+    @Query() dto: FindAllCampaignSubmissionsDto,
   ) {
     return await this.campaignsSubmissionsService.findAllCampaignsSubmissions(
       dto,
@@ -35,25 +35,14 @@ export class CampaignsSubmissionsController {
   }
 
   @Post()
-  async createCampaignsSubmissions(
-    @Body() dto: CreateCampaignsSubmissionsDto,
+  async createOrUpdateCampaignSubmissions(
+    @Body() dto: CreateOrUpdateCampaignsSubmissionsDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return await this.campaignsSubmissionsService.createCampaignsSubmissions(
+    return await this.campaignsSubmissionsService.createOrUpdateCampaignsSubmissions(
       dto,
-      res,
-    );
-  }
-
-  @Put(':campaignSubmissionsId')
-  async updateCampaignsSubmissions(
-    @Param('campaignSubmissionsId') campaignSubmissionsId: string,
-    @Body() dto: UpdateCampaignsSubmissionsDto,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    return await this.campaignsSubmissionsService.updateCampaignsSubmissions(
-      campaignSubmissionsId,
-      dto,
+      req,
       res,
     );
   }

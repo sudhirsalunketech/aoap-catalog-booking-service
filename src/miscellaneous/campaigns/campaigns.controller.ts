@@ -7,27 +7,34 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
+  Req,
+  Res,
+  UploadedFiles,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   CreateCampaignsDto,
   FindAllCampaignsDto,
   UpdateCampaignsDto,
 } from '@aoap/aoap-data-layer';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
 
 import { CampaignsService } from './campaigns.service';
-import { CampaignsCookieGuard } from './campaigns.guard';
+import { FilesInterceptor } from '@nestjs/platform-express';
 
 @ApiTags('Campaigns')
 @Controller('campaigns')
 export class CampaignsController {
   constructor(private readonly campaignsService: CampaignsService) {}
 
-  @UseGuards(CampaignsCookieGuard)
-  @Get('check')
-  checkCampaigns() {
-    return this.campaignsService.checkCampaigns();
+  @Get(':campaignId/check')
+  checkCampaigns(
+    @Req() req: Request,
+    @Res() res: Response,
+    @Param('campaignId') campaignId: string,
+  ) {
+    return this.campaignsService.checkCampaigns(req, res, campaignId);
   }
 
   @Get()
@@ -51,5 +58,12 @@ export class CampaignsController {
   @Delete(':campaignId')
   async deleteCampaigns(@Param('campaignId') campaignId: string) {
     return await this.campaignsService.deleteCampaigns(campaignId);
+  }
+
+  @Post('/upload/images')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FilesInterceptor('images'))
+  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
+    return await this.campaignsService.uploadImages(files);
   }
 }
