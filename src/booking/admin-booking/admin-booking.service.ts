@@ -52,10 +52,17 @@ import axios from 'axios';
 import fs from 'fs';
 import { DeepPartial } from 'typeorm';
 
-import { sendBookingSlackNotificationInBackground } from '@/common/notifications/booking-slack-notification.helper';
+import {
+  resolveCancelledByLabel,
+  sendBookingCancellationSlackNotificationInBackground,
+  sendBookingSlackNotificationInBackground,
+  type BookingDetailLike,
+} from '@/common/notifications/booking-slack-notification.helper';
 import { getEmailTemplateKeywordDefaults } from '../admin-front-desk/email-template-keywords.util';
 import {
+  buildAdminBookingCancellationEmailHtml,
   buildAdminBookingPaymentDetailsHtml,
+  buildGuestBookingCancellationEmailHtml,
   isBookingPartiallyPaid,
   resolveBookingPaymentTotals,
 } from './booking-email-shared';
@@ -2524,7 +2531,170 @@ export class AdminBookingService {
       status: cancelledBooking.status,
     });
 
+    this.sendBookingCancellationNotifications(
+      cancelledBooking,
+      dto.cancellationReason,
+      staffId,
+    ).catch((error) => {
+      this.logger.error(
+        'Failed to send booking cancellation notifications',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        { bookingId: cancelledBooking.bookingId },
+      );
+    });
+
     return cancelledBooking;
+  }
+
+  /**
+   * Send cancellation emails to guest and admin after a booking is cancelled.
+   */
+  private async sendBookingCancellationNotifications(
+    cancelledBooking: Booking,
+    cancellationReason?: string,
+    staffId?: string,
+  ): Promise<void> {
+    const bookingDetail = await this.bookingsRepo.getBookingDetail(
+      cancelledBooking.bookingId,
+    );
+
+    const guestProfile = cancelledBooking.guestId
+      ? await this.guestsRepo.findGuestProfileByGuestId(
+          String(cancelledBooking.guestId),
+        )
+      : null;
+    const guest = guestProfile?.guest;
+    const guestEmail =
+      guest?.email || String(bookingDetail?.guest?.email || '').trim();
+    const guestName = guest
+      ? this.resolveGuestDisplayName(bookingDetail, guest)
+      : [bookingDetail?.guest?.firstName, bookingDetail?.guest?.lastName]
+          .filter(Boolean)
+          .join(' ')
+          .trim() ||
+        guestEmail.split('@')[0] ||
+        'Guest';
+
+    const bookingCode = String(
+      bookingDetail.bookingCode || bookingDetail.bookingId || '',
+    );
+    const reason = cancellationReason?.trim() || 'No reason provided';
+    const cancelledBy = resolveCancelledByLabel(
+      staffId,
+      cancelledBooking.updatedBy,
+    );
+
+    try {
+      if (!this.notificationServiceUrl) {
+        this.logger.warn(
+          'Notification service URL not configured; skipping cancellation emails',
+          this.context,
+          { bookingId: cancelledBooking.bookingId },
+        );
+      } else {
+        const bcc = this.notificationBcc ? [this.notificationBcc] : undefined;
+        const baseHeaders = {
+          timeout: 10000,
+          headers: { 'Content-Type': 'application/json' },
+        };
+
+        const tasks: Promise<unknown>[] = [];
+
+        if (guestEmail) {
+          const guestHtml = buildGuestBookingCancellationEmailHtml(
+            this.config,
+            bookingDetail,
+            guestName,
+            reason,
+          );
+          tasks.push(
+            axios.post(
+              `${this.notificationServiceUrl}/api/notification/send`,
+              {
+                to: [guestEmail],
+                ...(bcc ? { bcc } : {}),
+                type: 'EMAIL',
+                subject: `Booking Cancelled - Booking #${bookingCode}`,
+                content: guestHtml,
+                keywords: {
+                  guestName,
+                  bookingCode,
+                  cancellationReason: reason,
+                  status: 'CANCELLED',
+                },
+                withGeneralTemplate: false,
+                sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+              },
+              baseHeaders,
+            ),
+          );
+        } else {
+          this.logger.warn(
+            'Guest email not found — skipping cancellation email to client',
+            this.context,
+            { bookingId: cancelledBooking.bookingId },
+          );
+        }
+
+        const adminHtml = buildAdminBookingCancellationEmailHtml(
+          this.config,
+          bookingDetail,
+          guestName,
+          guestEmail || '—',
+          reason,
+          cancelledBy,
+        );
+        tasks.push(
+          axios.post(
+            `${this.notificationServiceUrl}/api/notification/send`,
+            {
+              to: [this.adminEmail],
+              ...(bcc ? { bcc } : {}),
+              type: 'EMAIL',
+              subject: `Booking Cancelled - Booking #${bookingCode}`,
+              content: adminHtml,
+              keywords: {
+                guestName,
+                bookingCode,
+                email: guestEmail || '',
+                cancellationReason: reason,
+                cancelledBy,
+                status: 'CANCELLED',
+              },
+              withGeneralTemplate: false,
+              sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+            },
+            baseHeaders,
+          ),
+        );
+
+        await Promise.all(tasks);
+
+        this.logger.log(
+          'Booking cancellation emails sent successfully',
+          this.context,
+          {
+            bookingId: cancelledBooking.bookingId,
+            bookingCode,
+            guestEmail: guestEmail || null,
+            adminEmail: this.adminEmail,
+          },
+        );
+      }
+    } finally {
+      sendBookingCancellationSlackNotificationInBackground({
+        config: this.config,
+        logger: this.logger,
+        context: this.context,
+        bookingDetail: bookingDetail as BookingDetailLike,
+        guestEmail,
+        guestName,
+        cancelledBy,
+        cancelReason: reason,
+        logContext: { source: 'admin-booking-cancel' },
+      });
+    }
   }
 
   /**
