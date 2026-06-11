@@ -9,6 +9,8 @@ import {
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { CampaignsSubmissionsGhlSyncService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-ghl-sync.service';
+import { CampaignsSubmissionsSlackNotificationService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-slack-notification.service';
 import { CAMPAIGN_COOKIE_KEY } from '../constants';
 
 @Injectable()
@@ -19,6 +21,8 @@ export class CampaignsSubmissionsService {
     private readonly campaignsSubmissionsRepo: CampaignsSubmissionsRepo,
     private readonly campaignsRepo: CampaignsRepo,
     private readonly logger: WinstonLogger,
+    private readonly campaignsSubmissionsGhlSyncService: CampaignsSubmissionsGhlSyncService,
+    private readonly campaignsSubmissionsSlackNotificationService: CampaignsSubmissionsSlackNotificationService,
   ) {}
 
   async findAllCampaignsSubmissions(dto: FindAllCampaignSubmissionsDto) {
@@ -159,6 +163,26 @@ export class CampaignsSubmissionsService {
       campaign?.dismissResurfaceDays,
     );
 
+    if (dto.email) {
+      this.campaignsSubmissionsGhlSyncService.scheduleSync(
+        {
+          campaignSubmissionId: result.campaignSubmissionId,
+          campaignId: result.campaignId ?? dto.campaignId,
+          email: result.email ?? dto.email,
+          phoneNo: result.phoneNo,
+          smsConsent: result.smsConsent,
+        },
+        'email',
+      );
+    }
+
+    this.campaignsSubmissionsSlackNotificationService.scheduleNotification({
+      campaignSubmissionId: String(result.campaignSubmissionId),
+      campaignId: String(result.campaignId ?? dto.campaignId),
+      email: result.email ?? dto.email,
+      phoneNo: result.phoneNo ?? dto.phoneNo,
+    });
+
     return {
       success: true,
       message: 'Created campaign successfully',
@@ -177,6 +201,11 @@ export class CampaignsSubmissionsService {
       dto,
     });
 
+    const existing =
+      await this.campaignsSubmissionsRepo.findOneCampaignsSubmissions(
+        campaignSubmissionsId,
+      );
+
     const result =
       await this.campaignsSubmissionsRepo.updateCampaignsSubmissions(
         campaignSubmissionsId,
@@ -188,6 +217,37 @@ export class CampaignsSubmissionsService {
     });
 
     this.setCampaignsSessionsCookie(req, res, result.campaignSubmissionId);
+
+    if (dto.phoneNo) {
+      this.campaignsSubmissionsGhlSyncService.scheduleSync(
+        {
+          campaignSubmissionId: result.campaignSubmissionId,
+          campaignId: result.campaignId ?? existing.campaignId,
+          email: result.email ?? existing.email ?? '',
+          phoneNo: result.phoneNo ?? dto.phoneNo,
+          smsConsent: result.smsConsent,
+        },
+        'phone',
+      );
+    } else if (dto.email) {
+      this.campaignsSubmissionsGhlSyncService.scheduleSync(
+        {
+          campaignSubmissionId: result.campaignSubmissionId,
+          campaignId: result.campaignId ?? existing.campaignId,
+          email: result.email ?? dto.email ?? '',
+          phoneNo: result.phoneNo,
+          smsConsent: result.smsConsent,
+        },
+        'email',
+      );
+    }
+
+    this.campaignsSubmissionsSlackNotificationService.scheduleNotification({
+      campaignSubmissionId: String(result.campaignSubmissionId),
+      campaignId: String(result.campaignId ?? existing.campaignId),
+      email: result.email ?? existing.email ?? dto.email,
+      phoneNo: result.phoneNo ?? existing.phoneNo ?? dto.phoneNo,
+    });
 
     return {
       success: true,
