@@ -29,12 +29,12 @@ export class CampaignsController {
   constructor(private readonly campaignsService: CampaignsService) {}
 
   @Get(':campaignId/check')
-  checkCampaigns(
+  async checkCampaigns(
     @Req() req: Request,
-    @Res() res: Response,
+    @Res({ passthrough: true }) res: Response,
     @Param('campaignId') campaignId: string,
   ) {
-    return this.campaignsService.checkCampaigns(req, res, campaignId);
+    return await this.campaignsService.checkCampaigns(req, res, campaignId);
   }
 
   @Get()

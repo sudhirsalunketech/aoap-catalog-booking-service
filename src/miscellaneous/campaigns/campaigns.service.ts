@@ -46,7 +46,7 @@ export class CampaignsService {
     }
 
     this.logger.log('Campaign submission ids: ', this.context, {
-      submissionIds,
+      totalSubmissions: submissionIds.length,
     });
 
     // Check if the submission ids is present
@@ -63,6 +63,11 @@ export class CampaignsService {
       });
 
     const submissions = result.data || [];
+
+    this.logger.log('Campaign submission: ', this.context, {
+      totalSubmissions: submissions.length,
+    });
+
     if (submissions && submissions.length == 0) {
       res.clearCookie(CAMPAIGN_COOKIE_KEY);
       throw new UnauthorizedException('Invalid campaign submission cookie');
