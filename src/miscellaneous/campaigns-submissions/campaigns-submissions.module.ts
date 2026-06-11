@@ -6,6 +6,7 @@ import {
 
 import { CampaignsSubmissionsController } from './campaigns-submissions.controller';
 import { CampaignsSubmissionsGhlSyncService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-ghl-sync.service';
+import { CampaignsSubmissionsEmailNotificationService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-email-notification.service';
 import { CampaignsSubmissionsSlackNotificationService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-slack-notification.service';
 import { CampaignsSubmissionsService } from './campaigns-submissions.service';
 
@@ -16,6 +17,7 @@ import { CampaignsSubmissionsService } from './campaigns-submissions.service';
     CampaignsSubmissionsService,
     CampaignsSubmissionsGhlSyncService,
     CampaignsSubmissionsSlackNotificationService,
+    CampaignsSubmissionsEmailNotificationService,
   ],
 })
 export class CampaignsSubmissionsModule {}

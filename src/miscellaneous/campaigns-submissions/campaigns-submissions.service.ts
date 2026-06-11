@@ -9,6 +9,7 @@ import {
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { CampaignsSubmissionsEmailNotificationService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-email-notification.service';
 import { CampaignsSubmissionsGhlSyncService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-ghl-sync.service';
 import { CampaignsSubmissionsSlackNotificationService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-slack-notification.service';
 import { CAMPAIGN_COOKIE_KEY } from '../constants';
@@ -23,6 +24,7 @@ export class CampaignsSubmissionsService {
     private readonly logger: WinstonLogger,
     private readonly campaignsSubmissionsGhlSyncService: CampaignsSubmissionsGhlSyncService,
     private readonly campaignsSubmissionsSlackNotificationService: CampaignsSubmissionsSlackNotificationService,
+    private readonly campaignsSubmissionsEmailNotificationService: CampaignsSubmissionsEmailNotificationService,
   ) {}
 
   async findAllCampaignsSubmissions(dto: FindAllCampaignSubmissionsDto) {
@@ -183,6 +185,14 @@ export class CampaignsSubmissionsService {
       phoneNo: result.phoneNo ?? dto.phoneNo,
     });
 
+    this.campaignsSubmissionsEmailNotificationService.scheduleNotification({
+      campaignSubmissionId: String(result.campaignSubmissionId),
+      campaignId: String(result.campaignId ?? dto.campaignId),
+      email: result.email ?? dto.email,
+      phoneNo: result.phoneNo ?? dto.phoneNo,
+      sendGuestEmail: Boolean(dto.email),
+    });
+
     return {
       success: true,
       message: 'Created campaign successfully',
@@ -247,6 +257,14 @@ export class CampaignsSubmissionsService {
       campaignId: String(result.campaignId ?? existing.campaignId),
       email: result.email ?? existing.email ?? dto.email,
       phoneNo: result.phoneNo ?? existing.phoneNo ?? dto.phoneNo,
+    });
+
+    this.campaignsSubmissionsEmailNotificationService.scheduleNotification({
+      campaignSubmissionId: String(result.campaignSubmissionId),
+      campaignId: String(result.campaignId ?? existing.campaignId),
+      email: result.email ?? existing.email ?? dto.email,
+      phoneNo: result.phoneNo ?? existing.phoneNo ?? dto.phoneNo,
+      sendGuestEmail: Boolean(dto.email),
     });
 
     return {
