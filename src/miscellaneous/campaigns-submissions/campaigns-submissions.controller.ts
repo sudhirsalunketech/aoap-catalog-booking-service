@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -13,6 +14,7 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   FindAllCampaignSubmissionsDto,
   CreateOrUpdateCampaignsSubmissionsDto,
+  UpdateCampaignsSubmissionsDto,
 } from '@aoap/aoap-data-layer';
 import type { Request, Response } from 'express';
 
@@ -47,12 +49,27 @@ export class CampaignsSubmissionsController {
     );
   }
 
+  @Patch(':campaignSubmissionId')
+  async updateCampaignSubmissions(
+    @Param('campaignSubmissionId') campaignSubmissionId: string,
+    @Body() dto: UpdateCampaignsSubmissionsDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return await this.campaignsSubmissionsService.updateCampaignsSubmissions(
+      campaignSubmissionId,
+      dto,
+      req,
+      res,
+    );
+  }
+
   @Delete(':campaignSubmissionId')
   async deleteCampaignsSubmissions(
-    @Param('campaignSubmissionsId') campaignSubmissionsId: string,
+    @Param('campaignSubmissionId') campaignSubmissionId: string,
   ) {
     return await this.campaignsSubmissionsService.deleteCampaignsSubmissions(
-      campaignSubmissionsId,
+      campaignSubmissionId,
     );
   }
 }
