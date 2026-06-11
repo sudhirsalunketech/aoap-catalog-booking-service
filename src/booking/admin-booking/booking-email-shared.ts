@@ -1494,3 +1494,169 @@ export function buildEmailLabelValueRow(
       <p style="margin:4px 0 0 0; font-size:15px; font-weight:600; color:${mailTextDark}; line-height:1.45; white-space:pre-wrap;">${esc(value || '—')}</p>
     </div>`;
 }
+
+function buildBookingCancellationEmailShell(params: {
+  config: ConfigService;
+  statusLabel: string;
+  topKicker: string;
+  titleMain: string;
+  titleAccent: string;
+  introHtml: string;
+  bodySectionsHtml: string;
+  footerNote?: string;
+}): string {
+  const esc = escBookingMailHtml;
+  const theme = BOOKING_EMAIL_THEME;
+  const {
+    mailOrange,
+    mailBorder,
+    mailBgPage,
+    mailBgCard,
+    mailFont,
+    mailTextDark,
+    mailTextMuted,
+    mailLabel,
+  } = theme;
+
+  const logoMailUrl = resolveBookingMailLogoUrl(params.config);
+
+  return `
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${esc(params.titleMain)}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;1,700&family=Poppins:ital,wght@0,400;0,600;0,700&display=swap" rel="stylesheet" />
+  </head>
+  <body style="margin:0; padding:20px 14px; background-color:${mailBgPage}; font-family:${mailFont}; color:${mailTextDark}; -webkit-font-smoothing:antialiased;">
+    <div style="max-width:600px; margin:0 auto; background:${mailBgCard}; border:1px solid ${mailBorder}; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+      <div style="padding:20px 22px 24px;">
+        <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px;">
+          <tr>
+            <td style="vertical-align:middle;">
+              <img src="${esc(logoMailUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
+            </td>
+            <td style="text-align:right; vertical-align:middle; font-size:11px; font-weight:600; color:${mailOrange}; letter-spacing:0.02em; white-space:nowrap;">
+              <span style="color:${mailOrange}; font-size:12px; line-height:0; vertical-align:middle;">●</span> ${esc(params.statusLabel)}
+            </td>
+          </tr>
+        </table>
+
+        <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">${esc(params.topKicker)}</p>
+        <h1 style="margin:0; font-size:36px; line-height:1.08; font-weight:700; color:${mailTextDark}; letter-spacing:-0.03em;">
+          ${params.titleMain}<br/><span style="color:${mailOrange}; font-style:italic; font-weight:700;">${esc(params.titleAccent)}</span>
+        </h1>
+        <p style="margin:14px 0 20px 0; font-size:13px; color:${mailTextMuted}; line-height:1.55; font-weight:400;">
+          ${params.introHtml}
+        </p>
+
+        ${params.bodySectionsHtml}
+
+        <p style="margin:16px 0 0 0; font-size:10px; line-height:1.5; color:${mailTextMuted}; text-align:center;">
+          ${esc(params.footerNote || 'This is an automated notification from the booking system.')}
+        </p>
+      </div>
+    </div>
+  </body>
+</html>`;
+}
+
+function buildBookingCancellationBodySections(
+  bookingDetail: any,
+  cancellationReason: string,
+  options?: {
+    guestName?: string;
+    guestEmail?: string;
+    cancelledBy?: string;
+  },
+): string {
+  const theme = BOOKING_EMAIL_THEME;
+  const { mailBorder, mailBgPage } = theme;
+  const bookingCode = String(
+    bookingDetail?.bookingCode || bookingDetail?.bookingId || '',
+  );
+
+  const guestInfoHtml =
+    options?.guestName || options?.guestEmail
+      ? `<div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:16px; background:${mailBgPage};">
+          ${buildEmailLabelValueRow('Guest name', options.guestName || '—', theme)}
+          ${buildEmailLabelValueRow('Guest email', options.guestEmail || '—', theme)}
+        </div>`
+      : '';
+
+  return `
+    ${guestInfoHtml}
+    ${buildBookingCodeBarHtml(bookingCode, theme)}
+    ${buildBookingCheckInOutBarHtml(bookingDetail, theme)}
+    ${buildBookingAccommodationBlocksHtml(bookingDetail, theme)}
+    <div style="border:1px solid ${mailBorder}; border-radius:8px; padding:14px 16px; margin-bottom:16px; background:${mailBgPage};">
+      ${options?.cancelledBy ? buildEmailLabelValueRow('Cancelled by', options.cancelledBy, theme) : ''}
+      ${buildEmailLabelValueRow('Cancellation reason', cancellationReason || '—', theme)}
+    </div>`;
+}
+
+/** Guest cancellation email — booking details and cancellation reason. */
+export function buildGuestBookingCancellationEmailHtml(
+  config: ConfigService,
+  bookingDetail: any,
+  guestName: string,
+  cancellationReason: string,
+): string {
+  const esc = escBookingMailHtml;
+  const bookingCode = String(
+    bookingDetail?.bookingCode || bookingDetail?.bookingId || '',
+  );
+  const firstName =
+    String(guestName || '')
+      .trim()
+      .split(/\s+/)[0] || 'Guest';
+
+  return buildBookingCancellationEmailShell({
+    config,
+    statusLabel: 'Booking cancelled',
+    topKicker: 'Booking cancellation',
+    titleMain: 'Your booking has been',
+    titleAccent: 'cancelled.',
+    introHtml: `Hello <strong>${esc(firstName)}</strong>, your reservation <strong>${esc(bookingCode)}</strong> has been cancelled. The booking details and cancellation reason are below.`,
+    bodySectionsHtml: buildBookingCancellationBodySections(
+      bookingDetail,
+      cancellationReason,
+    ),
+    footerNote:
+      'If you have questions about this cancellation, please contact us using the number on our website.',
+  });
+}
+
+/** Admin cancellation email — guest info, booking details, and cancellation reason. */
+export function buildAdminBookingCancellationEmailHtml(
+  config: ConfigService,
+  bookingDetail: any,
+  guestName: string,
+  guestEmail: string,
+  cancellationReason: string,
+  cancelledBy: string,
+): string {
+  const esc = escBookingMailHtml;
+  const bookingCode = String(
+    bookingDetail?.bookingCode || bookingDetail?.bookingId || '',
+  );
+  const cancelledByLabel = String(cancelledBy || 'Admin').trim() || 'Admin';
+
+  return buildBookingCancellationEmailShell({
+    config,
+    statusLabel: 'Booking cancelled',
+    topKicker: 'Admin notification',
+    titleMain: 'Booking',
+    titleAccent: 'cancelled.',
+    introHtml: `Booking <strong style="color:${BOOKING_EMAIL_THEME.mailTextDark};">${esc(bookingCode)}</strong> was cancelled by <strong style="color:${BOOKING_EMAIL_THEME.mailTextDark};">${esc(cancelledByLabel)}</strong>. Guest and booking details are below.`,
+    bodySectionsHtml: buildBookingCancellationBodySections(
+      bookingDetail,
+      cancellationReason,
+      { guestName, guestEmail, cancelledBy: cancelledByLabel },
+    ),
+    footerNote:
+      'This is an automated notification from the admin booking system.',
+  });
+}

@@ -39,6 +39,18 @@ export interface BookingSlackNotificationPayload {
   unitCount?: number;
 }
 
+export interface BookingCancellationSlackNotificationPayload {
+  name: string;
+  email: string;
+  cabinName: string;
+  unitName: string;
+  bookingCode: string;
+  checkIn: string;
+  checkOut: string;
+  cancelledBy: string;
+  cancelReason?: string;
+}
+
 export type BookingDetailLike = {
   bookingId?: string;
   bookingCode?: string;
@@ -198,6 +210,177 @@ export function resolveGuestNameFromBookingDetail(
   }
 
   return 'Guest';
+}
+
+/** Resolve who cancelled the booking for Slack (Admin, Guest, or staff id). */
+export function resolveCancelledByLabel(
+  staffId?: string,
+  updatedBy?: string | null,
+): string {
+  const staff = String(staffId ?? '').trim();
+  if (staff) {
+    return staff;
+  }
+
+  const actor = String(updatedBy ?? 'admin')
+    .trim()
+    .toLowerCase();
+  if (actor === 'guest') {
+    return 'Guest';
+  }
+  if (actor === 'admin') {
+    return 'Admin';
+  }
+
+  return String(updatedBy ?? 'Admin').trim() || 'Admin';
+}
+
+export function buildBookingCancellationSlackNotificationPayload(
+  bookingDetail: BookingDetailLike,
+  guestEmail: string,
+  guestName: string,
+  cancelledBy: string,
+  cancelReason?: string,
+): BookingCancellationSlackNotificationPayload {
+  const units = Array.isArray(bookingDetail?.units) ? bookingDetail.units : [];
+  const accommodation = resolveSlackAccommodationLabels(units);
+  const resolvedGuestName = resolveGuestNameFromBookingDetail(
+    bookingDetail,
+    guestEmail,
+    guestName,
+  );
+
+  return {
+    name: resolvedGuestName,
+    email: guestEmail.trim(),
+    cabinName: accommodation.propertyName,
+    unitName: accommodation.unitName,
+    bookingCode: String(
+      bookingDetail?.bookingCode || bookingDetail?.bookingId || '',
+    ),
+    checkIn: formatSlackDate(bookingDetail?.checkInDate),
+    checkOut: formatSlackDate(bookingDetail?.checkOutDate),
+    cancelledBy: String(cancelledBy || 'Admin').trim() || 'Admin',
+    cancelReason: cancelReason?.trim() || undefined,
+  };
+}
+
+/**
+ * Fire-and-forget POST to notification-service → Slack workflow for cancellations.
+ * Failures are logged only; never throws.
+ */
+export function sendBookingCancellationSlackNotificationInBackground(options: {
+  config: ConfigService;
+  logger: WinstonLogger;
+  context: string;
+  bookingDetail: BookingDetailLike;
+  guestEmail: string;
+  guestName: string;
+  cancelledBy: string;
+  cancelReason?: string;
+  logContext?: Record<string, unknown>;
+}): void {
+  const {
+    config,
+    logger,
+    context,
+    bookingDetail,
+    guestEmail,
+    guestName,
+    cancelledBy,
+    cancelReason,
+    logContext,
+  } = options;
+
+  if (!guestEmail?.includes('@')) {
+    logger.warn(
+      'Skipping Slack booking cancellation notification — guest email missing',
+      context,
+      {
+        bookingId: bookingDetail?.bookingCode || bookingDetail?.bookingId,
+        ...logContext,
+      },
+    );
+    return;
+  }
+
+  const notificationServiceUrl =
+    config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
+  const payload = buildBookingCancellationSlackNotificationPayload(
+    bookingDetail,
+    guestEmail,
+    guestName,
+    cancelledBy,
+    cancelReason,
+  );
+
+  logger.log(
+    'Sending Slack booking cancellation notification in background...',
+    context,
+    {
+      bookingCode: payload.bookingCode,
+      cancelledBy: payload.cancelledBy,
+      ...logContext,
+    },
+  );
+
+  axios
+    .post(
+      `${notificationServiceUrl}/api/notification/slack/booking-cancellation`,
+      payload,
+      {
+        timeout: 10000,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-internal-service-key':
+            config.get<string>('INTERNAL_SERVICE_API_KEY') ||
+            'aoap-dev-internal-key',
+        },
+      },
+    )
+    .then((response) => {
+      logger.log(
+        'Slack booking cancellation notification accepted by notification-service',
+        context,
+        {
+          bookingCode: payload.bookingCode,
+          response: response.data,
+          ...logContext,
+        },
+      );
+    })
+    .catch((error: unknown) => {
+      const err = error as {
+        code?: string;
+        message?: string;
+        stack?: string;
+        response?: { status?: number; data?: { message?: string } };
+      };
+      const errorCode = err.code || err.response?.status;
+      const isConnectionError =
+        errorCode === 'ECONNREFUSED' ||
+        errorCode === 'ETIMEDOUT' ||
+        errorCode === 'ENOTFOUND' ||
+        errorCode === 'ECONNABORTED';
+
+      logger.error(
+        'Slack booking cancellation notification failed in background (cancellation unaffected)',
+        err.stack || err.message,
+        context,
+        {
+          bookingCode: payload.bookingCode,
+          url: `${notificationServiceUrl}/api/notification/slack/booking-cancellation`,
+          status: err.response?.status,
+          errorMessage:
+            err.response?.data?.message || err.message || 'Unknown error',
+          errorCode,
+          suggestion: isConnectionError
+            ? 'Ensure notification-service is running and SLACK_BOOKING_CANCELLATION_WEBHOOK_URL is set'
+            : undefined,
+          ...logContext,
+        },
+      );
+    });
 }
 
 export function buildBookingSlackNotificationPayload(
@@ -375,7 +558,7 @@ export function sendBookingSlackNotificationInBackground(options: {
             err.response?.data?.message || err.message || 'Unknown error',
           errorCode,
           suggestion: isConnectionError
-            ? 'Ensure notification-service is running and SLACK_WEBHOOK_URL is set'
+            ? 'Ensure notification-service is running and SLACK_BOOKING_CONFIRMATION_WEBHOOK_URL is set'
             : undefined,
           ...logContext,
         },
