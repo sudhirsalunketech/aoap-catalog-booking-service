@@ -1,3 +1,4 @@
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
 import { concernConfig } from '@/config/config';
 import {
   NewsletterRepo,
@@ -19,7 +20,6 @@ import axios from 'axios';
 @Injectable()
 export class NewsletterService {
   private readonly context = NewsletterService.name;
-  private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
 
@@ -28,10 +28,8 @@ export class NewsletterService {
     private readonly configService: ConfigService,
     private readonly newsletterRepo: NewsletterRepo,
     private readonly exportService: ExportRepo,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    // Get admin email from config (env variable or default)
-    this.adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -177,6 +175,20 @@ export class NewsletterService {
   private async sendAdminNotification(
     dto: SubscribeNewsletterDto,
   ): Promise<void> {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('newsletter');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Newsletter form admin email not configured; skipping admin notification',
+        this.context,
+        { email: dto.email },
+      );
+      this.logDirectEmail(dto, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
+
     if (this.notificationServiceUrl) {
       try {
         const emailContent = this.buildEmailContent(dto);
@@ -185,8 +197,8 @@ export class NewsletterService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: concernConfig.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject,
             content: emailContent,
@@ -208,7 +220,7 @@ export class NewsletterService {
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail, subject },
+          { adminEmail, subject },
         );
       } catch (error: any) {
         const errorMessage =
@@ -221,23 +233,23 @@ export class NewsletterService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject: `New Newsletter Subscription from ${dto.name}`,
               hasContent: !!this.buildEmailContent(dto),
             },
           },
         );
-        this.logDirectEmail(dto);
+        this.logDirectEmail(dto, adminEmail);
       }
     } else {
-      this.logDirectEmail(dto);
+      this.logDirectEmail(dto, adminEmail);
     }
   }
 
@@ -313,12 +325,15 @@ export class NewsletterService {
   /**
    * Fallback method to log email content (if notification service is not available)
    */
-  private logDirectEmail(dto: SubscribeNewsletterDto): void {
+  private logDirectEmail(
+    dto: SubscribeNewsletterDto,
+    adminEmail: string,
+  ): void {
     const emailContent = this.buildEmailContent(dto);
     const subject = `New Newsletter Subscription from ${dto.name}`;
 
     this.logger.log('Email notification (direct fallback)', this.context, {
-      to: this.adminEmail,
+      to: adminEmail,
       subject: subject,
       content: emailContent,
     });
@@ -441,6 +456,20 @@ export class NewsletterService {
   private async sendUnsubscribeAdminNotification(
     dto: UnsubscribeNewsletterDto,
   ): Promise<void> {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('newsletter');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Newsletter form admin email not configured; skipping unsubscribe admin notification',
+        this.context,
+        { email: dto.email },
+      );
+      this.logUnsubscribeDirectEmail(dto, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
+
     if (this.notificationServiceUrl) {
       try {
         const emailContent = this.buildUnsubscribeEmailContent(dto);
@@ -449,8 +478,8 @@ export class NewsletterService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: concernConfig.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject,
             content: emailContent,
@@ -469,7 +498,7 @@ export class NewsletterService {
         this.logger.log(
           'Admin unsubscribe notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail, subject },
+          { adminEmail, subject },
         );
       } catch (error: any) {
         const errorMessage =
@@ -482,35 +511,38 @@ export class NewsletterService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject: `Newsletter Unsubscribe: ${dto.email}`,
               hasContent: !!this.buildUnsubscribeEmailContent(dto),
             },
           },
         );
-        this.logUnsubscribeDirectEmail(dto);
+        this.logUnsubscribeDirectEmail(dto, adminEmail);
       }
     } else {
-      this.logUnsubscribeDirectEmail(dto);
+      this.logUnsubscribeDirectEmail(dto, adminEmail);
     }
   }
 
   /**
    * Fallback method to log email content for unsubscribe (if notification service is not available)
    */
-  private logUnsubscribeDirectEmail(dto: UnsubscribeNewsletterDto): void {
+  private logUnsubscribeDirectEmail(
+    dto: UnsubscribeNewsletterDto,
+    adminEmail: string,
+  ): void {
     const emailContent = this.buildUnsubscribeEmailContent(dto);
     const subject = `Newsletter Unsubscribe: ${dto.email}`;
 
     this.logger.log('Email notification (direct fallback)', this.context, {
-      to: this.adminEmail,
+      to: adminEmail,
       subject: subject,
       content: emailContent,
     });

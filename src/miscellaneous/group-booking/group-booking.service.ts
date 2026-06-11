@@ -1,3 +1,4 @@
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
 import { concernConfig } from '@/config/config';
 import {
   GroupBookingInquiryRepo,
@@ -17,7 +18,6 @@ const NOTIFICATION_DEDUPE_MS = 120_000; // 2 minutes
 @Injectable()
 export class GroupBookingService {
   private readonly context = GroupBookingService.name;
-  private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
   /** Keys that have already triggered a notification recently (key -> timestamp). Prevents double-send on duplicate requests. */
@@ -27,10 +27,8 @@ export class GroupBookingService {
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
     private readonly groupBookingInquiryRepo: GroupBookingInquiryRepo,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    this.adminEmail =
-      this.configService.get<string>('GROUP_BOOKING_ADMIN_EMAIL') ||
-      concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -236,6 +234,20 @@ export class GroupBookingService {
       return;
     }
 
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('groupBooking');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Group booking form admin email not configured; skipping admin notification',
+        this.context,
+        { inquiryId, email: dto.email },
+      );
+      this.logDirectEmail(dto, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
+
     if (this.notificationServiceUrl) {
       try {
         const emailContent = this.buildEmailContent(dto);
@@ -244,8 +256,8 @@ export class GroupBookingService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: concernConfig.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
@@ -272,7 +284,7 @@ export class GroupBookingService {
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail, subject },
+          { adminEmail, subject },
         );
       } catch (error: any) {
         const errorMessage =
@@ -285,23 +297,23 @@ export class GroupBookingService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse: errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject: `New Group Booking Inquiry from ${dto.firstName} ${dto.lastName}`,
               hasContent: !!this.buildEmailContent(dto),
             },
           },
         );
-        this.logDirectEmail(dto);
+        this.logDirectEmail(dto, adminEmail);
       }
     } else {
-      this.logDirectEmail(dto);
+      this.logDirectEmail(dto, adminEmail);
     }
   }
 
@@ -395,11 +407,14 @@ export class GroupBookingService {
   /**
    * Fallback: log email content for manual sending (if notification service is not available)
    */
-  private logDirectEmail(dto: SubmitGroupBookingInquiryDto): void {
+  private logDirectEmail(
+    dto: SubmitGroupBookingInquiryDto,
+    adminEmail: string,
+  ): void {
     const emailContent = this.buildEmailContent(dto);
     const subject = `New Group Booking Inquiry from ${dto.firstName} ${dto.lastName}`;
     this.logger.log('Email notification (direct fallback)', this.context, {
-      to: this.adminEmail,
+      to: adminEmail,
       subject,
       content: emailContent,
     });

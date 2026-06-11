@@ -4,19 +4,21 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
-  Put,
+  Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  CreateCampaignsSubmissionsDto,
   FindAllCampaignSubmissionsDto,
+  CreateOrUpdateCampaignsSubmissionsDto,
   UpdateCampaignsSubmissionsDto,
 } from '@aoap/aoap-data-layer';
+import type { Request, Response } from 'express';
 
 import { CampaignsSubmissionsService } from './campaigns-submissions.service';
-import { type Response } from 'express';
 
 @ApiTags('Campaigns Submissions')
 @Controller('campaigns/submissions')
@@ -27,7 +29,7 @@ export class CampaignsSubmissionsController {
 
   @Get()
   async findAllCampaignsSubmissions(
-    @Body() dto: FindAllCampaignSubmissionsDto,
+    @Query() dto: FindAllCampaignSubmissionsDto,
   ) {
     return await this.campaignsSubmissionsService.findAllCampaignsSubmissions(
       dto,
@@ -35,35 +37,39 @@ export class CampaignsSubmissionsController {
   }
 
   @Post()
-  async createCampaignsSubmissions(
-    @Body() dto: CreateCampaignsSubmissionsDto,
+  async createOrUpdateCampaignSubmissions(
+    @Body() dto: CreateOrUpdateCampaignsSubmissionsDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    return await this.campaignsSubmissionsService.createCampaignsSubmissions(
+    return await this.campaignsSubmissionsService.createOrUpdateCampaignsSubmissions(
       dto,
+      req,
       res,
     );
   }
 
-  @Put(':campaignSubmissionsId')
-  async updateCampaignsSubmissions(
-    @Param('campaignSubmissionsId') campaignSubmissionsId: string,
+  @Patch(':campaignSubmissionId')
+  async updateCampaignSubmissions(
+    @Param('campaignSubmissionId') campaignSubmissionId: string,
     @Body() dto: UpdateCampaignsSubmissionsDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
     return await this.campaignsSubmissionsService.updateCampaignsSubmissions(
-      campaignSubmissionsId,
+      campaignSubmissionId,
       dto,
+      req,
       res,
     );
   }
 
   @Delete(':campaignSubmissionId')
   async deleteCampaignsSubmissions(
-    @Param('campaignSubmissionsId') campaignSubmissionsId: string,
+    @Param('campaignSubmissionId') campaignSubmissionId: string,
   ) {
     return await this.campaignsSubmissionsService.deleteCampaignsSubmissions(
-      campaignSubmissionsId,
+      campaignSubmissionId,
     );
   }
 }

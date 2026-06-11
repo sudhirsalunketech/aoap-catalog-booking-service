@@ -66,3 +66,9 @@ export const careerConfig = {
   resumeAllowedMimeTypes: CAREER_RESUME_ALLOWED_MIME_TYPES,
   resumeMaxSizeBytes: CAREER_RESUME_MAX_SIZE_BYTES,
 };
+
+export const campaignConfig = {
+  adminEmail: env('CAMPAIGN_ADMIN_EMAIL', '') || concernConfig.adminEmail,
+  notificationServiceUrl: concernConfig.notificationServiceUrl,
+  notificationBcc: concernConfig.notificationBcc,
+};
