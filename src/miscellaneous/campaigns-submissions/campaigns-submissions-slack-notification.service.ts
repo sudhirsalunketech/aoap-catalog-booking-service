@@ -26,8 +26,8 @@ export class CampaignsSubmissionsSlackNotificationService {
 
   /**
    * Background Slack alert for campaign popup submissions (create/update).
-   * Campaign name and promo code come from campaigns; received date uses the
-   * latest of campaign_submissions.created_at / updated_at.
+   * Campaign name, promo code, and end date come from campaigns; received date
+   * uses the latest of campaign_submissions.created_at / updated_at.
    */
   scheduleNotification(submission: {
     campaignSubmissionId: string;
@@ -87,6 +87,7 @@ export class CampaignsSubmissionsSlackNotificationService {
       email: submissionRow.email ?? submission.email ?? undefined,
       mobile: submissionRow.phoneNo ?? submission.phoneNo ?? undefined,
       promoCode: campaign.promoCode ?? undefined,
+      campaignExpiresOn: this.toIsoString(campaign.endDate)!,
       createdAt: this.toIsoString(submissionRow.createdAt),
       updatedAt: this.toIsoString(submissionRow.updatedAt),
     };

@@ -1,3 +1,4 @@
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
 import { concernConfig } from '@/config/config';
 import {
   ContactFormRepo,
@@ -18,7 +19,6 @@ import axios from 'axios';
 @Injectable()
 export class ContactService {
   private readonly context = ContactService.name;
-  private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
 
@@ -27,11 +27,8 @@ export class ContactService {
     private readonly configService: ConfigService,
     private readonly contactFormRepo: ContactFormRepo,
     private readonly exportService: ExportRepo,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    // Get admin email from config (env variable or default)
-    this.adminEmail =
-      this.configService.get<string>('CONTACT_ADMIN_EMAIL') ||
-      concernConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -288,6 +285,20 @@ export class ContactService {
    * This runs asynchronously and doesn't block the response
    */
   private async sendAdminNotification(dto: SubmitContactDto): Promise<void> {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('contact');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Contact form admin email not configured; skipping admin notification',
+        this.context,
+        { email: dto.email },
+      );
+      this.logDirectEmail(dto, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
+
     // Use notification service URL from config file
     if (this.notificationServiceUrl) {
       try {
@@ -297,8 +308,8 @@ export class ContactService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: concernConfig.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
@@ -328,7 +339,7 @@ export class ContactService {
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail, subject },
+          { adminEmail, subject },
         );
       } catch (error: any) {
         // Extract detailed error information
@@ -343,13 +354,13 @@ export class ContactService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse: errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject: `New Contact Form Submission from ${dto.firstName} ${dto.lastName}`,
               hasContent: !!this.buildEmailContent(dto),
@@ -357,11 +368,11 @@ export class ContactService {
           },
         );
         // Fallback: log email content for manual sending
-        this.logDirectEmail(dto);
+        this.logDirectEmail(dto, adminEmail);
       }
     } else {
       // Fallback: log email content for manual sending
-      this.logDirectEmail(dto);
+      this.logDirectEmail(dto, adminEmail);
     }
   }
 
@@ -442,12 +453,12 @@ export class ContactService {
   /**
    * Fallback method to log email content (if notification service is not available)
    */
-  private logDirectEmail(dto: SubmitContactDto): void {
+  private logDirectEmail(dto: SubmitContactDto, adminEmail: string): void {
     const emailContent = this.buildEmailContent(dto);
     const subject = `New Contact Form Submission from ${dto.firstName} ${dto.lastName}`;
 
     this.logger.log('Email notification (direct fallback)', this.context, {
-      to: this.adminEmail,
+      to: adminEmail,
       subject: subject,
       content: emailContent,
     });
