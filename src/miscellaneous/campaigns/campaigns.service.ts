@@ -7,11 +7,7 @@ import {
   UpdateCampaignsDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import {
-  BadRequestException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -34,7 +30,7 @@ export class CampaignsService {
       req.cookies[CAMPAIGN_COOKIE_KEY];
     if (!cookieSubmissionIds) {
       res.clearCookie(CAMPAIGN_COOKIE_KEY);
-      throw new UnauthorizedException('Invalid campaign session');
+      throw new BadRequestException('Invalid campaign session');
     }
 
     // Now get the valid submission ids
@@ -52,7 +48,7 @@ export class CampaignsService {
     // Check if the submission ids is present
     if (!submissionIds || (submissionIds && submissionIds?.length <= 0)) {
       res.clearCookie(CAMPAIGN_COOKIE_KEY);
-      throw new UnauthorizedException('Invalid campaign session');
+      throw new BadRequestException('Invalid campaign session');
     }
 
     // Get all the submissions for that campaignId
@@ -70,7 +66,7 @@ export class CampaignsService {
 
     if (submissions && submissions.length == 0) {
       res.clearCookie(CAMPAIGN_COOKIE_KEY);
-      throw new UnauthorizedException('Invalid campaign submission cookie');
+      throw new BadRequestException('Invalid campaign submission cookie');
     }
 
     const isValidSubmission = submissions.find(
