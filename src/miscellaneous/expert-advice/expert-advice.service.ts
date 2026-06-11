@@ -12,27 +12,22 @@ import {
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import { expertAdviceConfig, parseNotificationBcc } from '@/config/config';
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
+import { expertAdviceConfig } from '@/config/config';
 
 @Injectable()
 export class ExpertAdviceService {
   private readonly context = ExpertAdviceService.name;
-  private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
-  private readonly notificationBcc: string[];
 
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
     private readonly expertAdviceRepo: ExpertAdviceRepo,
     private readonly exportService: ExportRepo,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    // Read from ConfigService so .env values apply (static expertAdviceConfig loads before Nest ConfigModule)
-    this.adminEmail =
-      this.configService.get<string>('EXPERT_ADVICE_ADMIN_EMAIL') ||
-      this.configService.get<string>('ADMIN_EMAIL') ||
-      expertAdviceConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       expertAdviceConfig.notificationServiceUrl;
@@ -40,10 +35,6 @@ export class ExpertAdviceService {
       this.configService.get<string>('CONNECTOR_URL') ||
       expertAdviceConfig.connectorServiceUrl ||
       '';
-    this.notificationBcc =
-      parseNotificationBcc(
-        this.configService.get<string>('NOTIFICATION_BCC'),
-      ) ?? [];
   }
 
   async submitExpertAdvice(
@@ -231,6 +222,20 @@ export class ExpertAdviceService {
   private async sendAdminNotification(
     dto: SubmitExpertAdviceDto,
   ): Promise<void> {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('expertAdvice');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Expert advice form admin email not configured; skipping admin notification',
+        this.context,
+        { email: dto.email },
+      );
+      this.logDirectEmail(dto, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
+
     // Use notification service URL from config file
     if (this.notificationServiceUrl) {
       try {
@@ -240,8 +245,8 @@ export class ExpertAdviceService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: this.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject: subject,
             content: emailContent,
@@ -268,7 +273,7 @@ export class ExpertAdviceService {
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail, subject },
+          { adminEmail, subject },
         );
       } catch (error: any) {
         // Extract detailed error information
@@ -283,13 +288,13 @@ export class ExpertAdviceService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse: errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject: `New Expert Advice Request from ${dto.name}`,
               hasContent: !!this.buildEmailContent(dto),
@@ -297,11 +302,11 @@ export class ExpertAdviceService {
           },
         );
         // Fallback: log email content for manual sending
-        this.logDirectEmail(dto);
+        this.logDirectEmail(dto, adminEmail);
       }
     } else {
       // Fallback: log email content for manual sending
-      this.logDirectEmail(dto);
+      this.logDirectEmail(dto, adminEmail);
     }
   }
 
@@ -388,12 +393,12 @@ export class ExpertAdviceService {
   /**
    * Fallback method to log email content (if notification service is not available)
    */
-  private logDirectEmail(dto: SubmitExpertAdviceDto): void {
+  private logDirectEmail(dto: SubmitExpertAdviceDto, adminEmail: string): void {
     const emailContent = this.buildEmailContent(dto);
     const subject = `New Expert Advice Request from ${dto.name}`;
 
     this.logger.log('Email notification (direct fallback)', this.context, {
-      to: this.adminEmail,
+      to: adminEmail,
       subject: subject,
       content: emailContent,
     });

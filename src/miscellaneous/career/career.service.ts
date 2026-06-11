@@ -9,6 +9,7 @@ import {
   WinstonLogger,
   NotificationSendTypeEnum,
 } from '@aoap/aoap-data-layer';
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
 import { careerConfig } from '@/config/config';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -17,7 +18,6 @@ import axios from 'axios';
 @Injectable()
 export class CareerService {
   private readonly context = CareerService.name;
-  private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
 
@@ -26,11 +26,8 @@ export class CareerService {
     private readonly configService: ConfigService,
     private readonly careerRepo: CareerApplicationRepo,
     private readonly exportService: ExportRepo,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    this.adminEmail =
-      this.configService.get<string>('CAREER_ADMIN_EMAIL') ||
-      this.configService.get<string>('ADMIN_EMAIL') ||
-      careerConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       careerConfig.notificationServiceUrl;
@@ -106,6 +103,20 @@ export class CareerService {
   private async sendAdminNotification(
     dto: SubmitCareerApplicationDto,
   ): Promise<void> {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('career');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Career form admin email not configured; skipping admin notification',
+        this.context,
+        { email: dto.email },
+      );
+      this.logDirectEmail(dto, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
+
     if (this.notificationServiceUrl) {
       try {
         const html = this.buildEmailContent(dto);
@@ -127,8 +138,8 @@ export class CareerService {
         await axios.post(
           `${this.notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: careerConfig.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject,
             content: html,
@@ -154,7 +165,7 @@ export class CareerService {
         this.logger.log(
           'Career application admin email sent via notification service',
           this.context,
-          { adminEmail: this.adminEmail },
+          { adminEmail },
         );
         return;
       } catch (error: any) {
@@ -168,25 +179,25 @@ export class CareerService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl: this.notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse: errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject: `New Career Application: ${dto.firstName} ${dto.lastName}`,
               hasContent: !!this.buildEmailContent(dto),
             },
           },
         );
-        this.logDirectEmail(dto);
+        this.logDirectEmail(dto, adminEmail);
         return;
       }
     }
 
-    this.logDirectEmail(dto);
+    this.logDirectEmail(dto, adminEmail);
   }
 
   /**
@@ -432,13 +443,16 @@ export class CareerService {
   }
 
   /** Fallback: log email content when notification service is not configured or failed. */
-  private logDirectEmail(dto: SubmitCareerApplicationDto): void {
+  private logDirectEmail(
+    dto: SubmitCareerApplicationDto,
+    adminEmail: string,
+  ): void {
     const html = this.buildEmailContent(dto);
     this.logger.log(
       'Career application email (direct fallback)',
       this.context,
       {
-        to: this.adminEmail,
+        to: adminEmail,
         subject: `New Career Application: ${dto.firstName} ${dto.lastName}`,
         content: html,
       },

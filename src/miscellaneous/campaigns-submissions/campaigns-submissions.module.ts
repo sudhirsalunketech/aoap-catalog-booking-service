@@ -3,6 +3,7 @@ import {
   MiscellaneousModule as DataMiscellaneousModule,
   WinstonLoggingModule,
 } from '@aoap/aoap-data-layer';
+import { FormNotificationConfigModule } from '@/common/form-notification/form-notification-config.module';
 
 import { CampaignsSubmissionsController } from './campaigns-submissions.controller';
 import { CampaignsSubmissionsGhlSyncService } from '@/miscellaneous/campaigns-submissions/campaigns-submissions-ghl-sync.service';
@@ -11,7 +12,11 @@ import { CampaignsSubmissionsSlackNotificationService } from '@/miscellaneous/ca
 import { CampaignsSubmissionsService } from './campaigns-submissions.service';
 
 @Module({
-  imports: [DataMiscellaneousModule, WinstonLoggingModule],
+  imports: [
+    DataMiscellaneousModule,
+    WinstonLoggingModule,
+    FormNotificationConfigModule,
+  ],
   controllers: [CampaignsSubmissionsController],
   providers: [
     CampaignsSubmissionsService,

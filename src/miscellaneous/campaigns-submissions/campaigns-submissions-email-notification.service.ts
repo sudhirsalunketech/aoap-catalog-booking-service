@@ -1,3 +1,4 @@
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
 import { campaignConfig } from '@/config/config';
 import {
   CampaignsRepo,
@@ -29,7 +30,6 @@ type CampaignSubmissionNotificationInput = {
 @Injectable()
 export class CampaignsSubmissionsEmailNotificationService {
   private readonly context = CampaignsSubmissionsEmailNotificationService.name;
-  private readonly adminEmail: string;
   private readonly notificationServiceUrl: string;
 
   constructor(
@@ -37,10 +37,8 @@ export class CampaignsSubmissionsEmailNotificationService {
     private readonly campaignsSubmissionsRepo: CampaignsSubmissionsRepo,
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    this.adminEmail =
-      this.configService.get<string>('CAMPAIGN_ADMIN_EMAIL') ||
-      campaignConfig.adminEmail;
     this.notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       campaignConfig.notificationServiceUrl;
@@ -75,13 +73,17 @@ export class CampaignsSubmissionsEmailNotificationService {
       return;
     }
 
-    if (!this.adminEmail) {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('campaign');
+    if (!adminEmail) {
       this.logger.warn(
-        'CAMPAIGN_ADMIN_EMAIL not configured; skipping campaign admin email',
+        'Campaign form admin email not configured; skipping campaign admin email',
         this.context,
         { campaignSubmissionId: input.campaignSubmissionId },
       );
     }
+
+    const bcc = await this.formNotificationConfig.getBcc();
 
     const [campaign, submissionRow] = await Promise.all([
       this.campaignsRepo.findOneCampaignById(input.campaignId),
@@ -122,8 +124,8 @@ export class CampaignsSubmissionsEmailNotificationService {
       receivedAt,
     };
 
-    if (this.adminEmail) {
-      await this.sendAdminNotification(context);
+    if (adminEmail) {
+      await this.sendAdminNotification(context, adminEmail, bcc);
     }
 
     if (input.sendGuestEmail && email) {
@@ -131,16 +133,20 @@ export class CampaignsSubmissionsEmailNotificationService {
     }
   }
 
-  private async sendAdminNotification(context: {
-    campaignName: string;
-    email?: string;
-    phoneNo?: string;
-    promoCode?: string;
-    creditAmountDisplay?: number | null;
-    campaignEndDate: string;
-    campaignSubmissionId: string;
-    receivedAt: string;
-  }): Promise<void> {
+  private async sendAdminNotification(
+    context: {
+      campaignName: string;
+      email?: string;
+      phoneNo?: string;
+      promoCode?: string;
+      creditAmountDisplay?: number | null;
+      campaignEndDate: string;
+      campaignSubmissionId: string;
+      receivedAt: string;
+    },
+    adminEmail: string,
+    bcc: string[] | undefined,
+  ): Promise<void> {
     const subject = `New Campaign Submission: ${context.campaignName}`;
     const emailContent = this.buildAdminEmailContent(context);
 
@@ -148,8 +154,8 @@ export class CampaignsSubmissionsEmailNotificationService {
       await axios.post(
         `${this.notificationServiceUrl}/api/notification/send`,
         {
-          to: [this.adminEmail],
-          bcc: campaignConfig.notificationBcc,
+          to: [adminEmail],
+          bcc,
           type: 'EMAIL',
           subject,
           content: emailContent,
@@ -175,7 +181,7 @@ export class CampaignsSubmissionsEmailNotificationService {
         'Campaign submission admin email sent successfully',
         this.context,
         {
-          adminEmail: this.adminEmail,
+          adminEmail,
           campaignSubmissionId: context.campaignSubmissionId,
           subject,
         },
@@ -190,7 +196,7 @@ export class CampaignsSubmissionsEmailNotificationService {
         error instanceof Error ? error.stack : String(error),
         this.context,
         {
-          adminEmail: this.adminEmail,
+          adminEmail,
           campaignSubmissionId: context.campaignSubmissionId,
           error: axiosError.message ?? String(error),
           statusCode: axiosError.response?.status ?? 'N/A',

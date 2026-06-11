@@ -1,3 +1,4 @@
+import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
 import { concernConfig } from '@/config/config';
 import {
   SubmitConcernDto,
@@ -14,17 +15,14 @@ import axios from 'axios';
 @Injectable()
 export class ConcernService {
   private readonly context = ConcernService.name;
-  private readonly adminEmail: string;
   private readonly connectorServiceUrl: string;
 
   constructor(
     private readonly logger: WinstonLogger,
     private readonly configService: ConfigService,
     private readonly concernFormRepo: ConcernFormRepo,
+    private readonly formNotificationConfig: FormNotificationConfigService,
   ) {
-    // Get admin email from config (env variable or default)
-    this.adminEmail =
-      this.configService.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
     this.connectorServiceUrl =
       this.configService.get<string>('CONNECTOR_URL') ||
       concernConfig.connectorServiceUrl;
@@ -192,6 +190,19 @@ export class ConcernService {
     dto: SubmitConcernDto,
     fileUrls?: string[],
   ): Promise<void> {
+    const adminEmail =
+      await this.formNotificationConfig.getAdminEmail('concern');
+    if (!adminEmail) {
+      this.logger.warn(
+        'Concern form admin email not configured; skipping admin notification',
+        this.context,
+        { email: dto.email },
+      );
+      await this.sendDirectEmail(dto, fileUrls, '');
+      return;
+    }
+
+    const bcc = await this.formNotificationConfig.getBcc();
     const notificationServiceUrl =
       this.configService.get<string>('NOTIFICATION_URL') ||
       concernConfig.notificationServiceUrl;
@@ -208,8 +219,8 @@ export class ConcernService {
         await axios.post(
           `${notificationServiceUrl}/api/notification/send`,
           {
-            to: [this.adminEmail],
-            bcc: concernConfig.notificationBcc,
+            to: [adminEmail],
+            bcc,
             type: 'EMAIL',
             subject,
             content: emailContent,
@@ -234,7 +245,7 @@ export class ConcernService {
         this.logger.log(
           'Admin notification email sent successfully',
           this.context,
-          { adminEmail: this.adminEmail, subject },
+          { adminEmail, subject },
         );
       } catch (error: any) {
         const errorMessage =
@@ -247,24 +258,24 @@ export class ConcernService {
           error instanceof Error ? error.stack : String(error),
           this.context,
           {
-            adminEmail: this.adminEmail,
+            adminEmail,
             notificationServiceUrl,
             error: errorMessage,
             statusCode: errorStatus,
             errorResponse: errorResponse,
             requestPayload: {
-              to: [this.adminEmail],
+              to: [adminEmail],
               type: 'EMAIL',
               subject,
               hasContent: !!this.buildEmailContent(dto, fileUrls),
             },
           },
         );
-        await this.sendDirectEmail(dto, fileUrls);
+        await this.sendDirectEmail(dto, fileUrls, adminEmail);
       }
     } else {
       // Fallback: send direct email if notification service is not configured
-      await this.sendDirectEmail(dto, fileUrls);
+      await this.sendDirectEmail(dto, fileUrls, adminEmail);
     }
   }
 
@@ -273,7 +284,8 @@ export class ConcernService {
    */
   private async sendDirectEmail(
     dto: SubmitConcernDto,
-    fileUrls?: string[],
+    fileUrls: string[] | undefined,
+    adminEmail: string,
   ): Promise<void> {
     // For now, just log the email content
     // In production, you would integrate with your email service (SendGrid, SES, etc.)
@@ -281,7 +293,7 @@ export class ConcernService {
     const subject = `New Concern Submitted: ${this.getConcernTypeLabel(dto.typeOfConcern)}`;
 
     this.logger.log('Email notification (direct)', this.context, {
-      to: this.adminEmail,
+      to: adminEmail,
       subject,
       content: emailContent,
     });
@@ -289,7 +301,7 @@ export class ConcernService {
     // TODO: Integrate with actual email service (SendGrid, AWS SES, etc.)
     // Example:
     // await this.emailService.send({
-    //   to: this.adminEmail,
+    //   to: adminEmail,
     //   subject: `New Concern Submitted: ${dto.typeOfConcern}`,
     //   html: emailContent,
     // });
