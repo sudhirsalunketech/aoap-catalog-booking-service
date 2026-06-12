@@ -1070,6 +1070,14 @@ export class BookingController {
     example: '123',
   })
   @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description:
+      'Optional: Search by guest first or last name (partial match supported) or booking code',
+    example: 'John',
+  })
+  @ApiQuery({
     name: 'guest_name',
     required: false,
     type: String,
@@ -1155,6 +1163,7 @@ export class BookingController {
     @Query('booking_code') bookingCode?: string,
     @Query('booking_id') bookingId?: string,
     @Query('guest_name') guestName?: string,
+    @Query('search') search?: string,
     @Query('lock_code') lockCode?: string,
     @Query('status') status?: string,
     @Query('start_date') startDate?: string,
@@ -1175,6 +1184,7 @@ export class BookingController {
       bookingId,
       bookingCode,
       guestName,
+      search,
       lockCode,
       status,
       startDate,
