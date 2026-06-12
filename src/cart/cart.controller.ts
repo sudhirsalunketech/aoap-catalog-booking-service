@@ -1,6 +1,7 @@
 import {
   AddCartChargesDto,
   AddCartItemDto,
+  CartCountResponseDto,
   CartGuestInfoDto,
   CartLoginDto,
   CartShareDto,
@@ -39,6 +40,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
+import { getCartSessionTokenFromRequest } from '../partial-payment/cart-session-token.util';
 import { CartService } from './cart.service';
 @ApiTags('Cart')
 @Controller('cart')
@@ -63,6 +65,7 @@ export class CartController {
       '2) Multiple items: Provide an items array with one or more products. ' +
       '\n\n' +
       'Update Behavior: ' +
+      '- cartItemId + cartId provided = UPDATE that specific cart item (quantity replaced, not merged) ' +
       '- Same productId + unitId + startDate + endDate = UPDATE (merge quantities, update other fields) ' +
       '- Different combination = ADD (new cart item) ' +
       '\n\n' +
@@ -133,6 +136,24 @@ export class CartController {
           endDate: '2025-12-27', // Same dates as existing item
           guestsCount: 2,
           attribute: { adult: 2, child: 0, pet: 1, isLocked: false },
+        },
+      },
+      'Example 2b: Single Item - Update by cartItemId': {
+        summary: 'Updating a specific cart item by cartItemId',
+        description:
+          'When cartItemId and cartId are provided, updates that exact cart line item. ' +
+          'Quantity is replaced (not merged). Same validation as PUT /api/cart/item.',
+        value: {
+          cartId: '6',
+          cartItemId: '12',
+          productId: '3',
+          unitId: '1',
+          quantity: 2,
+          durationUnit: 'day',
+          startDate: '2025-12-24',
+          endDate: '2025-12-27',
+          guestsCount: 2,
+          attribute: { adult: 2, child: 0, pet: 0, isLocked: false },
         },
       },
       'Example 3: Single Item - Add Same Product Different Dates': {
@@ -839,6 +860,41 @@ export class CartController {
   })
   async deleteCartItem(@Body() dto: DeleteCartItemDto) {
     return await this.cartService.deleteCartItem(dto);
+  }
+
+  @Get(':cartId/count')
+  @ApiOperation({
+    summary: 'Get cart item count',
+    description:
+      'Returns only the number of active line items for a cart. Use this for cart badge/summary without loading full cart data.\n\n' +
+      'Cart session: `sessionToken` query param, or `cartSessionToken` cookie/header from POST /api/cart/add-item.',
+  })
+  @ApiQuery({
+    name: 'sessionToken',
+    required: false,
+    description:
+      'Cart session token from POST /api/cart/add-item (alternative to cartSessionToken cookie/header)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Cart item count retrieved successfully',
+    type: CartCountResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart not found',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Missing or invalid cart session token, or cart is inactive or no longer available',
+  })
+  async getCartItemCount(
+    @Param('cartId') cartId: string,
+    @Req() req: Request,
+  ): Promise<CartCountResponseDto> {
+    const sessionToken = getCartSessionTokenFromRequest(req);
+    return await this.cartService.getCartItemCount(cartId, sessionToken);
   }
 
   @Get(':cartId')

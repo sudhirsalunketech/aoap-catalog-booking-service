@@ -7,8 +7,10 @@ import {
   GetProductPricingDto,
   normalizeDate,
   PricingSource,
+  loadPricingWeekendStartDay,
   ProductPricingRepo,
   ProductPricingResponseDto,
+  resolvePricingDayType,
   SystemConfigRepo,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -18,11 +20,6 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-
-enum DayType {
-  WEEKDAY = 'WEEKDAY',
-  WEEKEND = 'WEEKEND',
-}
 
 @Injectable()
 export class PricingService {
@@ -146,6 +143,10 @@ export class PricingService {
 
       // Get pricing for each product-date combination
       const results: ProductPricingResponseDto[] = [];
+      const weekendStartDay = await loadPricingWeekendStartDay(
+        this.systemConfigRepo,
+        process.env.PRICING_WEEKEND_START_DAY,
+      );
 
       for (const productCode of productCodes) {
         const productCodeId = productMap.get(productCode);
@@ -176,7 +177,11 @@ export class PricingService {
 
         for (const date of dates) {
           // Business Logic: Apply waterfall pricing
-          const pricing = await this.getPricingForDate(productCodeId, date);
+          const pricing = await this.getPricingForDate(
+            productCodeId,
+            date,
+            weekendStartDay,
+          );
           results.push({
             productCode,
             date: date.toISOString().split('T')[0],
@@ -490,6 +495,7 @@ export class PricingService {
   private async getPricingForDate(
     productCodeId: number,
     date: Date,
+    weekendStartDay: number,
   ): Promise<{
     minPrice: number | null;
     maxPrice: number | null;
@@ -544,7 +550,7 @@ export class PricingService {
     }
 
     // 3. Check Price Matrix (with day type calculation)
-    const dayType = this.getDayType(date);
+    const dayType = resolvePricingDayType(date, weekendStartDay);
     const priceMatrix = await this.productPricingRepo.getPriceMatrixForDate(
       productCodeId,
       date,
@@ -601,16 +607,6 @@ export class PricingService {
       currencyCode: 'USD',
       source: PricingSource.NO_PRICE_FOUND,
     };
-  }
-
-  /**
-   * Business Logic: Calculate day type from date
-   */
-  private getDayType(date: Date): DayType {
-    const dayOfWeek = date.getDay(); // 0 = Sunday, 6 = Saturday
-    return dayOfWeek === 0 || dayOfWeek === 6
-      ? DayType.WEEKEND
-      : DayType.WEEKDAY;
   }
 
   /**
