@@ -707,6 +707,10 @@ export class CartService {
     return await this.cartRepo.getCartById(cartId, options);
   }
 
+  async getCartItemCount(cartId: string, sessionToken: string) {
+    return await this.cartRepo.getCartItemCount(cartId, sessionToken);
+  }
+
   async listCartShareInvites(
     cartId: string,
     guestId: string,
