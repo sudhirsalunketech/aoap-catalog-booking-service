@@ -3,8 +3,9 @@ import { AdminBookingService } from './admin-booking/admin-booking.service';
 import {
   Booking,
   BookingDetailDto,
-  BookingListFilterDto,
+  type BookingListFilterDto,
   CreateBookingDto,
+  ExportRequestDto,
   PaymentResponseDto,
   ProcessPaymentDto,
   UserBookingFilter,
@@ -1596,5 +1597,22 @@ export class BookingController {
   @Get(':guestId/current-booking')
   async getUserCurrentBooking(@Param('guestId') guestId: string) {
     return this.bookingService.getUserCurrentBooking(guestId);
+  }
+
+  @Post('export')
+  async exportBookingList(
+    @Query() query: BookingListFilterDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.bookingService.exportBookingList(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 }
