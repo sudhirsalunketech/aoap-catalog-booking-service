@@ -1,7 +1,8 @@
 import {
   AddCartChargesDto,
   AddCartItemDto,
-  CartCountResponseDto,
+  CartCountApiResponseDto,
+  CartUnitAvailabilityApiResponseDto,
   CartGuestInfoDto,
   CartLoginDto,
   CartShareDto,
@@ -877,8 +878,9 @@ export class CartController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Cart item count retrieved successfully',
-    type: CartCountResponseDto,
+    description:
+      'Cart item count wrapped in `{ status, message, data }`. `data.cartCount` is the number of active line items.',
+    type: CartCountApiResponseDto,
   })
   @ApiResponse({
     status: 404,
@@ -892,9 +894,36 @@ export class CartController {
   async getCartItemCount(
     @Param('cartId') cartId: string,
     @Req() req: Request,
-  ): Promise<CartCountResponseDto> {
+  ): Promise<CartCountApiResponseDto> {
     const sessionToken = getCartSessionTokenFromRequest(req);
     return await this.cartService.getCartItemCount(cartId, sessionToken);
+  }
+
+  @Get(':cartId/unit-availability')
+  @ApiOperation({
+    summary: 'Check cart item unit availability',
+    description:
+      'Returns per cart item flags indicating whether the selected unit is still available for the stay dates. ' +
+      'Checks booking_units overlap (same logic as add-to-cart validation). Lightweight — does not return full cart data.',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Unit availability wrapped in `{ status, message, data }`. `data` contains per-item availability flags.',
+    type: CartUnitAvailabilityApiResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart not found',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Cart is inactive or no longer available',
+  })
+  async getCartUnitAvailability(
+    @Param('cartId') cartId: string,
+  ): Promise<CartUnitAvailabilityApiResponseDto> {
+    return await this.cartService.getCartUnitAvailability(cartId);
   }
 
   @Get(':cartId')

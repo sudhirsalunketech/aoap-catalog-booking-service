@@ -17,7 +17,7 @@ export class ProductCatalogPolicyService {
   async createOrUpdatePolicy(dto: CreateProductPolicyDto): Promise<{
     success: boolean;
     message: string;
-    data: ProductCatalogPolicy;
+    data: ProductCatalogPolicy | null;
   }> {
     this.logger.log('Creating or updating product policy', this.context, {
       productId: dto.productId,
@@ -36,7 +36,7 @@ export class ProductCatalogPolicyService {
         checkOutTime: this.parseToTime(rest.checkOutTime),
       };
 
-      let result: ProductCatalogPolicy;
+      let result: ProductCatalogPolicy | null;
 
       if (existing) {
         payload.updatedBy = createdBy || 'system';

@@ -3,6 +3,7 @@ import {
   BookingRequestsModule,
   BookingsModule,
   CartModule,
+  ExportModule,
   GuestsModule,
   S3Module,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
@@ -43,6 +44,7 @@ import { BookingRequestsModule as CatalogBookingRequestsModule } from './booking
     AdminTestimonialsModule,
     ActivitiesModule,
     AdminFrontDeskModule,
+    ExportModule,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // StaffUsersModule,
   ],

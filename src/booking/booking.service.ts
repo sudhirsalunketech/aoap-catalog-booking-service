@@ -8,9 +8,12 @@ import {
   BookingStatusEnum,
   CartRepo,
   CreateBookingDto,
+  ExportRepo,
+  ExportRequestDto,
   PaymentRepo,
   PaymentResponseDto,
   PaymentStatusEnum,
+  PrepareExportOptions,
   ProcessPaymentDto,
   UserBookingListDto,
   UserBookingListFilterDto,
@@ -61,6 +64,7 @@ export class BookingService {
     private readonly config: ConfigService,
     private readonly activitiesRepo: ActivitiesRepo,
     private readonly adminBookingService: AdminBookingService,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async getAdminBookings(filters: BookingListFilterDto) {
@@ -851,5 +855,45 @@ export class BookingService {
       message: 'Fetched guest current booking successfully',
       data,
     };
+  }
+
+  getBookingExportProfile({
+    filePrefix,
+    title,
+  }: {
+    filePrefix?: string;
+    title?: string;
+  }): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: [],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToTrueFalse: true,
+      includeOnly: [],
+      filePrefix,
+      title,
+    };
+  }
+
+  async exportBookingList(query: BookingListFilterDto, body: ExportRequestDto) {
+    const opts = this.getBookingExportProfile({
+      filePrefix: 'bookings_export',
+      title: 'Bookings Export Report',
+    });
+
+    const payload = await this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: () => this.getAdminBookings(query),
+    });
+
+    return payload;
   }
 }

@@ -54,9 +54,9 @@ export class BookingRequestsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'Create booking request',
+    summary: 'Create booking request (public)',
     description:
-      'Requires Bearer token. Two body shapes: (1) SPECIAL — `{ bookingId, bookingRequest: { … } }` for check-in special requests; (2) NORMAL — `{ bookingCode, subject, message }` for account update requests.',
+      'No authentication required. The booking must exist, be active, and have paid or partially paid status (CONFIRMED, PARTIALLY_CONFIRMED, CHECKED_IN, or CHECKED_OUT). Two body shapes: (1) SPECIAL — `{ bookingId, bookingRequest: { … } }` for check-in special requests; (2) NORMAL — `{ bookingCode, subject, message }` for account update requests.',
   })
   @ApiBody({
     description:
@@ -115,19 +115,18 @@ export class BookingRequestsController {
     },
   })
   @ApiResponse({
-    status: 401,
-    description: 'Unauthorized — missing or invalid Bearer token',
+    status: 400,
+    description:
+      'Booking not available or payment not completed (must be paid or partially paid)',
   })
   @ApiResponse({
-    status: 403,
-    description: 'Forbidden — booking does not belong to authenticated guest',
+    status: 404,
+    description: 'Booking not found for the given booking id or code',
   })
   async create(
-    @Req() req: Request,
     @Body()
     body: CreateBookingRequestNestedDto | CreateOrUpdateSpecialRequestBodyDto,
   ) {
-    const guestId = resolveGuestIdFromRequest(req);
     const isGuestUpdate =
       'bookingCode' in body &&
       'subject' in body &&
@@ -137,11 +136,9 @@ export class BookingRequestsController {
     const result = isGuestUpdate
       ? await this.bookingRequestsService.createGuestUpdate(
           body as CreateOrUpdateSpecialRequestBodyDto,
-          guestId,
         )
       : await this.bookingRequestsService.create(
           body as CreateBookingRequestNestedDto,
-          guestId,
         );
 
     return { statusCode: HttpStatus.CREATED, ...result };
