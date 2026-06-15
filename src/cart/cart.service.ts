@@ -708,11 +708,21 @@ export class CartService {
   }
 
   async getCartItemCount(cartId: string, sessionToken: string) {
-    return await this.cartRepo.getCartItemCount(cartId, sessionToken);
+    const data = await this.cartRepo.getCartItemCount(cartId, sessionToken);
+    return {
+      status: true,
+      message: 'Cart item count retrieved successfully.',
+      data,
+    };
   }
 
   async getCartUnitAvailability(cartId: string) {
-    return await this.cartRepo.getCartUnitAvailability(cartId);
+    const data = await this.cartRepo.getCartUnitAvailability(cartId);
+    return {
+      status: true,
+      message: 'Cart unit availability checked successfully.',
+      data,
+    };
   }
 
   async listCartShareInvites(
