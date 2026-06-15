@@ -1,8 +1,8 @@
 import {
   AddCartChargesDto,
   AddCartItemDto,
-  CartCountResponseDto,
-  CartUnitAvailabilityResponseDto,
+  CartCountApiResponseDto,
+  CartUnitAvailabilityApiResponseDto,
   CartGuestInfoDto,
   CartLoginDto,
   CartShareDto,
@@ -878,8 +878,9 @@ export class CartController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Cart item count retrieved successfully',
-    type: CartCountResponseDto,
+    description:
+      'Cart item count wrapped in `{ status, message, data }`. `data.cartCount` is the number of active line items.',
+    type: CartCountApiResponseDto,
   })
   @ApiResponse({
     status: 404,
@@ -893,7 +894,7 @@ export class CartController {
   async getCartItemCount(
     @Param('cartId') cartId: string,
     @Req() req: Request,
-  ): Promise<CartCountResponseDto> {
+  ): Promise<CartCountApiResponseDto> {
     const sessionToken = getCartSessionTokenFromRequest(req);
     return await this.cartService.getCartItemCount(cartId, sessionToken);
   }
@@ -907,8 +908,9 @@ export class CartController {
   })
   @ApiResponse({
     status: 200,
-    description: 'Unit availability checked successfully',
-    type: CartUnitAvailabilityResponseDto,
+    description:
+      'Unit availability wrapped in `{ status, message, data }`. `data` contains per-item availability flags.',
+    type: CartUnitAvailabilityApiResponseDto,
   })
   @ApiResponse({
     status: 404,
@@ -920,7 +922,7 @@ export class CartController {
   })
   async getCartUnitAvailability(
     @Param('cartId') cartId: string,
-  ): Promise<CartUnitAvailabilityResponseDto> {
+  ): Promise<CartUnitAvailabilityApiResponseDto> {
     return await this.cartService.getCartUnitAvailability(cartId);
   }
 
