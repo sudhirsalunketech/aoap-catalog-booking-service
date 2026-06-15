@@ -118,6 +118,26 @@ export class InvoicePdfHelper {
       if (!prev.includes(country.toUpperCase())) add(country);
     }
 
+    if (out.length === 0) {
+      const addressParts = [
+        bookingDetail?.billingAddress,
+        bookingDetail?.address,
+        bg?.address,
+        bg?.addressLine1 ?? p?.addressLine1,
+        bg?.addressLine2 ?? p?.addressLine2,
+        bg?.city ?? p?.city,
+        bg?.state ?? p?.state,
+        bg?.postalCode ?? p?.postalCode,
+        bg?.country ?? p?.country,
+      ]
+        .map((v) => String(v ?? '').trim())
+        .filter(Boolean);
+      const unique = addressParts.filter(
+        (x, i, a) => a.findIndex((y) => y === x) === i,
+      );
+      if (unique.length) return [unique.join(', ')];
+    }
+
     const seen = new Set<string>();
     return out.filter((line) => {
       const key = line.toLowerCase();
@@ -149,10 +169,10 @@ export class InvoicePdfHelper {
       const date = new Date(d);
       if (Number.isNaN(date.getTime())) return 'N/A';
       const month = date
-        .toLocaleDateString('en-US', { month: 'short' })
+        .toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' })
         .toUpperCase();
-      const day = String(date.getDate()).padStart(2, '0');
-      const year = date.getFullYear();
+      const day = String(date.getUTCDate()).padStart(2, '0');
+      const year = date.getUTCFullYear();
       return `${month} ${day}, ${year}`;
     };
     /** Header row dates — matches reference: March 2, 2026 */
@@ -170,14 +190,13 @@ export class InvoicePdfHelper {
       const when = new Date();
       const datePart = fmtShortUpperDate(when);
       if (!includeTime) return `System generated on ${datePart}`;
-      const timePart = when.toLocaleString('en-US', {
-        timeZone: 'America/Chicago',
-        hour: 'numeric',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: true,
-      });
-      return `System generated on ${datePart} · ${timePart} CST`;
+      let h = when.getUTCHours();
+      const m = String(when.getUTCMinutes()).padStart(2, '0');
+      const s = String(when.getUTCSeconds()).padStart(2, '0');
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      h = h % 12 || 12;
+      const timePart = `${h}:${m}:${s} ${ampm}`;
+      return `System generated on ${datePart} · ${timePart} UTC`;
     };
     const fmtInvoiceDatePart = (d: Date | string | null | undefined) => {
       if (!d) return '00000000';
@@ -232,7 +251,7 @@ export class InvoicePdfHelper {
       '';
     const billedToEmail =
       bookingDetail?.guest?.email || bookingDetail?.email || guest?.email || '';
-    const toAddressLines = this.buildToAddressLines(bookingDetail, guest);
+    const toAddressLines = this.buildGuestToAddressLines(bookingDetail, guest);
     const hasGuestProfileDetails =
       Boolean((guestName || '').trim()) ||
       Boolean((billedToPhone || '').trim()) ||
@@ -475,23 +494,16 @@ export class InvoicePdfHelper {
           });
           guestY += 16;
         }
-        // Prevent the TO block from growing too tall; long addresses can push the
-        // table down and force totals onto a separate page.
-        const maxAddrLines = 3;
-        const addrLinesTrimmed =
-          toAddressLines.length > maxAddrLines
-            ? [
-                ...toAddressLines.slice(0, maxAddrLines - 1),
-                `${toAddressLines[maxAddrLines - 1]}…`,
-              ]
-            : toAddressLines;
-        for (const addrLine of addrLinesTrimmed) {
-          const fitted = fitOneLine(String(addrLine), toColW);
-          doc.fontSize(fitted.fontSize).text(fitted.text, 355, guestY, {
-            ...rightOpts,
-            lineBreak: false,
+        if (toAddressLines.length > 0) {
+          const fullAddress = toAddressLines.join('\n');
+          doc.font('Helvetica').fontSize(10).fillColor(BODY_GRAY);
+          doc.text(fullAddress, 355, guestY, {
+            width: toColW,
+            align: 'right',
+            lineGap: 2,
+            lineBreak: true,
           });
-          guestY += 14;
+          guestY = doc.y + 2;
         }
         guestColumnBottom = Math.max(guestColumnBottom, guestY);
         tableDividerY = Math.max(parkColumnBottom, guestColumnBottom) + 16;
@@ -864,60 +876,6 @@ export class InvoicePdfHelper {
 
       doc.end();
     });
-  }
-
-  /**
-   * Structured bill-to address lines (shown under TO name, before phone/email).
-   * Pulls booking billing fields, guest entity, and guest.profile (cart / account).
-   */
-  private static buildToAddressLines(
-    bookingDetail: any,
-    guest: InvoicePdfInput['guest'],
-  ): string[] {
-    const prof = guest?.profile || {};
-    const g = bookingDetail?.guest || {};
-    const lines: string[] = [];
-    const add = (v: unknown) => {
-      const s = String(v ?? '').trim();
-      if (s && !lines.includes(s)) lines.push(s);
-    };
-
-    add(bookingDetail?.billingAddress);
-    add(bookingDetail?.address);
-    add(prof.addressLine1 || g.addressLine1);
-    add(prof.addressLine2 || g.addressLine2);
-    add(g.address);
-
-    const city = String(prof.city || g.city || '').trim();
-    const state = String(prof.state || g.state || '').trim();
-    const zip = String(prof.postalCode || g.postalCode || '').trim();
-    const stateZip = [state, zip].filter(Boolean).join(' ').trim();
-    const cityLine = [city, stateZip].filter(Boolean).join(', ').trim();
-    if (cityLine) add(cityLine);
-
-    add(prof.country || g.country);
-
-    if (lines.length === 0) {
-      const addressParts = [
-        bookingDetail?.billingAddress,
-        bookingDetail?.address,
-        g.address,
-        g.addressLine1,
-        g.addressLine2,
-        g.city,
-        g.state,
-        g.postalCode,
-        g.country,
-      ]
-        .map((v) => String(v || '').trim())
-        .filter(Boolean);
-      const unique = addressParts.filter(
-        (x, i, a) => a.findIndex((y) => y === x) === i,
-      );
-      if (unique.length) return [unique.join(', ')];
-    }
-
-    return lines;
   }
 
   private static resolveGuestDisplayName(

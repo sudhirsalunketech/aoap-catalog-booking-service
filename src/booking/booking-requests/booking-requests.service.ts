@@ -51,10 +51,7 @@ export class BookingRequestsService {
   /**
    * Create special request (`booking_request_master`, type SPECIAL, status PENDING).
    */
-  async create(
-    dto: CreateBookingRequestNestedDto,
-    authenticatedGuestId: string,
-  ): Promise<{
+  async create(dto: CreateBookingRequestNestedDto): Promise<{
     success: boolean;
     data: BookingRequest;
     message: string;
@@ -64,9 +61,8 @@ export class BookingRequestsService {
     const bookingId = validateBookingIdParam(dto.bookingId);
     validateCreateSpecialRequestPayload(dto.bookingRequest);
 
-    await this.bookingRequestsRepo.assertBookingBelongsToGuest(
+    await this.bookingRequestsRepo.assertBookingEligibleForPublicRequestById(
       bookingId,
-      authenticatedGuestId,
     );
 
     const special = dto.bookingRequest;
@@ -154,24 +150,19 @@ export class BookingRequestsService {
   /**
    * Guest account update request (NORMAL) — subject + message by booking code.
    */
-  async createGuestUpdate(
-    dto: CreateOrUpdateSpecialRequestBodyDto,
-    authenticatedGuestId: string,
-  ): Promise<{
+  async createGuestUpdate(dto: CreateOrUpdateSpecialRequestBodyDto): Promise<{
     success: boolean;
     data: BookingRequest;
     message: string;
   }> {
     this.logger.log('Creating guest update booking request', this.context, {
       bookingCode: dto.bookingCode,
-      guestId: authenticatedGuestId,
     });
 
     const row = await this.bookingRequestsRepo.createGuestUpdateRequest(
       dto.bookingCode,
       dto.subject,
       dto.message,
-      authenticatedGuestId,
     );
 
     this.logger.log(
