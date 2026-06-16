@@ -1,8 +1,14 @@
 /**
  * Guest "Checked In Successfully" email for front-desk check-in.
- * Layout aligned with booking confirmation / payment emails and the check-in mockup.
+ * Inner HTML for {{email_content}} inside EMAIL_GENERAL_BASIC_TEMPLATE.
  */
+import { formatUnitCodeForDisplay } from '@aoap/aoap-data-layer';
 import { ConfigService } from '@nestjs/config';
+import {
+  resolveUnitGuestCounts,
+  sortBookingUnitsForEmail,
+  sumGuestHeadcountForUnits,
+} from '../admin-booking/booking-email-shared';
 
 function escMailHtml(v: string): string {
   return String(v ?? '')
@@ -10,19 +16,6 @@ function escMailHtml(v: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function shortUnitLabelForEmail(unit: any): string {
-  const code = String(unit?.unit?.unitCode || '').trim();
-  const name = String(unit?.unit?.name || '').trim();
-  const raw = code || name;
-  if (!raw) return 'Unit';
-  if (raw.startsWith('STAY_CABINS_')) {
-    const without = raw.replace(/^STAY_CABINS_/, '');
-    return without.split('_').pop() || without;
-  }
-  if (raw.includes('_')) return raw.split('_').pop() || raw;
-  return raw;
 }
 
 function productGroupKey(unit: any): string {
@@ -59,29 +52,13 @@ function resolveUnitAddressLine(u: any): string {
       u?.product?.address ||
       u?.product?.location ||
       u?.unit?.description ||
-      '42152 OK-127, Jay, OK 74346',
+      '4282 Gist Rd., Jay, OK 74346',
   );
 }
 
-function formatCheckInActionTime(at?: Date | string): string {
-  const d = at ? new Date(at) : new Date();
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-US', {
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true,
-  });
-}
-
 function formatGuestBreakdown(unit: any): string {
-  const attr = unit?.attribute ?? {};
-  const adultsCount = Math.max(0, Number(attr.adult ?? unit?.guestsCount ?? 0));
-  const childrenCount = Math.max(0, Number(attr.child ?? 0));
-  const petsCount = Math.max(0, Number(attr.pet ?? 0));
-  return `${adultsCount} Adult - ${childrenCount} Child - ${petsCount} Pet`;
+  const { adults, children, pets } = resolveUnitGuestCounts(unit);
+  return `${adults} Adult - ${children} Child - ${pets} Pet`;
 }
 
 function resolveRoomTypeLabel(unit: any): string {
@@ -119,21 +96,25 @@ export function buildGuestCheckedInEmailHtml(
   config: ConfigService,
   checkedInUnits: CheckedInEmailUnit[],
   guestFirstName: string,
-  checkedInActionAt?: Date | string,
+  _checkedInActionAt?: Date | string,
 ): string {
   const esc = escMailHtml;
 
-  const mailOrange = '#F59E0B';
+  const mailOrange = '#F5A039';
   const mailBorder = '#E5E7EB';
   const mailBgPage = '#F9FAFB';
   const mailBgCard = '#FFFFFF';
-  const mailTableHeaderBg = '#FEF3C7';
+  const mailIconBg = '#FEEFD5';
   const mailSupportBg = '#FFFBEB';
   const mailFont =
-    "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
-  const mailTextDark = '#1f2937';
+    "'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, Helvetica, sans-serif";
+  const mailTextDark = '#494745';
   const mailTextMuted = '#6b7280';
   const mailLabel = '#9ca3af';
+  const mailSectionLabelSize = '10px';
+  const mailBodySize = '14px';
+  const mailAmenityIconSize = 40;
+  const mailAmenityIconImgSize = 24;
 
   const supportPhone =
     config.get<string>('SUPPORT_PHONE') ||
@@ -153,7 +134,6 @@ export function buildGuestCheckedInEmailHtml(
     String(guestFirstName || '')
       .trim()
       .split(/\s+/)[0] || 'Guest';
-  const checkedInActionTime = formatCheckInActionTime(checkedInActionAt);
 
   const units = checkedInUnits.length ? checkedInUnits : [];
 
@@ -179,30 +159,25 @@ export function buildGuestCheckedInEmailHtml(
             const title = String(u0?.product?.name || 'Your accommodation');
             const img = resolveUnitImageUrl(u0);
             const addr = resolveUnitAddressLine(u0);
-            const unitLine = us
-              .map((u) => `UNIT ${shortUnitLabelForEmail(u)}`)
+            const sortedUnits = sortBookingUnitsForEmail(us);
+            const unitLine = sortedUnits
+              .map((u) => `UNIT ${formatUnitCodeForDisplay(u)}`)
               .join(' + ');
-            const groupGuests = us.reduce(
-              (sum, u) =>
-                sum +
-                Math.max(1, Number(u?.guestsCount || 1)) *
-                  Math.max(1, Number(u?.quantity || 1)),
-              0,
-            );
+            const groupGuests = sumGuestHeadcountForUnits(sortedUnits);
             const groupRooms = us.reduce(
               (sum, u) => sum + Math.max(1, Number(u?.quantity || 1)),
               0,
             );
             const roomType = resolveRoomTypeLabel(u0);
-            const unitDetailRows = us
+            const unitDetailRows = sortedUnits
               .map((u) => {
-                const unitLabel = shortUnitLabelForEmail(u);
+                const unitLabel = formatUnitCodeForDisplay(u);
                 const breakdown = formatGuestBreakdown(u);
                 const lockCode = String(u?.lockCode || '').trim() || '—';
                 return `<tr>
-                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:600;">UNIT ${esc(unitLabel)}</td>
-                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextMuted};">${esc(breakdown)}</td>
-                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-size:12px; color:${mailTextDark}; font-weight:700; text-align:right;">${esc(lockCode)}</td>
+                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-family:${mailFont}; font-size:12px; color:${mailTextDark}; font-weight:600;">UNIT ${esc(unitLabel)}</td>
+                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-family:${mailFont}; font-size:12px; font-weight:400; color:${mailTextMuted};">${esc(breakdown)}</td>
+                      <td style="padding:8px 10px; border-top:1px solid ${mailBorder}; font-family:${mailFont}; font-size:12px; color:${mailTextDark}; font-weight:700; text-align:right;">${esc(lockCode)}</td>
                     </tr>`;
               })
               .join('');
@@ -212,29 +187,30 @@ export function buildGuestCheckedInEmailHtml(
                     <tr>
                       <td style="width:88px; vertical-align:top; padding-right:4px;"><img src="${esc(img)}" alt="" style="width:76px; height:54px; object-fit:cover; border:1px solid ${mailBorder}; border-radius:6px; display:block;" /></td>
                       <td style="vertical-align:top; padding-left:6px;">
-                        <p style="margin:0; font-size:18px; font-weight:700; color:${mailTextDark}; line-height:1.15; letter-spacing:-0.02em;">${esc(title)}</p>
-                        <p style="margin:4px 0 0 0; font-size:11px; color:${mailTextMuted}; line-height:1.45;">${esc(addr)}</p>
-                        <p style="margin:6px 0 0 0; font-size:11px; font-weight:700; color:${mailOrange}; text-transform:uppercase; letter-spacing:0.08em;">${esc(unitLine)}</p>
+                        <p style="margin:0; font-family:${mailFont}; font-size:18px; font-weight:700; color:${mailTextDark}; line-height:1.15; letter-spacing:-0.02em;">${esc(title)}</p>
+                        <p style="margin:4px 0 0 0; font-family:${mailFont}; font-size:12px; font-weight:400; color:${mailTextMuted}; line-height:1.45;">${esc(addr)}</p>
+                        <p style="margin:2px 0 0 0; font-family:${mailFont}; font-size:12px; font-weight:400; color:${mailTextMuted}; line-height:1.45;">America's Outdoor Adventure Park</p>
+                        <p style="margin:6px 0 0 0; font-family:${mailFont}; font-size:11px; font-weight:700; color:${mailOrange}; text-transform:uppercase; letter-spacing:0.08em;">${esc(unitLine)}</p>
                       </td>
                     </tr>
                   </table>
                   <table role="presentation" style="width:100%; border-collapse:collapse; border:1px solid ${mailBorder}; border-radius:8px; overflow:hidden; margin-bottom:10px;">
                     <tr>
                       <td style="width:50%; border-right:1px solid ${mailBorder}; padding:10px 12px; background:${mailBgPage};">
-                        <p style="margin:0; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Guests</p>
-                        <p style="margin:4px 0 0 0; font-size:14px; font-weight:700; color:${mailTextDark};">${groupGuests}</p>
+                        <p style="margin:0; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Guests</p>
+                        <p style="margin:4px 0 0 0; font-family:${mailFont}; font-size:14px; font-weight:700; color:${mailTextDark};">${groupGuests}</p>
                       </td>
                       <td style="width:50%; padding:10px 12px; background:${mailBgPage};">
-                        <p style="margin:0; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Rooms</p>
-                        <p style="margin:4px 0 0 0; font-size:14px; font-weight:700; color:${mailTextDark};">${groupRooms} ${esc(roomType)}</p>
+                        <p style="margin:0; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Rooms</p>
+                        <p style="margin:4px 0 0 0; font-family:${mailFont}; font-size:14px; font-weight:700; color:${mailTextDark};">${groupRooms} ${esc(roomType)}</p>
                       </td>
                     </tr>
                   </table>
                   <table role="presentation" style="width:100%; border-collapse:collapse; border:1px solid ${mailBorder}; border-radius:8px; overflow:hidden;">
                     <tr>
-                      <td style="padding:8px 10px; background:${mailTableHeaderBg}; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Unit No.</td>
-                      <td style="padding:8px 10px; background:${mailTableHeaderBg}; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase;">Breakdown</td>
-                      <td style="padding:8px 10px; background:${mailTableHeaderBg}; font-size:9px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; text-align:right;">Lock Code</td>
+                      <td style="padding:8px 10px; background:${mailBgPage}; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Unit No.</td>
+                      <td style="padding:8px 10px; background:${mailBgPage}; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Breakdown</td>
+                      <td style="padding:8px 10px; background:${mailBgPage}; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; font-weight:600; text-align:right;">Lock Code</td>
                     </tr>
                     ${unitDetailRows}
                   </table>
@@ -273,64 +249,61 @@ export function buildGuestCheckedInEmailHtml(
     .map(
       ({ icon, text }) =>
         `<tr>
-          <td style="width:36px; padding:8px 10px 8px 0; vertical-align:top;">
-            <img src="${esc(icon)}" alt="" width="24" height="24" style="display:block; width:24px; height:24px; border:0;" />
+          <td style="width:${mailAmenityIconSize + 16}px; padding:12px 16px 12px 0; vertical-align:middle;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td width="${mailAmenityIconSize}" height="${mailAmenityIconSize}" align="center" valign="middle" style="width:${mailAmenityIconSize}px; height:${mailAmenityIconSize}px; border-radius:50%; background:${mailIconBg};">
+                  <img src="${esc(icon)}" alt="" width="${mailAmenityIconImgSize}" height="${mailAmenityIconImgSize}" style="display:block; width:${mailAmenityIconImgSize}px; height:${mailAmenityIconImgSize}px; border:0; margin:0 auto;" />
+                </td>
+              </tr>
+            </table>
           </td>
-          <td style="padding:8px 0; font-size:13px; color:${mailTextDark}; line-height:1.45; vertical-align:top;">${esc(text)}</td>
+          <td style="padding:12px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:400; color:${mailTextDark}; line-height:1.5; vertical-align:middle;">${esc(text)}</td>
         </tr>`,
     )
     .join('');
 
   return `
-<div style="max-width:700px; margin:20px auto; background-color:${mailBgCard}; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:${mailFont}; line-height:1.6; color:${mailTextDark};">
+<div style="max-width:600px; width:100%; margin:0 auto; font-family:${mailFont}; line-height:1.5; color:${mailTextDark}; -webkit-font-smoothing:antialiased;">
 
-  <div style="background-color:${mailOrange}; color:#ffffff; padding:30px 20px; text-align:center;">
-    <h2 style="margin:0; font-size:24px; font-weight:600;">Checked In Successfully</h2>
-    <p style="margin:10px 0 0 0; font-size:14px; opacity:0.95;">
-      Welcome to <em>America's Outdoor Adventure Park</em>
-    </p>
-  </div>
+  <p style="margin:0 0 10px 0; text-align:center; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.16em; color:${mailOrange}; text-transform:uppercase; font-weight:600;">Checked in successfully</p>
+  <h1 style="margin:0 0 16px 0; text-align:center; font-family:${mailFont}; font-size:34px; line-height:1.12; font-weight:700; color:${mailTextDark}; letter-spacing:-0.02em;">
+    Welcome to<br/><span style="color:${mailOrange}; font-style:italic; font-weight:700;">Americas Outdoor Adventure Park</span>
+  </h1>
 
-  <div style="padding:30px;">
-    <p style="margin:0 0 12px 0; font-size:15px; color:${mailTextMuted}; text-align:center; line-height:1.55;">
-      Hello <strong style="color:${mailTextDark};">${esc(firstName)}</strong>, you have been checked in successfully.
-      We are thrilled to have you with us — your cabin is ready and we look forward to making your stay unforgettable.
-    </p>
+  <p style="margin:0 0 10px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:400; color:${mailTextDark}; line-height:1.5;">
+    Hello <strong style="font-weight:600;">${esc(firstName)}</strong>,
+  </p>
+  <p style="margin:0 0 10px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:400; color:${mailTextMuted}; line-height:1.5;">
+    You're officially checked in at America's Outdoor Adventure Park. Your cabin is ready, your stay has begun,
+    and it's time to relax, explore, and make unforgettable memories.
+  </p>
+  <p style="margin:0 0 22px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:400; color:${mailTextDark}; line-height:1.5;">
+    Here's everything you may need during your stay.
+  </p>
 
-    <p style="margin:0 0 16px 0; padding:12px 14px; background:${mailBgPage}; border:1px solid ${mailBorder}; border-radius:8px; font-size:13px; color:${mailTextMuted}; text-align:center; line-height:1.45;">
-      <span style="font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:${mailLabel}; font-weight:700;">Check-in time</span><br/>
-      <strong style="color:${mailTextDark}; font-size:14px;">${esc(checkedInActionTime)}</strong>
-    </p>
+  <p style="margin:0 0 10px 0; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.12em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Your accommodation</p>
+  ${accommodationBlocksHtml}
 
-    <p style="margin:0 0 8px 0; font-size:11px; letter-spacing:0.12em; color:${mailLabel}; text-transform:uppercase; font-weight:700;">Your accommodation</p>
-    ${accommodationBlocksHtml}
+  <p style="margin:20px 0 12px 0; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.12em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">During your stay</p>
+  <table role="presentation" style="width:100%; max-width:600px; border-collapse:collapse; margin-bottom:20px;">
+    ${amenitiesHtml}
+  </table>
 
-    <p style="margin:16px 0 8px 0; font-size:11px; letter-spacing:0.12em; color:${mailLabel}; text-transform:uppercase; font-weight:700;">During your stay</p>
-    <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:16px;">
-      ${amenitiesHtml}
+  <div style="background:${mailSupportBg}; border-left:4px solid ${mailOrange}; border-radius:0 8px 8px 0; padding:14px 16px; margin-bottom:8px;">
+    <table role="presentation" style="width:100%; border-collapse:collapse;">
+      <tr>
+        <td style="vertical-align:middle; padding-right:12px;">
+          <p style="margin:0 0 4px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:700; color:${mailTextDark}; line-height:1.5;">Need anything?</p>
+          <p style="margin:0; font-family:${mailFont}; font-size:13px; font-weight:400; color:${mailTextMuted}; line-height:1.5;">
+            Our guest support team is available throughout your stay for assistance.
+          </p>
+        </td>
+        <td style="text-align:right; vertical-align:middle; white-space:nowrap;">
+          <p style="margin:0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:700; color:${mailOrange};">${esc(supportPhone)}</p>
+        </td>
+      </tr>
     </table>
-
-    <div style="background:${mailSupportBg}; border-left:4px solid ${mailOrange}; border-radius:0 8px 8px 0; padding:14px 16px;">
-      <table role="presentation" style="width:100%; border-collapse:collapse;">
-        <tr>
-          <td style="vertical-align:middle; padding-right:12px;">
-            <p style="margin:0 0 4px 0; font-size:11px; letter-spacing:0.1em; color:${mailLabel}; text-transform:uppercase; font-weight:700;">Need anything?</p>
-            <p style="margin:0; font-size:13px; color:${mailTextMuted}; line-height:1.45;">
-              Our guest support team is available throughout your stay for assistance.
-            </p>
-          </td>
-          <td style="text-align:right; vertical-align:middle; white-space:nowrap;">
-            <p style="margin:0; font-size:15px; font-weight:700; color:${mailOrange};">${esc(supportPhone)}</p>
-          </td>
-        </tr>
-      </table>
-    </div>
-
-    <div style="margin-top:20px; padding-top:15px; border-top:1px solid ${mailBorder}; color:${mailTextMuted}; font-size:12px; text-align:center;">
-      <p style="margin:0; font-style:italic;">
-        This is an automated check-in confirmation from America's Outdoor Adventure Park.
-      </p>
-    </div>
   </div>
 
 </div>`;

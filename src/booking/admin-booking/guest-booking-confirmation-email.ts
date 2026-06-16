@@ -15,11 +15,14 @@ import { ConfigService } from '@nestjs/config';
 import {
   buildBookingEmailPartialPaymentNoticeHtml,
   buildBookingEmailPaymentTotalsHtml,
+  buildBookingConfirmationEmailHeaderHtml,
+  BOOKING_EMAIL_COLOR_SCHEME_HEAD,
   formatPolicyTimeForBookingEmail,
   formatUnitGuestBreakdownForEmail,
   isBookingFullyPaidAfterPartial,
   isBookingPartiallyPaid,
   isBookingUnpaidPending,
+  resolveBookingEmailLogoUrls,
   resolveBookingPaymentTotals,
   sortBookingUnitsForEmail,
   sumGuestHeadcountForUnits,
@@ -123,7 +126,7 @@ export function buildGuestBookingConfirmationEmailHtml(
 ): string {
   const esc = escMailHtml;
 
-  const mailOrange = '#F59E0B';
+  const mailOrange = '#F5A039';
   const mailGreen = '#10B981';
   const mailBorder = '#E5E7EB';
   const mailBgPage = '#F9FAFB';
@@ -142,15 +145,7 @@ export function buildGuestBookingConfirmationEmailHtml(
     config.get<string>('FRONTEND_URL') ||
     'http://localhost:3000';
   const base = webBaseUrl.replace(/\/$/, '');
-  const rawLogo = String(
-    config.get<string>('AOAP_LOGO_PATH') ||
-      config.get<string>('AOAP_INVOICE_LOGO_PATH') ||
-      config.get<string>('EMAIL_LOGO_URL') ||
-      '',
-  ).trim();
-  const logoMailUrl = /^https?:\/\//i.test(rawLogo)
-    ? rawLogo
-    : `${base}/images/AOA-icon-blk-text-transparent.webp`;
+  const { lightLogoUrl, darkLogoUrl } = resolveBookingEmailLogoUrls(config);
 
   const directionsUrl =
     config.get<string>('AOAP_DIRECTIONS_URL') ||
@@ -588,6 +583,7 @@ export function buildGuestBookingConfirmationEmailHtml(
           <head>
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+            ${BOOKING_EMAIL_COLOR_SCHEME_HEAD}
             <title>${pageTitle}</title>
             <link rel="preconnect" href="https://fonts.googleapis.com" />
             <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -596,20 +592,17 @@ export function buildGuestBookingConfirmationEmailHtml(
           <body style="margin:0; padding:20px 14px; background-color:${mailBgPage}; font-family:${mailFont}; color:${mailTextDark}; -webkit-font-smoothing:antialiased;">
             <div style="max-width:600px; margin:0 auto; background:${mailBgCard}; border:1px solid ${mailBorder}; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
               <div style="padding:20px 22px 24px;">
-                <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px;">
-                  <tr>
-                    <td style="vertical-align:middle;">
-                      <img src="${esc(logoMailUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
-                    </td>
-                    <td style="text-align:right; vertical-align:middle; font-size:11px; font-weight:600; color:${mailOrange}; letter-spacing:0.02em; white-space:nowrap;">
-                      <span style="color:${mailOrange}; font-size:12px; line-height:0; vertical-align:middle;">●</span> ${statusLabel}
-                    </td>
-                  </tr>
-                </table>
+                ${buildBookingConfirmationEmailHeaderHtml({
+                  lightLogoUrl,
+                  darkLogoUrl,
+                  statusLabel,
+                  mailFont,
+                  mailOrange,
+                })}
 
                 <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">${topKicker}</p>
                 <h1 style="margin:0; font-size:40px; line-height:1.05; font-weight:700; color:${mailTextDark}; letter-spacing:-0.03em;">
-                  ${titleMain}<br/>${isPartialPayment || isUnpaidPending ? '' : 'is '}<span style="color:${mailOrange}; font-style:italic; font-weight:700;">${titleAccent}</span>
+                  ${titleMain}<br/>${isPartialPayment || isUnpaidPending || paidAfterPartial ? '' : 'is '}<span style="color:${mailOrange}; font-style:italic; font-weight:700;">${titleAccent}</span>
                 </h1>
                 <p style="margin:14px 0 20px 0; font-size:13px; color:${mailTextMuted}; line-height:1.55; font-weight:400;">
                   ${introText}
