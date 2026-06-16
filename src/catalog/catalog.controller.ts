@@ -4,6 +4,8 @@ import {
   CATALOG_DETAIL_SUCCESS_EXAMPLE,
   CreateProductDto,
   FindProductUnitsDto,
+  GetProductNameListDto,
+  GetUnitNameListDto,
   ProductCatalogMaster,
   ProductCatalogMasterAddUpdateImagesDto,
   ProductMasterAdditionalDataDto,
@@ -220,6 +222,126 @@ export class ProductCatalogController {
   })
   async getProductCodeNameList() {
     return this.catalogService.getProductCodeNameList();
+  }
+
+  @Get('products/list')
+  @ApiOperation({
+    summary: 'Get product list (name only)',
+    description:
+      'Returns a lightweight product list with only productId, productCode and name. ' +
+      'Wrapped in `{ status, message, data }`. Defaults to active records. ' +
+      'Supports filtering by category, subcategory, status, search, page and limit.',
+  })
+  @ApiQuery({
+    name: 'category',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      'Filter by category code(s). Single value, comma-separated, or repeated param (e.g. STAY or STAY,ACTIVITY)',
+  })
+  @ApiQuery({
+    name: 'subCategory',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      'Filter by subcategory code(s). Single value, comma-separated, or repeated param (e.g. STAY_CABINS or STAY_CABINS,STAY_RV)',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['active', 'inactive', 'all'],
+    description: 'Filter by active status (default: active)',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search by product name',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number. Only applied when limit is sent in the request.',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Records per page. Omit to return all matching records.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Product list wrapped in status, message, data envelope',
+  })
+  async getProductNameList(@Query() dto: GetProductNameListDto) {
+    return this.catalogService.getProductNameList(dto);
+  }
+
+  @Get('units/list')
+  @ApiOperation({
+    summary: 'Get unit list (name only)',
+    description:
+      'Returns a lightweight unit list with only unitId and name. ' +
+      'Wrapped in `{ status, message, data }`. Defaults to active records. ' +
+      'Supports filtering by product code, category, subcategory, status, search, page and limit.',
+  })
+  @ApiQuery({
+    name: 'productCode',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      'Filter by product code(s). Single value, comma-separated, or repeated param',
+  })
+  @ApiQuery({
+    name: 'category',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      'Filter by category code(s). Single value, comma-separated, or repeated param (e.g. STAY or STAY,ACTIVITY)',
+  })
+  @ApiQuery({
+    name: 'subCategory',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      'Filter by subcategory code(s). Single value, comma-separated, or repeated param (e.g. STAY_CABINS or STAY_CABINS,STAY_RV)',
+  })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['active', 'inactive', 'all'],
+    description: 'Filter by active status (default: active)',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    type: String,
+    description: 'Search by unit name',
+  })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: 'Page number (use with limit)',
+  })
+  @ApiQuery({
+    name: 'limit',
+    required: false,
+    type: Number,
+    description: 'Records per page (omit to return all records)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Unit list wrapped in status, message, data envelope',
+  })
+  async getUnitNameList(@Query() dto: GetUnitNameListDto) {
+    return this.catalogService.getUnitNameList(dto);
   }
 
   @Get('detail/:id')

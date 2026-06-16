@@ -5,6 +5,8 @@ import {
   CreateProductDto,
   FindProductUnitsDto,
   GetProductAmenitiesResponseDto,
+  GetProductNameListDto,
+  GetUnitNameListDto,
   ProductCatalogMaster,
   ProductCatalogMasterAddUpdateImagesDto,
   ProductCatalogRepo,
@@ -199,6 +201,60 @@ export class ProductCatalogService {
         'Failed to fetch product code-name list',
         error instanceof Error ? error.stack : String(error),
         this.context,
+      );
+      throw error;
+    }
+  }
+
+  async getProductNameList(dto: GetProductNameListDto) {
+    this.logger.log('Fetching product name list', this.context, dto);
+
+    try {
+      const result = await this.productCatalogRepo.findProductNameList(dto);
+
+      this.logger.log('Product name list fetched successfully', this.context, {
+        count: result.data.length,
+        total: result.total,
+      });
+
+      return {
+        status: true,
+        message: 'Product list fetched successfully',
+        data: result,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch product name list',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        dto,
+      );
+      throw error;
+    }
+  }
+
+  async getUnitNameList(dto: GetUnitNameListDto) {
+    this.logger.log('Fetching unit name list', this.context, dto);
+
+    try {
+      const result = await this.productCatalogRepo.findUnitNameList(dto);
+
+      this.logger.log('Unit name list fetched successfully', this.context, {
+        count: result.data.length,
+        total: result.total,
+      });
+
+      return {
+        status: true,
+        message: 'Unit list fetched successfully',
+        data: result,
+      };
+    } catch (error) {
+      this.logger.error(
+        'Failed to fetch unit name list',
+        error instanceof Error ? error.stack : String(error),
+        this.context,
+        dto,
       );
       throw error;
     }
