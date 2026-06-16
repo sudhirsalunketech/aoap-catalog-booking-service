@@ -1,10 +1,12 @@
 import { concernConfig } from '@/config/config';
 import {
+  Booking,
   BookingFrontDeskRepo,
   BookingStatusEnum,
   BookingStatusRepo,
   BookingUnit,
   BookingsRepo,
+  collectActiveBookingGuests,
   ExportRepo,
   ExportRequestDto,
   FindArrivalBookingsDto,
@@ -17,8 +19,10 @@ import {
   UpdateBookingUnitStatusDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import axios from 'axios';
 import { getEmailTemplateKeywordDefaults } from './email-template-keywords.util';
 import { buildGuestCheckedInAdminEmailHtml } from './guest-checked-in-admin-email';
@@ -54,6 +58,8 @@ export class AdminFrontDeskService {
     private readonly config: ConfigService,
     private readonly logger: WinstonLogger,
     private readonly exportService: ExportRepo,
+    @InjectRepository(BookingUnit, 'postgres')
+    private readonly bookingUnitsRepo: Repository<BookingUnit>,
   ) {}
 
   async getArrivalBookings(dto: FindArrivalBookingsDto) {
@@ -140,6 +146,8 @@ export class AdminFrontDeskService {
       },
     );
 
+    await this.validateFrontDeskStatusUpdate(dto);
+
     const result = await this.bookingStatusService.updateBookingUnitStatus(dto);
 
     this.logger.log('Updated booking(s) status successfully', this.context, {
@@ -174,6 +182,97 @@ export class AdminFrontDeskService {
       message: 'Updated booking(s) status successfully',
       data: result,
     };
+  }
+
+  private async validateFrontDeskStatusUpdate(
+    dto: UpdateBookingUnitStatusDto,
+  ): Promise<void> {
+    const requiresWaiverCheck =
+      dto.bookingUnitStatus === BookingStatusEnum.CHECKED_IN;
+    const requiresFullPaymentCheck =
+      dto.bookingUnitStatus === BookingStatusEnum.CHECKED_IN ||
+      dto.bookingUnitStatus === BookingStatusEnum.CHECKED_OUT;
+
+    if (!requiresWaiverCheck && !requiresFullPaymentCheck) {
+      return;
+    }
+
+    const bookingUnits = await this.bookingUnitsRepo
+      .createQueryBuilder('bu')
+      .leftJoinAndSelect('bu.booking', 'b')
+      .leftJoinAndSelect('b.payments', 'pay')
+      .leftJoinAndSelect('bu.guests', 'guests')
+      .where('bu.bookingUnitId IN (:...ids)', { ids: dto.bookingUnitIds })
+      .andWhere('b.isActive = true')
+      .getMany();
+
+    const validatedPaymentBookings = new Set<string>();
+
+    for (const bookingUnit of bookingUnits) {
+      const booking = bookingUnit.booking;
+      if (!booking) {
+        continue;
+      }
+
+      const bookingCode = booking.bookingCode ?? 'Unknown';
+
+      if (
+        requiresFullPaymentCheck &&
+        !validatedPaymentBookings.has(booking.bookingId)
+      ) {
+        this.assertFullPaymentCompleted(booking, bookingCode);
+        validatedPaymentBookings.add(booking.bookingId);
+      }
+
+      if (requiresWaiverCheck) {
+        this.assertWaiverSigned(bookingUnit, bookingCode);
+      }
+    }
+  }
+
+  private assertWaiverSigned(
+    bookingUnit: BookingUnit,
+    bookingCode: string,
+  ): void {
+    const activeGuests = collectActiveBookingGuests([
+      { guests: bookingUnit.guests },
+    ]);
+
+    if (activeGuests.length === 0) {
+      return;
+    }
+
+    const hasUnsignedGuest = activeGuests.some(
+      (guest) => guest.waiverSigned !== true,
+    );
+
+    if (hasUnsignedGuest) {
+      throw new BadRequestException(
+        `Required sign waiver for booking '${bookingCode}'.`,
+      );
+    }
+  }
+
+  private assertFullPaymentCompleted(
+    booking: Booking,
+    bookingCode: string,
+  ): void {
+    const totalAmount = Number(booking.totalAmount ?? 0);
+    const paidAmount =
+      booking.payments
+        ?.filter(
+          (payment) =>
+            payment.status === PaymentStatusEnum.COMPLETED &&
+            payment.isActive !== false,
+        )
+        .reduce((sum, payment) => sum + Number(payment.amount ?? 0), 0) ?? 0;
+    const pendingAmount = Math.max(totalAmount - paidAmount, 0);
+
+    if (pendingAmount > 0) {
+      throw new BadRequestException(
+        `Full payment is required for booking '${bookingCode}'. Partial payment is not allowed.`,
+      );
+    }
   }
 
   /**
