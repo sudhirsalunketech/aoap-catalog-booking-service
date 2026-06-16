@@ -3,6 +3,7 @@
  * Layout aligned with post-stay thank-you mockup; uses AOAP general client template wrapper.
  */
 import { ConfigService } from '@nestjs/config';
+import { BOOKING_EMAIL_THEME } from '../admin-booking/booking-email-shared';
 
 function escMailHtml(v: string): string {
   return String(v ?? '')
@@ -33,21 +34,24 @@ export function buildGuestCheckedOutEmailHtml(
   bookingCode?: string,
 ): string {
   const esc = escMailHtml;
+  const theme = BOOKING_EMAIL_THEME;
+  const {
+    mailOrange,
+    mailBorder,
+    mailBgCard,
+    mailFont,
+    mailTextDark,
+    mailTextMuted,
+    mailLabel,
+  } = theme;
 
-  const mailOrange = '#F59E0B';
-  const mailBorder = '#E5E7EB';
-  const mailBgPage = '#F9FAFB';
-  const mailBgCard = '#FFFFFF';
-  const mailMemoriesBg = '#F3F4F6';
-  const mailFont =
-    "'Poppins', 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
   const mailFontScript =
     "'Dancing Script', 'Brush Script MT', 'Segoe Script', cursive";
-  const mailTextDark = '#111827';
-  const mailTextMuted = '#6b7280';
-  const mailLabel = '#9ca3af';
-  const starActive = '#F59E0B';
+  const mailMemoriesBg = '#F3F4F6';
+  const starActive = mailOrange;
   const starMuted = '#D1D5DB';
+  const mailSectionLabelSize = '10px';
+  const mailBodySize = '14px';
 
   const imagesBase = String(
     config.get<string>('AOAP_IMAGES_PATH') ||
@@ -101,21 +105,20 @@ export function buildGuestCheckedOutEmailHtml(
     )
     .join('<span style="display:inline-block; width:6px;"></span>');
 
-  const instagramBtnIcon = `<img src="${esc(instagramIconUrl)}" alt="" width="18" height="18" style="display:block; width:18px; height:18px; border:0;" />`;
+  const instagramBtnIcon = `<img src="${esc(instagramIconUrl)}" alt="" width="16" height="16" style="display:block; width:16px; height:16px; border:0;" />`;
 
   return `
-<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@600;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
-<div style="max-width:700px; margin:20px auto; background-color:${mailBgCard}; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.04); font-family:${mailFont}; line-height:1.6; color:${mailTextDark};">
+<div style="max-width:600px; width:100%; margin:0 auto; background-color:${mailBgCard}; font-family:${mailFont}; line-height:1.5; color:${mailTextDark}; -webkit-font-smoothing:antialiased;">
 
   <div style="padding:0; line-height:0;">
-    <img src="${esc(thankYouHeroUrl)}" alt="Thank you for visiting America's Outdoor Adventure Park" width="700" style="display:block; width:100%; max-width:700px; height:auto; border:0;" />
+    <img src="${esc(thankYouHeroUrl)}" alt="Thank you for visiting America's Outdoor Adventure Park" width="600" style="display:block; width:100%; max-width:600px; height:auto; border:0;" />
   </div>
 
-  <div style="padding:28px 30px 24px;">
-    <p style="margin:0 0 14px 0; font-size:15px; color:${mailTextDark}; line-height:1.55;">
-      Hello <strong>${esc(firstName)}</strong>,
+  <div style="padding:24px 24px 20px;">
+    <p style="margin:0 0 12px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:400; color:${mailTextDark}; line-height:1.5;">
+      Hello <strong style="font-weight:600;">${esc(firstName)}</strong>,
     </p>
-    <p style="margin:0 0 24px 0; font-size:15px; color:${mailTextMuted}; line-height:1.55;">
+    <p style="margin:0 0 24px 0; font-family:${mailFont}; font-size:${mailBodySize}; font-weight:400; color:${mailTextMuted}; line-height:1.55; text-align:center;">
       Thank you for choosing America's Outdoor Adventure Park. It was a pleasure hosting you,
       and we truly hope you created memories that will stay with you forever.
     </p>
@@ -129,16 +132,16 @@ export function buildGuestCheckedOutEmailHtml(
           <td style="vertical-align:middle;">
             <p style="margin:0 0 8px 0; font-family:${mailFont}; font-size:17px; font-weight:700; color:${mailTextDark}; line-height:1.3;">We Love to see your memories</p>
             <p style="margin:0 0 14px 0; font-family:${mailFont}; font-size:13px; color:${mailTextMuted}; line-height:1.5; font-weight:400;">
-              share your photos and tag us on Instagram ${esc(instagramLabel)} to get featured.
+              Share your photos and tag us on Instagram ${esc(instagramLabel)} to get featured.
             </p>
             <table role="presentation" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td style="border-radius:8px; background:${mailOrange};">
-                  <a href="${esc(instagramUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background:${mailOrange}; color:#ffffff; text-decoration:none; font-family:${mailFont}; font-size:12px; font-weight:700; letter-spacing:0.02em; padding:11px 18px 11px 14px; border-radius:8px;">
+                  <a href="${esc(instagramUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block; background:${mailOrange}; color:#ffffff; text-decoration:none; font-family:${mailFont}; font-size:13px; font-weight:700; line-height:1.2; letter-spacing:0; padding:12px 20px 12px 16px; border-radius:8px;">
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                       <tr>
                         <td style="vertical-align:middle; padding-right:8px; line-height:0;">${instagramBtnIcon}</td>
-                        <td style="vertical-align:middle; font-family:${mailFont}; font-size:12px; font-weight:700; color:#ffffff; white-space:nowrap;">Follow us on Instagram</td>
+                        <td style="vertical-align:middle; font-family:${mailFont}; font-size:13px; font-weight:700; color:#ffffff; white-space:nowrap; line-height:1.2;">Follow us on Instagram</td>
                       </tr>
                     </table>
                   </a>
@@ -150,23 +153,21 @@ export function buildGuestCheckedOutEmailHtml(
       </table>
     </div>
 
-    <div style="text-align:center; padding:8px 0 28px 0;">
-      <p style="margin:0 0 10px 0; font-family:${mailFont}; font-size:10px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Share your experience</p>
+    <div style="text-align:center; padding:4px 0 28px 0;">
+      <p style="margin:0 0 10px 0; font-family:${mailFont}; font-size:${mailSectionLabelSize}; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase; font-weight:600;">Share your experience</p>
       <p style="margin:0 0 8px 0; font-family:${mailFont}; font-size:22px; font-weight:700; color:${mailTextDark}; line-height:1.25;">How was your adventure?</p>
-      <p style="margin:0 0 18px 0; font-family:${mailFont}; font-size:14px; color:${mailTextMuted}; font-weight:400; line-height:1.45;">Your feedback helps us make every stay better.</p>
+      <p style="margin:0 0 18px 0; font-family:${mailFont}; font-size:${mailBodySize}; color:${mailTextMuted}; font-weight:400; line-height:1.45;">Your feedback helps us make every stay better.</p>
       <p style="margin:0 0 14px 0; line-height:1; text-align:center;">${starRow}</p>
       <p style="margin:0;">
-        <a href="${esc(reviewLink)}" target="_blank" rel="noopener noreferrer" style="font-family:${mailFont}; font-size:14px; font-weight:600; color:${mailOrange}; text-decoration:none;">
+        <a href="${esc(reviewLink)}" target="_blank" rel="noopener noreferrer" style="font-family:${mailFont}; font-size:${mailBodySize}; font-weight:600; color:${mailOrange}; text-decoration:none;">
           Write a detailed review <span style="color:${mailOrange}; font-size:16px; line-height:1;">→</span>
         </a>
       </p>
     </div>
 
-    <div style="border-top:1px solid ${mailBorder}; margin:0 0 24px 0;"></div>
-
-    <div style="text-align:center; padding-bottom:8px;">
-      <p style="margin:0 0 10px 0; font-family:${mailFontScript}; font-size:34px; font-weight:700; color:${mailOrange}; line-height:1.15;">See you again soon!</p>
-      <p style="margin:0; font-family:${mailFont}; font-size:13px; color:${mailTextMuted}; font-weight:400;">— Team America's Outdoor Adventure Park</p>
+    <div style="text-align:center; padding:8px 0 4px 0;">
+      <p style="margin:0 0 10px 0; font-family:${mailFontScript}; font-size:36px; font-weight:700; color:${mailOrange}; line-height:1.1;">See you again soon!</p>
+      <p style="margin:0; font-family:${mailFont}; font-size:13px; color:${mailTextMuted}; font-weight:400;">- Team Americas Outdoor Adventure Park</p>
     </div>
   </div>
 

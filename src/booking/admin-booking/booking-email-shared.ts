@@ -960,7 +960,7 @@ export function sortBookingUnitsForEmail(units: any[]): any[] {
 }
 
 export const BOOKING_EMAIL_THEME = {
-  mailOrange: '#F59E0B',
+  mailOrange: '#F5A039',
   mailGreen: '#10B981',
   mailBorder: '#E5E7EB',
   mailBgPage: '#F9FAFB',
@@ -986,6 +986,14 @@ export function escBookingMailHtml(v: string): string {
 }
 
 export function resolveBookingMailLogoUrl(config: ConfigService): string {
+  return resolveBookingEmailLogoUrls(config).lightLogoUrl;
+}
+
+/** Light + dark logo URLs for booking confirmation email headers (dark-mode safe). */
+export function resolveBookingEmailLogoUrls(config: ConfigService): {
+  lightLogoUrl: string;
+  darkLogoUrl: string;
+} {
   const webBaseUrl =
     config.get<string>('WEB_BASE_URL') ||
     config.get<string>('FRONTEND_URL') ||
@@ -997,9 +1005,53 @@ export function resolveBookingMailLogoUrl(config: ConfigService): string {
       config.get<string>('EMAIL_LOGO_URL') ||
       '',
   ).trim();
-  return /^https?:\/\//i.test(rawLogo)
+  const lightLogoUrl = /^https?:\/\//i.test(rawLogo)
     ? rawLogo
     : `${base}/images/AOA-icon-blk-text-transparent.webp`;
+  return {
+    lightLogoUrl,
+    darkLogoUrl: `${base}/images/AOA-icon-white-text-transparent.png`,
+  };
+}
+
+export const BOOKING_EMAIL_COLOR_SCHEME_HEAD = `
+    <meta name="color-scheme" content="light only" />
+    <meta name="supported-color-schemes" content="light" />`;
+
+/** Logo + status row for booking confirmation emails (Gmail/Apple dark-mode safe). */
+export function buildBookingConfirmationEmailHeaderHtml(options: {
+  lightLogoUrl: string;
+  darkLogoUrl: string;
+  statusLabel: string;
+  mailFont: string;
+  mailOrange?: string;
+}): string {
+  const esc = escBookingMailHtml;
+  const orange = options.mailOrange ?? BOOKING_EMAIL_THEME.mailOrange;
+  const font = options.mailFont;
+
+  return `
+    <style type="text/css">
+      @media (prefers-color-scheme: dark) {
+        .aoap-mail-header-row { background-color:#000000 !important; }
+        .aoap-mail-header-row td { background-color:#000000 !important; }
+        .aoap-mail-logo-light { display:none !important; width:0 !important; max-height:0 !important; overflow:hidden !important; }
+        .aoap-mail-logo-dark { display:block !important; width:auto !important; max-width:200px !important; max-height:none !important; overflow:visible !important; }
+      }
+      [data-ogsc] .aoap-mail-logo-light { display:none !important; }
+      [data-ogsc] .aoap-mail-logo-dark { display:block !important; max-width:200px !important; }
+    </style>
+    <table role="presentation" class="aoap-mail-header-row" width="100%" cellpadding="0" cellspacing="0" style="width:100%; border-collapse:collapse; margin-bottom:18px; background-color:#FFFFFF;" bgcolor="#FFFFFF">
+      <tr>
+        <td style="vertical-align:middle; padding:0; background-color:#FFFFFF;" bgcolor="#FFFFFF">
+          <img class="aoap-mail-logo-light" src="${esc(options.lightLogoUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
+          <img class="aoap-mail-logo-dark" src="${esc(options.darkLogoUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:none; max-width:200px; width:0; max-height:0; overflow:hidden; height:auto; border:0;" />
+        </td>
+        <td style="text-align:right; vertical-align:middle; padding:0; background-color:#FFFFFF; white-space:nowrap;" bgcolor="#FFFFFF">
+          <span style="display:inline-block; width:7px; height:7px; border-radius:50%; background-color:${orange}; margin-right:7px; vertical-align:middle; font-size:0; line-height:0;">&nbsp;</span><span style="font-family:${font}; font-size:13px; font-weight:500; color:${orange}; letter-spacing:0.01em; vertical-align:middle; line-height:1.3;">${esc(options.statusLabel)}</span>
+        </td>
+      </tr>
+    </table>`;
 }
 
 function stripHtmlForEmail(html: string, maxLen: number): string {
@@ -1518,13 +1570,16 @@ function buildBookingCancellationEmailShell(params: {
     mailLabel,
   } = theme;
 
-  const logoMailUrl = resolveBookingMailLogoUrl(params.config);
+  const { lightLogoUrl, darkLogoUrl } = resolveBookingEmailLogoUrls(
+    params.config,
+  );
 
   return `
 <html>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    ${BOOKING_EMAIL_COLOR_SCHEME_HEAD}
     <title>${esc(params.titleMain)}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -1533,16 +1588,13 @@ function buildBookingCancellationEmailShell(params: {
   <body style="margin:0; padding:20px 14px; background-color:${mailBgPage}; font-family:${mailFont}; color:${mailTextDark}; -webkit-font-smoothing:antialiased;">
     <div style="max-width:600px; margin:0 auto; background:${mailBgCard}; border:1px solid ${mailBorder}; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
       <div style="padding:20px 22px 24px;">
-        <table role="presentation" style="width:100%; border-collapse:collapse; margin-bottom:18px;">
-          <tr>
-            <td style="vertical-align:middle;">
-              <img src="${esc(logoMailUrl)}" alt="America's Outdoor Adventure Park" width="200" height="52" style="display:block; max-width:200px; height:auto; border:0;" />
-            </td>
-            <td style="text-align:right; vertical-align:middle; font-size:11px; font-weight:600; color:${mailOrange}; letter-spacing:0.02em; white-space:nowrap;">
-              <span style="color:${mailOrange}; font-size:12px; line-height:0; vertical-align:middle;">●</span> ${esc(params.statusLabel)}
-            </td>
-          </tr>
-        </table>
+        ${buildBookingConfirmationEmailHeaderHtml({
+          lightLogoUrl,
+          darkLogoUrl,
+          statusLabel: params.statusLabel,
+          mailFont,
+          mailOrange,
+        })}
 
         <p style="margin:0 0 6px 0; font-size:9px; letter-spacing:0.14em; color:${mailLabel}; text-transform:uppercase;">${esc(params.topKicker)}</p>
         <h1 style="margin:0; font-size:36px; line-height:1.08; font-weight:700; color:${mailTextDark}; letter-spacing:-0.03em;">
