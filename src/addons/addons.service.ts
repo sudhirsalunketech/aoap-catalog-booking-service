@@ -42,12 +42,16 @@ export class AddonsService {
     return this.coreService.delete(id);
   }
 
-  async restore(id: number): Promise<{ message: string; data: AddonResponseDto }> {
+  async restore(
+    id: number,
+  ): Promise<{ message: string; data: AddonResponseDto }> {
     return this.coreService.restore(id);
   }
 
   // ========== Activities‑facing listing & details ==========
-  async getActivitiesAddons(dto: GetActivitiesAddonsDto): Promise<GetActivitiesAddonsResponseDto> {
+  async getActivitiesAddons(
+    dto: GetActivitiesAddonsDto,
+  ): Promise<GetActivitiesAddonsResponseDto> {
     return this.coreService.getActivitiesAddons(dto);
   }
 
@@ -59,15 +63,22 @@ export class AddonsService {
   }
 
   // ========== Cart operations ==========
-  async addAddonToCart(dto: AddAddonToCartDto): Promise<AddAddonToCartResponseDto> {
+  async addAddonToCart(
+    dto: AddAddonToCartDto,
+  ): Promise<AddAddonToCartResponseDto> {
     return this.coreService.addAddonToCart(dto);
   }
 
-  async updateAddonInCart(cartItemId: string, dto: UpdateAddonCartDto): Promise<AddAddonToCartResponseDto> {
+  async updateAddonInCart(
+    cartItemId: string,
+    dto: UpdateAddonCartDto,
+  ): Promise<AddAddonToCartResponseDto> {
     return this.coreService.updateAddonInCart(cartItemId, dto);
   }
 
-  async removeAddonFromCart(dto: RemoveAddonFromCartDto): Promise<RemoveAddonFromCartResponseDto> {
+  async removeAddonFromCart(
+    dto: RemoveAddonFromCartDto,
+  ): Promise<RemoveAddonFromCartResponseDto> {
     return this.coreService.removeAddonFromCart(dto);
   }
 }

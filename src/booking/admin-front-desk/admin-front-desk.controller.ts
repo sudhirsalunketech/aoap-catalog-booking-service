@@ -1,6 +1,3 @@
-import { ApiTags } from '@nestjs/swagger';
-import { Body, Controller, Get, Post, Put, Query, Res } from '@nestjs/common';
-import { AdminFrontDeskService } from './admin-front-desk.service';
 import {
   ExportRequestDto,
   FindArrivalBookingsDto,
@@ -8,34 +5,63 @@ import {
   FindWhoIsInTheParkBookingsDto,
   UpdateBookingUnitStatusDto,
 } from '@aoap/aoap-data-layer';
-import { type Response } from 'express';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Put,
+  Query,
+  Req,
+  Res,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { type Request, type Response } from 'express';
+import { tryResolveStaffIdFromRequest } from '../booking-requests/staff-auth.util';
+import { AdminFrontDeskService } from './admin-front-desk.service';
 
 @ApiTags('Admin Front Desk')
+@ApiBearerAuth('JWT-auth')
 @Controller('admin/front-desk')
 export class AdminFrontDeskController {
   constructor(private readonly adminfrontDeskService: AdminFrontDeskService) {}
 
   @Get('arrivals')
+  @ApiOperation({ summary: 'List arrival bookings (admin/staff)' })
   async getArrivalBookings(@Query() dto: FindArrivalBookingsDto) {
     return this.adminfrontDeskService.getArrivalBookings(dto);
   }
 
   @Get('departures')
+  @ApiOperation({ summary: 'List departure bookings (admin/staff)' })
   async getDepartureBookings(@Query() dto: FindDepartureBookingsDto) {
     return this.adminfrontDeskService.getDepartureBookings(dto);
   }
 
   @Get('who-is-in-the-park')
+  @ApiOperation({ summary: 'List who is in the park bookings (admin/staff)' })
   async getWhoIsInThePark(@Query() dto: FindWhoIsInTheParkBookingsDto) {
     return this.adminfrontDeskService.getWhoIsInThePark(dto);
   }
 
   @Put('update-status')
-  async updateFrontDeskBookingStatus(@Body() dto: UpdateBookingUnitStatusDto) {
-    return this.adminfrontDeskService.updateFrontDeskBookingStatus(dto);
+  @ApiOperation({
+    summary: 'Update front desk booking unit status (admin/staff)',
+  })
+  async updateFrontDeskBookingStatus(
+    @Req() req: Request,
+    @Body() dto: UpdateBookingUnitStatusDto,
+  ) {
+    const staffId = tryResolveStaffIdFromRequest(req);
+
+    return this.adminfrontDeskService.updateFrontDeskBookingStatus({
+      ...dto,
+      userId: dto.userId ?? staffId,
+    });
   }
 
   @Post('arrivals/export')
+  @ApiOperation({ summary: 'Export arrival bookings (admin/staff)' })
   async exportArrivals(
     @Query() query: FindArrivalBookingsDto,
     @Body() body: ExportRequestDto,
@@ -56,6 +82,7 @@ export class AdminFrontDeskController {
   }
 
   @Post('departures/export')
+  @ApiOperation({ summary: 'Export departure bookings (admin/staff)' })
   async exportDepartures(
     @Query() query: FindDepartureBookingsDto,
     @Body() body: ExportRequestDto,
@@ -76,6 +103,7 @@ export class AdminFrontDeskController {
   }
 
   @Post('who-is-in-the-park/export')
+  @ApiOperation({ summary: 'Export who is in the park bookings (admin/staff)' })
   async exportWhoIsInThePark(
     @Query() query: FindWhoIsInTheParkBookingsDto,
     @Body() body: ExportRequestDto,

@@ -37,6 +37,7 @@ export interface BookingSlackNotificationPayload {
   unitName: string;
   unitsDetail?: string;
   unitCount?: number;
+  createdBy?: string;
 }
 
 export interface BookingCancellationSlackNotificationPayload {
@@ -54,6 +55,10 @@ export interface BookingCancellationSlackNotificationPayload {
 export type BookingDetailLike = {
   bookingId?: string;
   bookingCode?: string;
+  guestId?: string | null;
+  cartId?: string | null;
+  createdBy?: string | null;
+  createdByName?: string | null;
   status?: string;
   checkInDate?: string | Date | null;
   checkOutDate?: string | Date | null;
@@ -210,6 +215,48 @@ export function resolveGuestNameFromBookingDetail(
   }
 
   return 'Guest';
+}
+
+const GUEST_CREATOR_TOKENS = new Set([
+  'guest',
+  'system',
+  'payment-service',
+  'payment-webhook',
+]);
+
+/** Resolve who created the booking for Slack (guest name or admin/staff name). */
+export function resolveCreatedByLabel(
+  bookingDetail: BookingDetailLike,
+  guestName: string,
+): string {
+  const resolvedGuest = String(guestName ?? '').trim() || 'Guest';
+  const isGuestBooking = Boolean(String(bookingDetail?.cartId ?? '').trim());
+  const createdByRaw = String(bookingDetail?.createdBy ?? '').trim();
+  const createdByLower = createdByRaw.toLowerCase();
+  const guestId = String(bookingDetail?.guestId ?? '').trim();
+
+  if (
+    isGuestBooking ||
+    GUEST_CREATOR_TOKENS.has(createdByLower) ||
+    (guestId && createdByRaw === guestId)
+  ) {
+    return resolvedGuest;
+  }
+
+  const explicitName = String(bookingDetail?.createdByName ?? '').trim();
+  if (explicitName && !GUEST_CREATOR_TOKENS.has(explicitName.toLowerCase())) {
+    return explicitName;
+  }
+
+  if (createdByLower === 'admin') {
+    return 'Admin';
+  }
+
+  if (createdByRaw) {
+    return createdByRaw;
+  }
+
+  return 'Admin';
 }
 
 /** Resolve who cancelled the booking for Slack (Admin, Guest, or staff id). */
@@ -442,6 +489,7 @@ export function buildBookingSlackNotificationPayload(
     unitName: accommodation.unitName,
     unitsDetail: accommodation.unitsDetail,
     unitCount: accommodation.unitCount,
+    createdBy: resolveCreatedByLabel(bookingDetail, resolvedGuestName),
   };
 }
 
