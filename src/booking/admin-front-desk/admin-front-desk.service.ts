@@ -2,6 +2,7 @@ import { concernConfig } from '@/config/config';
 import {
   Booking,
   BookingFrontDeskRepo,
+  FrontDeskBookingUnitRow,
   BookingStatusEnum,
   BookingStatusRepo,
   BookingUnit,
@@ -697,7 +698,7 @@ export class AdminFrontDeskService {
     return toFrontDeskExportQuery(dto);
   }
 
-  private getBookingExportData(bookingUnitsData: BookingUnit[]) {
+  private getBookingExportData(bookingUnitsData: FrontDeskBookingUnitRow[]) {
     const cleanedData: BookingExportData[] = [];
 
     for (const bookingUnit of bookingUnitsData) {
@@ -742,8 +743,8 @@ export class AdminFrontDeskService {
         bookingStatus: status,
         waiverSigned: isBookingUnitWaiverSigned(bookingUnit.guests),
         guest: joinBy(guestValues),
-        email: guestEmail,
-        mobile: guestMobile,
+        email: guestEmail ?? undefined,
+        mobile: guestMobile ?? undefined,
         unit: joinBy(unitNames, ','),
         checkInDate,
         checkOutDate,
