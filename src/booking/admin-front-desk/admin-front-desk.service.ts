@@ -11,9 +11,13 @@ import {
   ExportRequestDto,
   FindArrivalBookingsDto,
   FindDepartureBookingsDto,
+  FindFrontDeskBookingsBaseDto,
   FindWhoIsInTheParkBookingsDto,
+  toFrontDeskExportQuery,
   joinBy,
+  isBookingUnitWaiverSigned,
   NotificationSendTypeEnum,
+  pickPrimaryBookingGuest,
   PaymentStatusEnum,
   PrepareExportOptions,
   UpdateBookingUnitStatusDto,
@@ -36,6 +40,8 @@ import { buildGuestCheckedOutEmailHtml } from './guest-checked-out-email';
 type BookingExportData = {
   bookingCode: string;
   status: BookingStatusEnum;
+  bookingStatus: BookingStatusEnum;
+  waiverSigned: boolean;
   guest: string;
   email?: string;
   mobile?: string;
@@ -528,7 +534,9 @@ export class AdminFrontDeskService {
       dto,
     });
 
-    const result = await this.bookingFrontDeskService.getArrivalBookings(dto);
+    const result = await this.bookingFrontDeskService.getArrivalBookings(
+      this.toExportQuery(dto),
+    );
     const data = result.data || [];
     const total = result.total;
 
@@ -567,7 +575,9 @@ export class AdminFrontDeskService {
       dto,
     });
 
-    const result = await this.bookingFrontDeskService.getDepartureBookings(dto);
+    const result = await this.bookingFrontDeskService.getDepartureBookings(
+      this.toExportQuery(dto),
+    );
     const data = result.data || [];
     const total = result.total;
 
@@ -585,7 +595,7 @@ export class AdminFrontDeskService {
   }
 
   async exportDepartures(
-    query: FindArrivalBookingsDto,
+    query: FindDepartureBookingsDto,
     body: ExportRequestDto,
   ) {
     const opts = this.getFrontDeskExportProfile({
@@ -615,8 +625,9 @@ export class AdminFrontDeskService {
       },
     );
 
-    const result =
-      await this.bookingFrontDeskService.getWhoIsInTheParkBookings(dto);
+    const result = await this.bookingFrontDeskService.getWhoIsInTheParkBookings(
+      this.toExportQuery(dto),
+    );
     const data = result.data || [];
     const total = result.total;
 
@@ -638,7 +649,7 @@ export class AdminFrontDeskService {
   }
 
   async exportWhoIsInThePark(
-    query: FindArrivalBookingsDto,
+    query: FindWhoIsInTheParkBookingsDto,
     body: ExportRequestDto,
   ) {
     const opts = this.getFrontDeskExportProfile({
@@ -682,6 +693,10 @@ export class AdminFrontDeskService {
 
   // ====== Helpers data ======
 
+  private toExportQuery<T extends FindFrontDeskBookingsBaseDto>(dto: T): T {
+    return toFrontDeskExportQuery(dto);
+  }
+
   private getBookingExportData(bookingUnitsData: BookingUnit[]) {
     const cleanedData: BookingExportData[] = [];
 
@@ -692,11 +707,12 @@ export class AdminFrontDeskService {
       const bookingCode = booking.bookingCode;
       const status: BookingStatusEnum = bookingUnit.status;
 
-      // Guest related data
-      const guestFirstName = booking.guest?.profile?.firstName;
-      const guestLastName = booking.guest?.profile?.lastName;
-      const guestEmail = booking.guest?.email;
-      const guestMobile = booking.guest?.mobile;
+      // Guest related data from booking_guests on the unit
+      const primaryGuest = pickPrimaryBookingGuest(bookingUnit.guests);
+      const guestFirstName = primaryGuest?.firstName;
+      const guestLastName = primaryGuest?.lastName;
+      const guestEmail = primaryGuest?.email;
+      const guestMobile = primaryGuest?.phone;
       const totalGuests = booking.totalGuests;
       const guestValues: string[] = [];
 
@@ -723,6 +739,8 @@ export class AdminFrontDeskService {
       cleanedData.push({
         bookingCode,
         status,
+        bookingStatus: status,
+        waiverSigned: isBookingUnitWaiverSigned(bookingUnit.guests),
         guest: joinBy(guestValues),
         email: guestEmail,
         mobile: guestMobile,

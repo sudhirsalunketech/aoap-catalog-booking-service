@@ -276,7 +276,6 @@ export class AddonsController {
     return this.addonsService.restore(parseInt(id));
   }
 
-
   @Get('activities-addons/list')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -456,7 +455,6 @@ export class AddonsController {
     description: 'Cart ID (alternative to Booking Id)',
   })
   @ApiBody({ type: UpdateAddonCartDto, description: 'Update quantity or date' })
-
   async updateCartItem(
     @Param('cartItemId') cartItemId: string,
     @Query('cartId') cartId: string,
