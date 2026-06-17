@@ -8,7 +8,6 @@ import { ActivitiesService } from './activities.service';
 import { ActivitiesAssignmentModule } from './activities-assignment/activities-assignment.module';
 import { ActivityStaffMappingModule } from './activity-staff-mapping/activity-staff-mapping.module';
 import { ActivitiesSlotsModule } from './activities-slots/activities-slots.module';
-import { ActivitiesAddonsModule } from './activities-addons/activities-addons.module';
 
 @Module({
   imports: [
@@ -17,7 +16,6 @@ import { ActivitiesAddonsModule } from './activities-addons/activities-addons.mo
     ActivitiesAssignmentModule,
     ActivityStaffMappingModule,
     ActivitiesSlotsModule,
-    ActivitiesAddonsModule,
   ],
   controllers: [ActivitiesController],
   providers: [ActivitiesService],
