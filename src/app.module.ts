@@ -26,7 +26,6 @@ import { AddonsModule } from './addons/addons.module';
 
 @Module({
   imports: [
-    PostgresConnectionModule.forRoot(),
     ConfigModule.forRoot({
       isGlobal: true,
       envFilePath: '.env',
