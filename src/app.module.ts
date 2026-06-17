@@ -22,6 +22,7 @@ import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
 import { PartialPaymentModule } from './partial-payment/partial-payment.module';
 import { ActivitiesModule } from './activities/activities.module';
+import { AddonsModule } from './addons/addons.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { ActivitiesModule } from './activities/activities.module';
     PromoCouponValidityModule,
     ActivitiesModule,
     PartialPaymentModule,
+    AddonsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
