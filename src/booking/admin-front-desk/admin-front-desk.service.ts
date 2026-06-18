@@ -2,7 +2,8 @@ import { concernConfig } from '@/config/config';
 import {
   Booking,
   BookingFrontDeskRepo,
-  FrontDeskBookingUnitRow,
+  BookingHistorySharedRepo,
+  BookingHistorySideEffectRecord,
   BookingStatusEnum,
   BookingStatusRepo,
   BookingUnit,
@@ -14,29 +15,32 @@ import {
   FindDepartureBookingsDto,
   FindFrontDeskBookingsBaseDto,
   FindWhoIsInTheParkBookingsDto,
-  toFrontDeskExportQuery,
-  joinBy,
-  isBookingUnitWaiverSigned,
   NotificationSendTypeEnum,
-  pickPrimaryBookingGuest,
+  PostChangeAction,
   PaymentStatusEnum,
+  PostChangeActionEntry,
   PrepareExportOptions,
   UpdateBookingUnitStatusDto,
   WinstonLogger,
+  joinBy,
+  sendEmailPostChangeAction,
+  isBookingUnitWaiverSigned,
+  pickPrimaryBookingGuest,
+  FrontDeskBookingUnitRow,
+  toFrontDeskExportQuery,
 } from '@aoap/aoap-data-layer';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import axios from 'axios';
 import { getEmailTemplateKeywordDefaults } from './email-template-keywords.util';
 import { buildGuestCheckedInAdminEmailHtml } from './guest-checked-in-admin-email';
 import {
-  buildGuestCheckedInEmailHtml,
   CheckedInEmailUnit,
+  buildGuestCheckedInEmailHtml,
 } from './guest-checked-in-email';
 import { buildGuestCheckedOutAdminEmailHtml } from './guest-checked-out-admin-email';
 import { buildGuestCheckedOutEmailHtml } from './guest-checked-out-email';
+import { Repository } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
 
 type BookingExportData = {
   bookingCode: string;
@@ -62,6 +66,7 @@ export class AdminFrontDeskService {
     private readonly bookingFrontDeskService: BookingFrontDeskRepo,
     private readonly bookingStatusService: BookingStatusRepo,
     private readonly bookingsRepo: BookingsRepo,
+    private readonly bookingHistorySharedRepo: BookingHistorySharedRepo,
     private readonly config: ConfigService,
     private readonly logger: WinstonLogger,
     private readonly exportService: ExportRepo,
@@ -153,24 +158,24 @@ export class AdminFrontDeskService {
       },
     );
 
-    await this.validateFrontDeskStatusUpdate(dto);
-
-    const result = await this.bookingStatusService.updateBookingUnitStatus(dto);
+    const { items: updatedUnits, historyRecords } =
+      await this.bookingStatusService.updateBookingUnitStatus(dto);
 
     this.logger.log('Updated booking(s) status successfully', this.context, {
-      dataCount: result?.length,
+      dataCount: updatedUnits?.length,
     });
 
     if (
       (dto.bookingUnitStatus === BookingStatusEnum.CHECKED_IN ||
         dto.bookingUnitStatus === BookingStatusEnum.CHECKED_OUT) &&
-      result?.length
+      updatedUnits?.length
     ) {
-      this.sendFrontDeskStatusNotifications(
+      this.persistFrontDeskStatusSideEffects(
         dto.bookingUnitStatus,
-        result,
+        updatedUnits,
         dto.bookingUnitIds,
         dto.userId,
+        historyRecords,
       ).catch((error) => {
         this.logger.error(
           `Failed to send ${dto.bookingUnitStatus === BookingStatusEnum.CHECKED_IN ? 'checked-in' : 'checked-out'} notifications`,
@@ -187,7 +192,7 @@ export class AdminFrontDeskService {
     return {
       success: true,
       message: 'Updated booking(s) status successfully',
-      data: result,
+      data: updatedUnits,
     };
   }
 
@@ -283,14 +288,15 @@ export class AdminFrontDeskService {
   }
 
   /**
-   * Sends guest + admin emails on front-desk check-in or check-out (fire-and-forget).
-   * One email pair per booking; includes only units updated via this API call.
+   * Sends guest + admin emails on front-desk check-in or check-out and
+   * persists the audit trail on the related booking history rows.
    */
-  private async sendFrontDeskStatusNotifications(
+  private async persistFrontDeskStatusSideEffects(
     status: BookingStatusEnum.CHECKED_IN | BookingStatusEnum.CHECKED_OUT,
     updatedUnits: BookingUnit[],
     unitIds: string[],
-    staffUserId?: string,
+    staffUserId: string | undefined,
+    historyRecords: BookingHistorySideEffectRecord[],
   ): Promise<void> {
     const isCheckIn = status === BookingStatusEnum.CHECKED_IN;
     const notificationServiceUrl =
@@ -327,206 +333,211 @@ export class AdminFrontDeskService {
     }
 
     for (const [bookingId] of byBookingId) {
-      let bookingDetail: Awaited<ReturnType<BookingsRepo['getBookingDetail']>>;
-      try {
-        bookingDetail = await this.bookingsRepo.getBookingDetail(bookingId);
-      } catch (error) {
-        this.logger.warn(
-          `Could not load booking detail for ${isCheckIn ? 'check-in' : 'check-out'} email`,
-          this.context,
-          {
+      const historyIdsForBooking = historyRecords
+        .filter((record) => String(record.bookingId) === bookingId)
+        .map((record) => record.historyId);
+
+      await this.bookingHistorySharedRepo.persistPostChangeActionsForMany(
+        historyIdsForBooking,
+        () =>
+          this.collectFrontDeskStatusPostChangeActions({
             bookingId,
-            error: error instanceof Error ? error.message : String(error),
-          },
-        );
-        continue;
-      }
-
-      const guestEmail = String(bookingDetail.guest?.email || '').trim();
-
-      const statusUnits: CheckedInEmailUnit[] = (bookingDetail.units || [])
-        .filter((u) => idSet.has(String(u.bookingUnitId)))
-        .map((u) => ({
-          bookingUnitId: u.bookingUnitId,
-          guestsCount: u.guestsCount,
-          quantity: u.quantity,
-          lockCode: u.lockCode,
-          attribute: u.attribute,
-          policySnapshot: u.policySnapshot,
-          product: u.product,
-          unit: u.unit ?? undefined,
-          productImages: (
-            u as { productImages?: CheckedInEmailUnit['productImages'] }
-          ).productImages,
-        }));
-
-      if (!statusUnits.length) {
-        this.logger.warn(
-          `No matching units for ${isCheckIn ? 'check-in' : 'check-out'} email after booking detail load`,
-          this.context,
-          { bookingId, unitIds },
-        );
-        continue;
-      }
-
-      const guestFirstName =
-        String(bookingDetail.guest?.firstName || '').trim() ||
-        guestEmail.split('@')[0] ||
-        'Guest';
-      const guestName =
-        [bookingDetail.guest?.firstName, bookingDetail.guest?.lastName]
-          .filter(Boolean)
-          .join(' ')
-          .trim() || guestFirstName;
-
-      const bookingCode = String(
-        bookingDetail.bookingCode || bookingDetail.bookingId || '',
-      );
-
-      const templateKeywords = {
-        ...getEmailTemplateKeywordDefaults(this.config),
-        guestName,
-        guestFirstName,
-        guestEmail: guestEmail || '—',
-        bookingCode,
-        bookingStatus: status,
-        unitCount: String(statusUnits.length),
-        supportPhone:
-          this.config.get<string>('SUPPORT_PHONE') ||
-          this.config.get<string>('SUPPORT_PHONE_NO') ||
-          '+1 (888) 660-4620',
-        checkedInBy: staffDisplayName,
-        checkedOutBy: staffDisplayName,
-        checkedInAt: actionAt.toISOString(),
-        checkedOutAt: actionAt.toISOString(),
-      };
-
-      const guestSubject = isCheckIn
-        ? `Checked In Successfully - Booking #${bookingCode}`
-        : `Thank You For Your Stay - Booking #${bookingCode}`;
-
-      if (guestEmail) {
-        const html = isCheckIn
-          ? buildGuestCheckedInEmailHtml(
-              this.config,
-              statusUnits,
-              guestFirstName,
-              actionAt,
-            )
-          : buildGuestCheckedOutEmailHtml(
-              this.config,
-              guestFirstName,
-              bookingCode,
-            );
-
-        const payload = {
-          to: [guestEmail],
-          bcc: concernConfig.notificationBcc,
-          type: 'EMAIL',
-          subject: guestSubject,
-          content: html,
-          keywords: templateKeywords,
-          withGeneralTemplate: true,
-          sendNotificationTo: NotificationSendTypeEnum.CLIENT,
-          attachments: [],
-        };
-
-        this.logger.log(
-          `Sending ${isCheckIn ? 'check-in' : 'check-out'} notification to guest`,
-          this.context,
-          {
-            email: guestEmail,
-            bookingCode,
-            unitCount: statusUnits.length,
-          },
-        );
-
-        await axios.post(
-          `${notificationServiceUrl}/api/notification/send`,
-          payload,
-          {
-            timeout: 10000,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        );
-      } else {
-        this.logger.warn(
-          `Guest email not found — skipping guest ${isCheckIn ? 'check-in' : 'check-out'} email`,
-          this.context,
-          { bookingId },
-        );
-      }
-
-      if (adminEmails.length) {
-        const adminHtml = isCheckIn
-          ? buildGuestCheckedInAdminEmailHtml(
-              this.config,
-              bookingDetail,
-              statusUnits,
-              staffDisplayName,
-              actionAt,
-            )
-          : buildGuestCheckedOutAdminEmailHtml(
-              this.config,
-              bookingDetail,
-              statusUnits,
-              staffDisplayName,
-              actionAt,
-            );
-        const unitLabels = statusUnits
-          .map((u) => {
-            const code = String(
-              u?.unit?.unitCode || u?.unit?.name || '',
-            ).trim();
-            return code || 'Unit';
-          })
-          .join(', ');
-
-        const adminSubject = isCheckIn
-          ? `Guest Checked In - ${guestName} · Booking #${bookingCode}`
-          : `Guest Checked Out - ${guestName} · Booking #${bookingCode}`;
-
-        const adminPayload = {
-          to: adminEmails,
-          bcc: concernConfig.notificationBcc,
-          type: 'EMAIL',
-          subject: adminSubject,
-          content: adminHtml,
-          keywords: {
-            ...templateKeywords,
-            units: unitLabels,
-          },
-          withGeneralTemplate: true,
-          sendNotificationTo: NotificationSendTypeEnum.ADMIN,
-          attachments: [],
-        };
-
-        this.logger.log(
-          `Sending ${isCheckIn ? 'check-in' : 'check-out'} notification to admin`,
-          this.context,
-          {
+            status,
+            isCheckIn,
+            unitIds,
+            idSet,
+            staffDisplayName,
+            actionAt,
             adminEmails,
-            bookingCode,
-            unitCount: statusUnits.length,
-          },
+            notificationServiceUrl,
+          }),
+      );
+    }
+  }
+
+  private async collectFrontDeskStatusPostChangeActions(params: {
+    bookingId: string;
+    status: BookingStatusEnum.CHECKED_IN | BookingStatusEnum.CHECKED_OUT;
+    isCheckIn: boolean;
+    unitIds: string[];
+    idSet: Set<string>;
+    staffDisplayName: string;
+    actionAt: Date;
+    adminEmails: string[];
+    notificationServiceUrl: string;
+  }): Promise<PostChangeActionEntry[]> {
+    const {
+      bookingId,
+      status,
+      isCheckIn,
+      unitIds,
+      idSet,
+      staffDisplayName,
+      actionAt,
+      adminEmails,
+      notificationServiceUrl,
+    } = params;
+
+    let bookingDetail: Awaited<ReturnType<BookingsRepo['getBookingDetail']>>;
+    try {
+      bookingDetail = await this.bookingsRepo.getBookingDetail(bookingId);
+    } catch (error) {
+      this.logger.warn(
+        `Could not load booking detail for ${isCheckIn ? 'check-in' : 'check-out'} email`,
+        this.context,
+        {
+          bookingId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
+      return [];
+    }
+
+    const guestEmail = String(bookingDetail.guest?.email || '').trim();
+    const guestActionKey = isCheckIn
+      ? PostChangeAction.GUEST_CHECKIN
+      : PostChangeAction.GUEST_CHECKOUT;
+    const adminActionKey = isCheckIn
+      ? PostChangeAction.ADMIN_CHECKIN
+      : PostChangeAction.ADMIN_CHECKOUT;
+
+    const statusUnits: CheckedInEmailUnit[] = (bookingDetail.units || [])
+      .filter((u) => idSet.has(String(u.bookingUnitId)))
+      .map((u) => ({
+        bookingUnitId: u.bookingUnitId,
+        guestsCount: u.guestsCount,
+        quantity: u.quantity,
+        lockCode: u.lockCode,
+        attribute: u.attribute,
+        policySnapshot: u.policySnapshot,
+        product: u.product,
+        unit: u.unit ?? undefined,
+        productImages: (
+          u as { productImages?: CheckedInEmailUnit['productImages'] }
+        ).productImages,
+      }));
+
+    if (!statusUnits.length) {
+      this.logger.warn(
+        `No matching units for ${isCheckIn ? 'check-in' : 'check-out'} email after booking detail load`,
+        this.context,
+        { bookingId, unitIds },
+      );
+      return [];
+    }
+
+    const guestFirstName =
+      String(bookingDetail.guest?.firstName || '').trim() ||
+      guestEmail.split('@')[0] ||
+      'Guest';
+    const guestName =
+      [bookingDetail.guest?.firstName, bookingDetail.guest?.lastName]
+        .filter(Boolean)
+        .join(' ')
+        .trim() || guestFirstName;
+
+    const bookingCode = String(
+      bookingDetail.bookingCode || bookingDetail.bookingId || '',
+    );
+
+    const templateKeywords = {
+      ...getEmailTemplateKeywordDefaults(this.config),
+      guestName,
+      guestFirstName,
+      guestEmail: guestEmail || '—',
+      bookingCode,
+      bookingStatus: status,
+      unitCount: String(statusUnits.length),
+      supportPhone:
+        this.config.get<string>('SUPPORT_PHONE') ||
+        this.config.get<string>('SUPPORT_PHONE_NO') ||
+        '+1 (888) 660-4620',
+      checkedInBy: staffDisplayName,
+      checkedOutBy: staffDisplayName,
+      checkedInAt: actionAt.toISOString(),
+      checkedOutAt: actionAt.toISOString(),
+    };
+
+    const guestSubject = isCheckIn
+      ? `Checked In Successfully - Booking #${bookingCode}`
+      : `Thank You For Your Stay - Booking #${bookingCode}`;
+
+    const guestHtml = isCheckIn
+      ? buildGuestCheckedInEmailHtml(
+          this.config,
+          statusUnits,
+          guestFirstName,
+          actionAt,
+        )
+      : buildGuestCheckedOutEmailHtml(this.config, guestFirstName, bookingCode);
+
+    const guestAction = await sendEmailPostChangeAction({
+      action: guestActionKey,
+      recipient: guestEmail,
+      notificationServiceUrl,
+      skipReason: guestEmail ? null : 'Guest email not found',
+      payload: {
+        to: [guestEmail],
+        bcc: concernConfig.notificationBcc,
+        type: 'EMAIL',
+        subject: guestSubject,
+        content: guestHtml,
+        keywords: templateKeywords,
+        withGeneralTemplate: true,
+        sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+        attachments: [],
+      },
+    });
+
+    const unitLabels = statusUnits
+      .map((u) => {
+        const code = String(u?.unit?.unitCode || u?.unit?.name || '').trim();
+        return code || 'Unit';
+      })
+      .join(', ');
+
+    const adminSubject = isCheckIn
+      ? `Guest Checked In - ${guestName} · Booking #${bookingCode}`
+      : `Guest Checked Out - ${guestName} · Booking #${bookingCode}`;
+
+    const adminHtml = isCheckIn
+      ? buildGuestCheckedInAdminEmailHtml(
+          this.config,
+          bookingDetail,
+          statusUnits,
+          staffDisplayName,
+          actionAt,
+        )
+      : buildGuestCheckedOutAdminEmailHtml(
+          this.config,
+          bookingDetail,
+          statusUnits,
+          staffDisplayName,
+          actionAt,
         );
 
-        await axios.post(
-          `${notificationServiceUrl}/api/notification/send`,
-          adminPayload,
-          {
-            timeout: 10000,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        );
-      } else {
-        this.logger.warn(
-          `ADMIN_EMAIL not configured, skipping ${isCheckIn ? 'check-in' : 'check-out'} admin notification`,
-          this.context,
-          { bookingId },
-        );
-      }
-    }
+    const adminAction = await sendEmailPostChangeAction({
+      action: adminActionKey,
+      recipient: adminEmails[0] || null,
+      notificationServiceUrl,
+      skipReason: adminEmails.length ? null : 'Admin email not configured',
+      payload: {
+        to: adminEmails,
+        bcc: concernConfig.notificationBcc,
+        type: 'EMAIL',
+        subject: adminSubject,
+        content: adminHtml,
+        keywords: {
+          ...templateKeywords,
+          units: unitLabels,
+        },
+        withGeneralTemplate: true,
+        sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+        attachments: [],
+      },
+    });
+
+    return [guestAction, adminAction];
   }
 
   // ====== Export arrivals data ======

@@ -6,39 +6,47 @@ import {
   AdminBookingGuestResponseDto,
   AdminCreateBookingDto,
   AdminUpdateBookingDto,
+  assertValidStayDateRange,
   Booking,
+  BookingAdminHoldRepo,
   BookingDetailsRepo,
+  BookingHistoryRepo,
+  BookingHistorySharedRepo,
+  BookingRequestsRepo,
   BookingsRepo,
   BookingStatusEnum,
+  BookingStatusRepo,
+  buildBookingInvoiceFilename,
+  buildBookingInvoiceNumber,
+  buildBookingInvoiceS3Key,
+  buildPetFeeLineLabelFromTotal,
   CancelBookingDto,
   CartRepo,
+  CreateAdminHoldBookingDto,
+  DeleteAdminHoldBookingDto,
+  FindBookingHistoryDto,
+  getLineItemsForPetFeeLabel,
+  getPetFeeAmount,
+  getTaxAmount,
   Guest,
   GuestProfile,
   GuestsRepo,
   NotificationSendTypeEnum,
+  PostChangeAction,
+  PostChangeActionEntry,
+  PostChangeActionType,
+  runPostChangeAction,
   S3Service,
   SendBookingDetailsDto,
+  sendEmailPostChangeAction,
+  sendSlackPostChangeAction,
+  skippedPostChangeAction,
   UpdateBookingStatusDto,
   UserBookingListFilterDto,
   UserBookingSummaryDto,
   // TODO: Uncomment when createdBy/updatedBy tracking is needed
   // UsersServiceRepo,
   WinstonLogger,
-  CreateAdminHoldBookingDto,
-  BookingAdminHoldRepo,
-  BookingRequestsRepo,
-  BookingStatusRepo,
-  BookingHistoryRepo,
-  FindBookingHistoryDto,
-  DeleteAdminHoldBookingDto,
-  getLineItemsForPetFeeLabel,
-  buildPetFeeLineLabelFromTotal,
-  getPetFeeAmount,
-  getTaxAmount,
-  assertValidStayDateRange,
-  buildBookingInvoiceFilename,
-  buildBookingInvoiceNumber,
-  buildBookingInvoiceS3Key,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -53,9 +61,10 @@ import fs from 'fs';
 import { DeepPartial } from 'typeorm';
 
 import {
+  buildBookingCancellationSlackNotificationPayload,
+  buildBookingSlackNotificationPayload,
+  canSendBookingSlackNotification,
   resolveCancelledByLabel,
-  sendBookingCancellationSlackNotificationInBackground,
-  sendBookingSlackNotificationInBackground,
   type BookingDetailLike,
 } from '@/common/notifications/booking-slack-notification.helper';
 import { getEmailTemplateKeywordDefaults } from '../admin-front-desk/email-template-keywords.util';
@@ -89,6 +98,7 @@ export class AdminBookingService {
     private readonly bookingRequestsRepo: BookingRequestsRepo,
     private readonly bookingStatusService: BookingStatusRepo,
     private readonly bookingHistoryRepo: BookingHistoryRepo,
+    private readonly bookingHistorySharedRepo: BookingHistorySharedRepo,
   ) {
     this.adminEmail =
       this.config.get<string>('ADMIN_EMAIL') || concernConfig.adminEmail;
@@ -1299,10 +1309,8 @@ export class AdminBookingService {
     };
 
     // Use the createAdminBooking method which doesn't require cart validation
-    const savedBooking = await this.bookingsRepo.createAdminBooking(
-      createBookingDto,
-      staffId,
-    );
+    const { booking: savedBooking, historyId } =
+      await this.bookingsRepo.createAdminBooking(createBookingDto, staffId);
 
     this.logger.log('Admin booking created successfully', this.context, {
       bookingId: savedBooking.bookingId,
@@ -1328,21 +1336,26 @@ export class AdminBookingService {
     );
     const guestForNotification = guestWithProfile?.guest || guest;
 
-    // Send email notifications to guest and admin
-    await this.sendBookingNotifications(
-      bookingDetail,
-      guestForNotification,
-      invoiceAttachmentUrl,
-      invoiceFilename,
-      paymentUrl,
-    );
-
-    // Send add-booking guest profile details notification (with booking code)
-    await this.sendGuestProfileAccessNotification(
-      guestForNotification,
-      guestWithProfile,
-      savedBooking.bookingCode,
-    );
+    this.bookingHistorySharedRepo
+      .persistPostChangeActions(historyId, () =>
+        this.collectAdminBookingCreationPostChangeActions(
+          bookingDetail,
+          guestForNotification,
+          guestWithProfile,
+          savedBooking.bookingCode,
+          invoiceAttachmentUrl,
+          invoiceFilename,
+          paymentUrl,
+        ),
+      )
+      .catch((error) => {
+        this.logger.error(
+          'Failed to persist admin booking creation post-change actions',
+          error instanceof Error ? error.stack : String(error),
+          this.context,
+          { bookingId: savedBooking.bookingId, historyId },
+        );
+      });
 
     return { ...savedBooking } as Booking;
   }
@@ -1952,33 +1965,53 @@ export class AdminBookingService {
   }
 
   /**
-   * Send email notifications to guest and admin when booking is created
+   * Collect post-change actions for admin booking creation notifications.
    */
-  private async sendBookingNotifications(
+  private async collectAdminBookingCreationPostChangeActions(
+    bookingDetail: any,
+    guest: Guest,
+    profile: GuestProfile | null | undefined,
+    bookingCode: string,
+    invoiceAttachmentUrl?: string,
+    invoiceFilename?: string,
+    paymentUrl?: string | null,
+  ): Promise<PostChangeActionEntry[]> {
+    const confirmationActions =
+      await this.collectBookingConfirmationPostChangeActions(
+        bookingDetail,
+        guest,
+        invoiceAttachmentUrl,
+        invoiceFilename,
+        paymentUrl,
+      );
+    const profileAction = await this.collectGuestProfileAccessPostChangeAction(
+      guest,
+      profile,
+      bookingCode,
+    );
+    const guestEmail = guest.email || '';
+    const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
+    const slackAction = await this.collectBookingSlackPostChangeAction(
+      bookingDetail,
+      guestEmail,
+      guestName,
+    );
+
+    return [...confirmationActions, profileAction, slackAction];
+  }
+
+  /**
+   * Collect guest + admin booking confirmation email post-change actions.
+   */
+  private async collectBookingConfirmationPostChangeActions(
     bookingDetail: any,
     guest: Guest,
     invoiceAttachmentUrl?: string,
     invoiceFilename?: string,
     paymentUrl?: string | null,
-  ): Promise<void> {
-    const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
-
-    const adminEmail =
-      this.config.get<string>('ADMIN_EMAIL') || 'sudhri@odyssey-resorts.com';
-
-    // Get guest email and name
+  ): Promise<PostChangeActionEntry[]> {
     const guestEmail = guest.email || '';
     const guestName = this.resolveGuestDisplayName(bookingDetail, guest);
-
-    if (!guestEmail) {
-      this.logger.warn(
-        'Cannot send booking notification - guest email not found',
-        this.context,
-        { guestId: guest.guestId },
-      );
-      return;
-    }
 
     let effectiveInvoiceAttachmentUrl = invoiceAttachmentUrl;
     let effectiveInvoiceFilename = invoiceFilename;
@@ -2005,7 +2038,6 @@ export class AdminBookingService {
     const bookingCodeStr = String(
       bookingDetail.bookingCode || bookingDetail.bookingId || '',
     );
-    const statusUpper = String(bookingDetail?.status || '').toUpperCase();
     const completedPayments = Array.isArray(bookingDetail?.payments)
       ? bookingDetail.payments.filter(
           (p: any) =>
@@ -2045,7 +2077,6 @@ export class AdminBookingService {
       },
     );
 
-    // Guest notification payload (AOAP-branded layout; matches payment-service confirmation styling)
     const guestNotificationPayload = {
       to: [guestEmail],
       bcc: this.notificationBcc,
@@ -2079,102 +2110,58 @@ export class AdminBookingService {
         : [],
     };
 
-    // Send guest notification
-    this.logger.log(
-      'Sending booking confirmation notification to guest',
-      this.context,
-      { email: guestEmail, bookingCode: bookingDetail.bookingCode },
-    );
+    const isPartial = isBookingPartiallyPaid(bookingDetail);
+    const adminSubject = isPartial
+      ? `Partial Payment Received - Booking #${bookingDetail.bookingCode || bookingDetail.bookingId}`
+      : `New Booking Created - Booking #${bookingDetail.bookingCode || bookingDetail.bookingId}`;
 
-    axios
-      .post(
-        `${notificationServiceUrl}/api/notification/send`,
-        guestNotificationPayload,
-        {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
-          },
-        },
-      )
-      .then((response) => {
-        this.logger.log(
-          'Guest booking confirmation notification sent successfully',
-          this.context,
-          {
-            email: guestEmail,
-            bookingCode: bookingDetail.bookingCode,
-            response: response.data,
-          },
-        );
-      })
-      .catch((error: any) => {
-        this.logger.error(
-          'Failed to send guest booking confirmation notification',
-          error.stack || error.message,
-          this.context,
-          {
-            email: guestEmail,
-            bookingCode: bookingDetail.bookingCode,
-            error: error.message,
-          },
-        );
-      });
-
-    // Send admin notification using shared booking email template (same pattern as contact/newsletter services)
-    this.sendAdminBookingNotification(bookingDetail, guest).catch((error) => {
-      this.logger.error(
-        'Failed to send admin booking notification',
-        error instanceof Error ? error.stack : String(error),
-        this.context,
-        {
-          email: adminEmail,
-          bookingCode: bookingDetail.bookingCode || bookingDetail.bookingId,
-        },
-      );
+    const guestAction = await sendEmailPostChangeAction({
+      action: PostChangeAction.GUEST_BOOKING_CONFIRMATION,
+      recipient: guestEmail,
+      notificationServiceUrl: this.notificationServiceUrl,
+      skipReason: guestEmail ? null : 'Guest email not found',
+      payload: guestNotificationPayload,
     });
 
-    // Slack: only when booking is CONFIRMED and payment is fully settled (post-commit).
-    sendBookingSlackNotificationInBackground({
-      config: this.config,
-      logger: this.logger,
-      context: this.context,
-      bookingDetail,
-      guestEmail,
-      guestName,
-      logContext: { source: 'admin-booking' },
+    const adminAction = await sendEmailPostChangeAction({
+      action: PostChangeAction.ADMIN_BOOKING_CONFIRMATION,
+      recipient: this.adminEmail,
+      notificationServiceUrl: this.notificationServiceUrl,
+      payload: {
+        to: [this.adminEmail],
+        bcc: this.notificationBcc,
+        type: 'EMAIL',
+        subject: adminSubject,
+        content: this.buildAdminBookingEmailContent(bookingDetail, guest),
+        keywords: {
+          bookingCode:
+            bookingDetail.bookingCode || bookingDetail.bookingId || '',
+          guestName: this.resolveGuestDisplayName(bookingDetail, guest),
+          email: guest.email || '',
+          mobile: guest.mobile || '',
+          status: bookingDetail.status || 'CONFIRMED',
+        },
+        withGeneralTemplate: false,
+        sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+        attachments: [],
+      },
     });
+
+    return [guestAction, adminAction];
   }
 
-  /**
-   * Send email notification with guest profile details when a booking is added
-   * @param guest - Guest entity
-   * @param profile - Guest profile entity (optional)
-   * @param bookingCode - Booking code (optional, when sent from add-booking flow)
-   */
-  private async sendGuestProfileAccessNotification(
+  private async collectGuestProfileAccessPostChangeAction(
     guest: Guest,
     profile?: GuestProfile | null,
     bookingCode?: string,
-  ): Promise<void> {
-    const notificationServiceUrl =
-      this.config.get<string>('NOTIFICATION_URL') || 'http://localhost:9595';
-
-    const adminEmail =
-      this.config.get<string>('ADMIN_EMAIL') || 'sudhir@odyssey-resorts.com';
-
-    // Get guest information
-    const guestId = guest.guestId || '';
+  ): Promise<PostChangeActionEntry> {
     const email = guest.email || '';
-    const mobile = guest.mobile || '';
     const firstName = profile?.firstName || '';
     const lastName = profile?.lastName || '';
     const fullName =
       [firstName, lastName].filter(Boolean).join(' ') ||
       email?.split('@')[0] ||
       'Guest';
-
-    // Format timestamp
     const timestamp = new Date().toLocaleString('en-US', {
       year: 'numeric',
       month: '2-digit',
@@ -2185,91 +2172,228 @@ export class AdminBookingService {
       hour12: true,
     });
 
-    // Build email content (add-booking guest profile details with booking code)
-    const emailContent = this.buildGuestProfileAccessEmailContent(
-      fullName,
-      email,
-      mobile,
-      timestamp,
-      bookingCode,
-    );
-
-    const notificationPayload = {
-      to: [adminEmail],
-      bcc: this.notificationBcc,
-      type: 'EMAIL',
-      subject: bookingCode
-        ? `Add Booking - Guest Profile Details (${bookingCode})`
-        : 'Add Booking - Guest Profile Details',
-      content: emailContent,
-      keywords: {
-        guestId,
-        name: fullName,
-        email,
-        mobile,
-        firstName,
-        lastName,
-        timestamp,
-        bookingCode: bookingCode || '',
-      },
-      // Use general basic wrapper template for this specific mail.
-      withGeneralTemplate: true,
-      sendNotificationTo: NotificationSendTypeEnum.ADMIN,
-    };
-
-    // Send notification
-    this.logger.log(
-      'Sending add booking guest profile details notification to admin',
-      this.context,
-      {
-        adminEmail,
-        guestId,
-        email,
-        bookingCode: bookingCode || undefined,
-      },
-    );
-
-    axios
-      .post(
-        `${notificationServiceUrl}/api/notification/send`,
-        notificationPayload,
-        {
-          timeout: 10000,
-          headers: {
-            'Content-Type': 'application/json',
-          },
+    return sendEmailPostChangeAction({
+      action: PostChangeAction.GUEST_PROFILE_ACCESS,
+      recipient: this.adminEmail,
+      notificationServiceUrl: this.notificationServiceUrl,
+      payload: {
+        to: [this.adminEmail],
+        bcc: this.notificationBcc,
+        type: 'EMAIL',
+        subject: bookingCode
+          ? `Add Booking - Guest Profile Details (${bookingCode})`
+          : 'Add Booking - Guest Profile Details',
+        content: this.buildGuestProfileAccessEmailContent(
+          fullName,
+          email,
+          guest.mobile || '',
+          timestamp,
+          bookingCode,
+        ),
+        keywords: {
+          guestId: guest.guestId || '',
+          name: fullName,
+          email,
+          mobile: guest.mobile || '',
+          firstName,
+          lastName,
+          timestamp,
+          bookingCode: bookingCode || '',
         },
-      )
-      .then((response) => {
-        this.logger.log(
-          'Add booking guest profile details notification sent successfully',
-          this.context,
-          {
-            adminEmail,
-            guestId,
-            response: response.data,
-          },
-        );
-      })
-      .catch((error: any) => {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        const errorResponse = error?.response?.data || error?.response || null;
-        const errorStatus = error?.response?.status || 'N/A';
+        withGeneralTemplate: true,
+        sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+      },
+    });
+  }
 
-        this.logger.error(
-          'Failed to send add booking guest profile details notification',
-          error instanceof Error ? error.stack : String(error),
-          this.context,
-          {
-            adminEmail,
-            notificationServiceUrl,
-            error: errorMessage,
-            statusCode: errorStatus,
-            errorResponse: errorResponse,
-          },
-        );
-      });
+  private async collectBookingSlackPostChangeAction(
+    bookingDetail: any,
+    guestEmail: string,
+    guestName: string,
+  ): Promise<PostChangeActionEntry> {
+    if (!guestEmail?.includes('@')) {
+      return skippedPostChangeAction(
+        {
+          type: PostChangeActionType.SLACK,
+          action: PostChangeAction.SLACK_BOOKING_CONFIRMED,
+        },
+        'Guest email missing',
+      );
+    }
+
+    if (!canSendBookingSlackNotification(bookingDetail)) {
+      return skippedPostChangeAction(
+        {
+          type: PostChangeActionType.SLACK,
+          action: PostChangeAction.SLACK_BOOKING_CONFIRMED,
+        },
+        'Booking not eligible for Slack notification',
+      );
+    }
+
+    const payload = buildBookingSlackNotificationPayload(
+      bookingDetail,
+      guestEmail,
+      guestName,
+    );
+
+    return sendSlackPostChangeAction({
+      action: PostChangeAction.SLACK_BOOKING_CONFIRMED,
+      notificationServiceUrl: this.notificationServiceUrl,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-service-key':
+          this.config.get<string>('INTERNAL_SERVICE_API_KEY') ||
+          'aoap-dev-internal-key',
+      },
+      payload: payload as unknown as Record<string, unknown>,
+    });
+  }
+
+  /**
+   * Collect cancellation email + Slack post-change actions.
+   */
+  private async collectCancellationPostChangeActions(
+    cancelledBooking: Booking,
+    cancellationReason?: string,
+    staffId?: string,
+  ): Promise<PostChangeActionEntry[]> {
+    const bookingDetail = await this.bookingsRepo.getBookingDetail(
+      cancelledBooking.bookingId,
+    );
+
+    const guestProfile = cancelledBooking.guestId
+      ? await this.guestsRepo.findGuestProfileByGuestId(
+          String(cancelledBooking.guestId),
+        )
+      : null;
+    const guest = guestProfile?.guest;
+    const guestEmail =
+      guest?.email || String(bookingDetail?.guest?.email || '').trim();
+    const guestName = guest
+      ? this.resolveGuestDisplayName(bookingDetail, guest)
+      : [bookingDetail?.guest?.firstName, bookingDetail?.guest?.lastName]
+          .filter(Boolean)
+          .join(' ')
+          .trim() ||
+        guestEmail.split('@')[0] ||
+        'Guest';
+
+    const bookingCode = String(
+      bookingDetail.bookingCode || bookingDetail.bookingId || '',
+    );
+    const reason = cancellationReason?.trim() || 'No reason provided';
+    const cancelledBy = resolveCancelledByLabel(
+      staffId,
+      cancelledBooking.updatedBy,
+    );
+    const bcc = this.notificationBcc ? [this.notificationBcc] : undefined;
+
+    const guestAction = await sendEmailPostChangeAction({
+      action: PostChangeAction.GUEST_BOOKING_CANCELLATION,
+      recipient: guestEmail,
+      notificationServiceUrl: this.notificationServiceUrl,
+      skipReason: guestEmail ? null : 'Guest email not found',
+      payload: {
+        to: [guestEmail],
+        ...(bcc ? { bcc } : {}),
+        type: 'EMAIL',
+        subject: `Booking Cancelled - Booking #${bookingCode}`,
+        content: buildGuestBookingCancellationEmailHtml(
+          this.config,
+          bookingDetail,
+          guestName,
+          reason,
+        ),
+        keywords: {
+          guestName,
+          bookingCode,
+          cancellationReason: reason,
+          status: 'CANCELLED',
+        },
+        withGeneralTemplate: false,
+        sendNotificationTo: NotificationSendTypeEnum.CLIENT,
+      },
+    });
+
+    const adminAction = await sendEmailPostChangeAction({
+      action: PostChangeAction.ADMIN_BOOKING_CANCELLATION,
+      recipient: this.adminEmail,
+      notificationServiceUrl: this.notificationServiceUrl,
+      payload: {
+        to: [this.adminEmail],
+        ...(bcc ? { bcc } : {}),
+        type: 'EMAIL',
+        subject: `Booking Cancelled - Booking #${bookingCode}`,
+        content: buildAdminBookingCancellationEmailHtml(
+          this.config,
+          bookingDetail,
+          guestName,
+          guestEmail || '—',
+          reason,
+          cancelledBy,
+        ),
+        keywords: {
+          guestName,
+          bookingCode,
+          email: guestEmail || '',
+          cancellationReason: reason,
+          cancelledBy,
+          status: 'CANCELLED',
+        },
+        withGeneralTemplate: false,
+        sendNotificationTo: NotificationSendTypeEnum.ADMIN,
+      },
+    });
+
+    const slackAction = await this.collectCancellationSlackPostChangeAction(
+      bookingDetail as BookingDetailLike,
+      guestEmail,
+      guestName,
+      cancelledBy,
+      reason,
+    );
+
+    return [guestAction, adminAction, slackAction];
+  }
+
+  private async collectCancellationSlackPostChangeAction(
+    bookingDetail: BookingDetailLike,
+    guestEmail: string,
+    guestName: string,
+    cancelledBy: string,
+    cancelReason: string,
+  ): Promise<PostChangeActionEntry> {
+    if (!guestEmail?.includes('@')) {
+      return skippedPostChangeAction(
+        {
+          type: PostChangeActionType.SLACK,
+          action: PostChangeAction.SLACK_BOOKING_CANCELLED,
+        },
+        'Guest email missing',
+      );
+    }
+
+    const payload = buildBookingCancellationSlackNotificationPayload(
+      bookingDetail,
+      guestEmail,
+      guestName,
+      cancelledBy,
+      cancelReason,
+    );
+
+    return sendSlackPostChangeAction({
+      action: PostChangeAction.SLACK_BOOKING_CANCELLED,
+      notificationServiceUrl: this.notificationServiceUrl,
+      path: '/api/notification/slack/booking-cancellation',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-internal-service-key':
+          this.config.get<string>('INTERNAL_SERVICE_API_KEY') ||
+          'aoap-dev-internal-key',
+      },
+      payload: payload as unknown as Record<string, unknown>,
+    });
   }
 
   /**
@@ -2519,11 +2643,12 @@ export class AdminBookingService {
       staffId,
     });
 
-    const cancelledBooking = await this.bookingsRepo.cancelBooking(
-      dto.bookingId,
-      dto.cancellationReason,
-      staffId,
-    );
+    const { booking: cancelledBooking, historyId } =
+      await this.bookingsRepo.cancelBooking(
+        dto.bookingId,
+        dto.cancellationReason,
+        staffId,
+      );
 
     this.logger.log('Booking cancelled successfully', this.context, {
       bookingId: cancelledBooking.bookingId,
@@ -2531,288 +2656,24 @@ export class AdminBookingService {
       status: cancelledBooking.status,
     });
 
-    this.sendBookingCancellationNotifications(
-      cancelledBooking,
-      dto.cancellationReason,
-      staffId,
-    ).catch((error) => {
-      this.logger.error(
-        'Failed to send booking cancellation notifications',
-        error instanceof Error ? error.stack : String(error),
-        this.context,
-        { bookingId: cancelledBooking.bookingId },
-      );
-    });
-
-    return cancelledBooking;
-  }
-
-  /**
-   * Send cancellation emails to guest and admin after a booking is cancelled.
-   */
-  private async sendBookingCancellationNotifications(
-    cancelledBooking: Booking,
-    cancellationReason?: string,
-    staffId?: string,
-  ): Promise<void> {
-    const bookingDetail = await this.bookingsRepo.getBookingDetail(
-      cancelledBooking.bookingId,
-    );
-
-    const guestProfile = cancelledBooking.guestId
-      ? await this.guestsRepo.findGuestProfileByGuestId(
-          String(cancelledBooking.guestId),
-        )
-      : null;
-    const guest = guestProfile?.guest;
-    const guestEmail =
-      guest?.email || String(bookingDetail?.guest?.email || '').trim();
-    const guestName = guest
-      ? this.resolveGuestDisplayName(bookingDetail, guest)
-      : [bookingDetail?.guest?.firstName, bookingDetail?.guest?.lastName]
-          .filter(Boolean)
-          .join(' ')
-          .trim() ||
-        guestEmail.split('@')[0] ||
-        'Guest';
-
-    const bookingCode = String(
-      bookingDetail.bookingCode || bookingDetail.bookingId || '',
-    );
-    const reason = cancellationReason?.trim() || 'No reason provided';
-    const cancelledBy = resolveCancelledByLabel(
-      staffId,
-      cancelledBooking.updatedBy,
-    );
-
-    try {
-      if (!this.notificationServiceUrl) {
-        this.logger.warn(
-          'Notification service URL not configured; skipping cancellation emails',
-          this.context,
-          { bookingId: cancelledBooking.bookingId },
-        );
-      } else {
-        const bcc = this.notificationBcc ? [this.notificationBcc] : undefined;
-        const baseHeaders = {
-          timeout: 10000,
-          headers: { 'Content-Type': 'application/json' },
-        };
-
-        const tasks: Promise<unknown>[] = [];
-
-        if (guestEmail) {
-          const guestHtml = buildGuestBookingCancellationEmailHtml(
-            this.config,
-            bookingDetail,
-            guestName,
-            reason,
-          );
-          tasks.push(
-            axios.post(
-              `${this.notificationServiceUrl}/api/notification/send`,
-              {
-                to: [guestEmail],
-                ...(bcc ? { bcc } : {}),
-                type: 'EMAIL',
-                subject: `Booking Cancelled - Booking #${bookingCode}`,
-                content: guestHtml,
-                keywords: {
-                  guestName,
-                  bookingCode,
-                  cancellationReason: reason,
-                  status: 'CANCELLED',
-                },
-                withGeneralTemplate: false,
-                sendNotificationTo: NotificationSendTypeEnum.CLIENT,
-              },
-              baseHeaders,
-            ),
-          );
-        } else {
-          this.logger.warn(
-            'Guest email not found — skipping cancellation email to client',
-            this.context,
-            { bookingId: cancelledBooking.bookingId },
-          );
-        }
-
-        const adminHtml = buildAdminBookingCancellationEmailHtml(
-          this.config,
-          bookingDetail,
-          guestName,
-          guestEmail || '—',
-          reason,
-          cancelledBy,
-        );
-        tasks.push(
-          axios.post(
-            `${this.notificationServiceUrl}/api/notification/send`,
-            {
-              to: [this.adminEmail],
-              ...(bcc ? { bcc } : {}),
-              type: 'EMAIL',
-              subject: `Booking Cancelled - Booking #${bookingCode}`,
-              content: adminHtml,
-              keywords: {
-                guestName,
-                bookingCode,
-                email: guestEmail || '',
-                cancellationReason: reason,
-                cancelledBy,
-                status: 'CANCELLED',
-              },
-              withGeneralTemplate: false,
-              sendNotificationTo: NotificationSendTypeEnum.ADMIN,
-            },
-            baseHeaders,
-          ),
-        );
-
-        await Promise.all(tasks);
-
-        this.logger.log(
-          'Booking cancellation emails sent successfully',
-          this.context,
-          {
-            bookingId: cancelledBooking.bookingId,
-            bookingCode,
-            guestEmail: guestEmail || null,
-            adminEmail: this.adminEmail,
-          },
-        );
-      }
-    } finally {
-      sendBookingCancellationSlackNotificationInBackground({
-        config: this.config,
-        logger: this.logger,
-        context: this.context,
-        bookingDetail: bookingDetail as BookingDetailLike,
-        guestEmail,
-        guestName,
-        cancelledBy,
-        cancelReason: reason,
-        logContext: { source: 'admin-booking-cancel' },
-      });
-    }
-  }
-
-  /**
-   * Send email notification to admin for a booking (using general template)
-   * Reference implementation based on ContactService.sendAdminNotification
-   */
-  private async sendAdminBookingNotification(
-    bookingDetail: any,
-    guest: Guest,
-  ): Promise<void> {
-    if (this.notificationServiceUrl) {
-      try {
-        const emailContent = this.buildAdminBookingEmailContent(
-          bookingDetail,
-          guest,
-        );
-        const isPartial = isBookingPartiallyPaid(bookingDetail);
-        const subject = isPartial
-          ? `Partial Payment Received - Booking #${bookingDetail.bookingCode || bookingDetail.bookingId}`
-          : `New Booking Created - Booking #${bookingDetail.bookingCode || bookingDetail.bookingId}`;
-
-        await axios.post(
-          `${this.notificationServiceUrl}/api/notification/send`,
-          {
-            to: [this.adminEmail],
-            bcc: this.notificationBcc,
-            type: 'EMAIL',
-            subject,
-            content: emailContent,
-            keywords: {
-              bookingCode:
-                bookingDetail.bookingCode || bookingDetail.bookingId || '',
-              guestName: this.resolveGuestDisplayName(bookingDetail, guest),
-              email: guest.email || '',
-              mobile: guest.mobile || '',
-              status: bookingDetail.status || 'CONFIRMED',
-            },
-            withGeneralTemplate: false,
-            sendNotificationTo: NotificationSendTypeEnum.ADMIN,
-            attachments: [],
-          },
-          {
-            timeout: 10000,
-            headers: {
-              'Content-Type': 'application/json',
-            },
-          },
-        );
-
-        this.logger.log(
-          'Admin booking notification email sent successfully',
-          this.context,
-          {
-            adminEmail: this.adminEmail,
-            bookingCode:
-              bookingDetail.bookingCode || bookingDetail.bookingId || '',
-          },
-        );
-      } catch (error: any) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        const errorResponse = error?.response?.data || error?.response || null;
-        const errorStatus = error?.response?.status || 'N/A';
-
+    this.bookingHistorySharedRepo
+      .persistPostChangeActions(historyId, () =>
+        this.collectCancellationPostChangeActions(
+          cancelledBooking,
+          dto.cancellationReason,
+          staffId,
+        ),
+      )
+      .catch((error) => {
         this.logger.error(
-          'Failed to send booking notification via notification service',
+          'Failed to persist booking cancellation post-change actions',
           error instanceof Error ? error.stack : String(error),
           this.context,
-          {
-            adminEmail: this.adminEmail,
-            notificationServiceUrl: this.notificationServiceUrl,
-            error: errorMessage,
-            statusCode: errorStatus,
-            errorResponse: errorResponse,
-            requestPayload: {
-              to: [this.adminEmail],
-              type: 'EMAIL',
-              subject: `New Booking Created - Booking #${
-                bookingDetail.bookingCode || bookingDetail.bookingId
-              }`,
-              hasContent: !!this.buildAdminBookingEmailContent(
-                bookingDetail,
-                guest,
-              ),
-            },
-          },
+          { bookingId: cancelledBooking.bookingId, historyId },
         );
+      });
 
-        // Fallback: log email content for manual sending
-        this.logDirectAdminBookingEmail(bookingDetail, guest);
-      }
-    } else {
-      // Fallback: log email content for manual sending
-      this.logDirectAdminBookingEmail(bookingDetail, guest);
-    }
-  }
-
-  /**
-   * Fallback method to log booking email content (if notification service is not available)
-   */
-  private logDirectAdminBookingEmail(bookingDetail: any, guest: Guest): void {
-    const emailContent = this.buildAdminBookingEmailContent(
-      bookingDetail,
-      guest,
-    );
-    const subject = `New Booking Created - Booking #${
-      bookingDetail.bookingCode || bookingDetail.bookingId
-    }`;
-
-    this.logger.log(
-      'Admin booking email notification (direct fallback)',
-      this.context,
-      {
-        to: this.adminEmail,
-        subject,
-        content: emailContent,
-      },
-    );
+    return cancelledBooking;
   }
 
   /**
@@ -3135,7 +2996,18 @@ export class AdminBookingService {
     }
 
     this.logger.log('Sending booking details...', this.context);
-    await this.sendBookingNotifications(booking, guest);
+
+    const historyId = await this.bookingHistorySharedRepo.insertBookingHistory({
+      bookingId: String(booking.bookingId),
+      status: booking.status,
+      reason: 'Booking details emailed to guest',
+    });
+
+    await this.bookingHistorySharedRepo.persistPostChangeActions(
+      historyId,
+      () => this.collectBookingConfirmationPostChangeActions(booking, guest),
+    );
+
     this.logger.log('Booking details sent successfully', this.context);
 
     return {
