@@ -85,8 +85,9 @@ export class AddonsController {
   })
   async create(
     @Body(new ValidationPipe({ transform: true })) dto: CreateAddonDto,
-  ): Promise<AddonResponseDto> {
-    return this.addonsService.create(dto);
+  ) {
+    const data = await this.addonsService.create(dto);
+    return { success: true, message: 'Addon created successfully', data };
   }
 
   @Get()
@@ -128,8 +129,9 @@ export class AddonsController {
   })
   async findAll(
     @Query(new ValidationPipe({ transform: true })) dto: GetAddonsDto,
-  ): Promise<GetAddonsResponseDto> {
-    return this.addonsService.findAll(dto);
+  ) {
+    const result = await this.addonsService.findAll(dto);
+    return { success: true, message: 'Addons fetched successfully', data: result.data };
   }
 
   @Get(':id')
@@ -154,8 +156,9 @@ export class AddonsController {
     status: HttpStatus.NOT_FOUND,
     description: 'Add‑on not found',
   })
-  async findOne(@Param('id') id: string): Promise<AddonResponseDto> {
-    return this.addonsService.findOne(parseInt(id));
+  async findOne(@Param('id') id: string) {
+    const data = await this.addonsService.findOne(parseInt(id));
+    return { success: true, message: 'Addon fetched successfully', data };
   }
 
   @Put(':id')
@@ -202,8 +205,9 @@ export class AddonsController {
   async update(
     @Param('id') id: string,
     @Body(new ValidationPipe({ transform: true })) dto: UpdateAddonDto,
-  ): Promise<AddonResponseDto> {
-    return this.addonsService.update(parseInt(id), dto);
+  ) {
+    const data = await this.addonsService.update(parseInt(id), dto);
+    return { success: true, message: 'Addon updated successfully', data };
   }
 
   @Delete(':id')
@@ -232,10 +236,9 @@ export class AddonsController {
     status: HttpStatus.NOT_FOUND,
     description: 'Add‑on not found',
   })
-  async delete(
-    @Param('id') id: string,
-  ): Promise<{ deleted: boolean; message: string }> {
-    return this.addonsService.delete(parseInt(id));
+  async delete(@Param('id') id: string) {
+    const data = await this.addonsService.delete(parseInt(id));
+    return { success: true, message: 'Addon deleted successfully', data };
   }
 
   @Put('restore/:id')
@@ -270,11 +273,12 @@ export class AddonsController {
     status: HttpStatus.NOT_FOUND,
     description: 'Add‑on not found or already active',
   })
-  async restore(
-    @Param('id') id: string,
-  ): Promise<{ message: string; data: AddonResponseDto }> {
-    return this.addonsService.restore(parseInt(id));
+  async restore(@Param('id') id: string) {
+    const data = await this.addonsService.restore(parseInt(id));
+    return { success: true, message: 'Addon restored successfully', data };
   }
+
+  // ==================== CUSTOMER‑FACING ACTIVITIES ADD‑ONS ====================
 
   @Get('activities-addons/list')
   @HttpCode(HttpStatus.OK)
@@ -343,8 +347,13 @@ export class AddonsController {
   })
   async getActivitiesAddons(
     @Query(new ValidationPipe({ transform: true })) dto: GetActivitiesAddonsDto,
-  ): Promise<GetActivitiesAddonsResponseDto> {
-    return this.addonsService.getActivitiesAddons(dto);
+  ) {
+    const result = await this.addonsService.getActivitiesAddons(dto);
+    return {
+      success: true,
+      message: 'Activities addons list fetched successfully',
+      data: result.data,
+    };
   }
 
   @Get('activities-addons/:addonId')
@@ -387,8 +396,16 @@ export class AddonsController {
   async getActivitiesAddonDetails(
     @Param('addonId') addonId: string,
     @Query(new ValidationPipe({ transform: true })) dto: GetAddonDetailsDto,
-  ): Promise<GetAddonDetailsResponseDto> {
-    return this.addonsService.getActivitiesAddonDetails(addonId, dto);
+  ) {
+    const data = await this.addonsService.getActivitiesAddonDetails(
+      addonId,
+      dto,
+    );
+    return {
+      success: true,
+      message: 'Activities addon details fetched successfully',
+      data,
+    };
   }
 
   // ==================== CART OPERATIONS ====================
@@ -432,8 +449,9 @@ export class AddonsController {
   })
   async addToCart(
     @Body(new ValidationPipe({ transform: true })) dto: AddAddonToCartDto,
-  ): Promise<AddAddonToCartResponseDto> {
-    return this.addonsService.addAddonToCart(dto);
+  ) {
+    const data = await this.addonsService.addAddonToCart(dto);
+    return { success: true, message: 'Addon added to cart successfully', data };
   }
 
   @Put('cart/:cartItemId')
@@ -450,9 +468,9 @@ export class AddonsController {
     description: 'Cart ID (required if bookingId not provided)',
   })
   @ApiQuery({
-    name: 'cartId',
+    name: 'bookingId',
     required: false,
-    description: 'Cart ID (alternative to Booking Id)',
+    description: 'Booking ID (alternative to cartId)',
   })
   @ApiBody({ type: UpdateAddonCartDto, description: 'Update quantity or date' })
   async updateCartItem(
@@ -460,9 +478,13 @@ export class AddonsController {
     @Query('cartId') cartId: string,
     @Query('bookingId') bookingId: string,
     @Body(new ValidationPipe({ transform: true })) dto: UpdateAddonCartDto,
-  ): Promise<AddAddonToCartResponseDto> {
+  ) {
     const updateDto = { ...dto, cartId, bookingId };
-    return this.addonsService.updateAddonInCart(cartItemId, updateDto);
+    const data = await this.addonsService.updateAddonInCart(
+      cartItemId,
+      updateDto,
+    );
+    return { success: true, message: 'Cart item updated successfully', data };
   }
 
   @Delete('cart/:cartItemId')
@@ -487,8 +509,9 @@ export class AddonsController {
     @Param('cartItemId') cartItemId: string,
     @Query('cartId') cartId: string,
     @Query('bookingId') bookingId: string,
-  ): Promise<RemoveAddonFromCartResponseDto> {
+  ) {
     const dto: RemoveAddonFromCartDto = { cartItemId, cartId, bookingId };
-    return this.addonsService.removeAddonFromCart(dto);
+    const data = await this.addonsService.removeAddonFromCart(dto);
+    return { success: true, message: 'Cart item removed successfully', data };
   }
 }
