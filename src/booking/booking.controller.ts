@@ -224,7 +224,7 @@ export class BookingController {
   @ApiOperation({
     summary: 'Get my all bookings (with filter)',
     description:
-      'Returns bookings for the authenticated user. Use filter: past (checkOut < today), active (current date within stay), upcoming (checkIn > today), or all (default). Optional pagination with page and limit.',
+      'Returns bookings for the authenticated user. Use filter: past (checkOut < today), active (current date within stay), upcoming (checkIn > today), or all (default). Optional pagination with page and limit. When a booking status is PARTIALLY_CONFIRMED with balance due, each item includes paymentUrl — a Stripe checkout link for the remaining balance.',
   })
   @ApiQuery({
     name: 'filter',
@@ -263,6 +263,7 @@ export class BookingController {
             nights: 3,
             days: 4,
             isBalancePaid: true,
+            paymentUrl: null,
             financials: {
               subtotal: 15364.0,
               taxAmount: 0.0,

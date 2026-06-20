@@ -17,6 +17,7 @@ import {
   ProcessPaymentDto,
   UserBookingListDto,
   UserBookingListFilterDto,
+  UserBookingSummaryDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
@@ -80,7 +81,56 @@ export class BookingService {
       guestId,
       filters,
     });
-    return this.bookingsRepo.getUserBookings(guestId, filters);
+    const result = await this.bookingsRepo.getUserBookings(guestId, filters);
+    await this.enrichUserBookingsWithPaymentUrls(result);
+    return result;
+  }
+
+  /**
+   * Adds paymentUrl (Stripe balance checkout) for PARTIALLY_CONFIRMED bookings
+   * with remaining balance due.
+   */
+  private async enrichUserBookingsWithPaymentUrls(
+    list: UserBookingListDto,
+  ): Promise<void> {
+    const summaries = [
+      ...(list.active ?? []),
+      ...(list.upcoming ?? []),
+      ...(list.past ?? []),
+    ].filter(
+      (summary) =>
+        String(summary.status).toUpperCase() ===
+          BookingStatusEnum.PARTIALLY_CONFIRMED && !summary.isBalancePaid,
+    );
+
+    await Promise.all(
+      summaries.map((summary) =>
+        this.attachPartialPaymentUrlToSummary(summary),
+      ),
+    );
+  }
+
+  private async attachPartialPaymentUrlToSummary(
+    summary: UserBookingSummaryDto,
+  ): Promise<void> {
+    try {
+      const detail = await this.bookingsRepo.getBookingDetail(
+        String(summary.bookingId),
+      );
+      const { paymentUrl } =
+        await this.adminBookingService.getConfirmationPaymentInfo(detail);
+      summary.paymentUrl = paymentUrl;
+    } catch (err) {
+      this.logger.warn(
+        'Could not resolve balance payment URL for my-bookings item',
+        this.context,
+        {
+          bookingId: summary.bookingId,
+          error: (err as Error)?.message,
+        },
+      );
+      summary.paymentUrl = null;
+    }
   }
 
   async createBooking(
