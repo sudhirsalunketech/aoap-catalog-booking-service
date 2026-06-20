@@ -22,6 +22,7 @@ import { PromoRedemptionsModule } from './coupons/promo-redemptions/promo-redemp
 import { EventsModule } from './events/events.module';
 import { MasterModule } from './master/master.module';
 import { PartialPaymentModule } from './partial-payment/partial-payment.module';
+import { CalendarAvailabilityModule } from './calendar-availability/calendar-availability.module';
 import { ActivitiesModule } from './activities/activities.module';
 import { AddonsModule } from './addons/addons.module';
 
@@ -54,6 +55,7 @@ import { AddonsModule } from './addons/addons.module';
     PromoCouponValidityModule,
     ActivitiesModule,
     PartialPaymentModule,
+    CalendarAvailabilityModule,
     AddonsModule,
   ],
   controllers: [AppController],
