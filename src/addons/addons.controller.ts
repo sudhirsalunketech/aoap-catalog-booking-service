@@ -131,7 +131,11 @@ export class AddonsController {
     @Query(new ValidationPipe({ transform: true })) dto: GetAddonsDto,
   ) {
     const result = await this.addonsService.findAll(dto);
-    return { success: true, message: 'Addons fetched successfully', data: result.data };
+    return {
+      success: true,
+      message: 'Addons fetched successfully',
+      data: result.data,
+    };
   }
 
   @Get(':id')
