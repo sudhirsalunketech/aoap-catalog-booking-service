@@ -14,6 +14,7 @@ import { ConfigModule } from '@nestjs/config';
 import { CartModule } from './cart/cart.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { CatalogPolicyModule } from './catalog/policy/product-policy.module';
+import { GuestCheckInWaiverApiModule } from './catalog/guest-check-in-waiver/guest-check-in-waiver.module';
 import { CommonModule } from './common/common.module';
 import { MiscellaneousModule } from './miscellaneous/miscellaneous.module';
 import { PromoCouponApplicabilityModule } from './coupons/promo-coupon-applicability/promo-coupon-applicability.module';
@@ -37,6 +38,7 @@ import { AddonsModule } from './addons/addons.module';
     BookingModule,
     MasterModule,
     CatalogPolicyModule,
+    GuestCheckInWaiverApiModule,
     CartModule, // ✅ Cart service with all APIs
     AwsModule.forRoot(),
     WinstonLoggingModule.register({ serviceName: 'booking' }),
