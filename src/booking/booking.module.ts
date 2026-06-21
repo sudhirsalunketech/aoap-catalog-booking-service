@@ -27,6 +27,7 @@ import { BookingUnitGuestController } from './booking-unit-guest.controller';
 import { AdminTestimonialsModule } from './admin-testimonials/admin-testimonials.module';
 import { AdminFrontDeskModule } from './admin-front-desk/admin-front-desk.module';
 import { BookingRequestsModule as CatalogBookingRequestsModule } from './booking-requests/booking-requests.module';
+import { AdminBookingPricingModule } from './admin-booking-pricing/admin-booking-pricing.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { BookingRequestsModule as CatalogBookingRequestsModule } from './booking
     ActivitiesModule,
     AdminFrontDeskModule,
     ExportModule,
+    AdminBookingPricingModule,
     // TODO: Uncomment when createdBy/updatedBy tracking is needed
     // StaffUsersModule,
   ],
