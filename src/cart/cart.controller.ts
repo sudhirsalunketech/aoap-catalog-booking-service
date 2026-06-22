@@ -946,6 +946,15 @@ export class CartController {
             productName: 'Trackside Bunk House',
             productCode: 'TRACK001',
             productImage: 'https://example.com/image.jpg',
+            catalogProduct: {
+              productId: 1,
+              attributes: {
+                people: 16,
+                no_of_bedrooms: 4,
+                no_of_beds: 8,
+                no_of_bathrooms: 2,
+              },
+            },
             startDate: '2024-01-01',
             endDate: '2024-01-07',
             guestsCount: 16,
