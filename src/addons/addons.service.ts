@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { AddonsRepo } from '@aoap/aoap-data-layer';
 import {
-  CreateAddonDto,
+  SaveAddonDto,
   UpdateAddonDto,
   GetAddonsDto,
   AddonResponseDto,
@@ -16,14 +16,27 @@ import {
   UpdateAddonCartDto,
   RemoveAddonFromCartDto,
 } from '@aoap/aoap-data-layer';
+import { AddonsAdminNotificationService } from './addons-admin-notification.service';
 
 @Injectable()
 export class AddonsService {
-  constructor(private readonly coreService: AddonsRepo) {}
+  constructor(
+    private readonly coreService: AddonsRepo,
+    private readonly adminNotificationService: AddonsAdminNotificationService,
+  ) {}
 
   // ========== Admin CRUD ==========
-  async create(dto: CreateAddonDto): Promise<AddonResponseDto> {
-    return this.coreService.create(dto);
+  async createOrUpdate(
+    dto: SaveAddonDto,
+    actorStaffId: string,
+  ): Promise<{ data: AddonResponseDto; action: 'created' | 'updated' }> {
+    const result = await this.coreService.createOrUpdate(dto, actorStaffId);
+    this.adminNotificationService.notifyAddonChanged(
+      result.action,
+      result.data,
+      actorStaffId,
+    );
+    return result;
   }
 
   async findAll(dto: GetAddonsDto): Promise<GetAddonsResponseDto> {
@@ -34,8 +47,18 @@ export class AddonsService {
     return this.coreService.findOne(id);
   }
 
-  async update(id: number, dto: UpdateAddonDto): Promise<AddonResponseDto> {
-    return this.coreService.update(id, dto);
+  async update(
+    id: number,
+    dto: UpdateAddonDto,
+    actorStaffId: string,
+  ): Promise<AddonResponseDto> {
+    const updated = await this.coreService.update(id, dto);
+    this.adminNotificationService.notifyAddonChanged(
+      'updated',
+      updated,
+      actorStaffId,
+    );
+    return updated;
   }
 
   async delete(id: number): Promise<{ deleted: boolean; message: string }> {
