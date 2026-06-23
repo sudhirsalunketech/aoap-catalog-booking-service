@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseIntPipe,
   Post,
   Put,
   Query,
@@ -27,6 +28,7 @@ import { AddonsService } from './addons.service';
 import {
   SaveAddonDto,
   UpdateAddonDto,
+  PublishAddonDto,
   GetAddonsDto,
   AddonResponseDto,
   GetAddonsResponseDto,
@@ -58,29 +60,81 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Create or update add‑on',
     description:
-      'Single endpoint for create and update. Omit productId to create. Pass productId to update, or omit productId when productCode already belongs to an add-on (updates that add-on). Requires staff/admin Bearer JWT.',
+      'Single endpoint for create and update. Omit productId to create. Pass productId to update the add-on with that ID. Requires productCode and maxPeople; optional description is saved to the database. Requires staff/admin Bearer JWT.',
   })
   @ApiBody({
     type: SaveAddonDto,
     description:
-      'Add-on save payload. Images are not accepted. productId is optional for update.',
+      'Add-on save payload. Create: omit productId. Update: pass productId. productCode and maxPeople are required. description is optional.',
+    examples: {
+      create: {
+        summary: 'Create add-on',
+        description:
+          'Omit productId. Use when productCode does not yet belong to an add-on. Returns 201 Created.',
+        value: {
+          productCode: 'ADDON_001',
+          maxPeople: 4,
+          description: 'High quality helmet',
+        },
+      },
+      update: {
+        summary: 'Update add-on',
+        description: 'Pass productId of the add-on to update. Returns 200 OK.',
+        value: {
+          productId: 48,
+          productCode: 'ADDON_001',
+          maxPeople: 6,
+          description: 'Deluxe high quality helmet',
+        },
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.CREATED,
     description: 'Add-on created successfully',
+    schema: {
+      example: {
+        status: true,
+        message: 'Addon created successfully',
+        data: {
+          productId: 48,
+          productCode: 'ADDON_001',
+          name: 'Premium Helmet',
+          maxPeople: 4,
+          description: 'High quality helmet',
+          isActive: true,
+          isPublished: 1,
+        },
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Add-on updated successfully',
+    schema: {
+      example: {
+        status: true,
+        message: 'Addon updated successfully',
+        data: {
+          productId: 48,
+          productCode: 'ADDON_001',
+          name: 'Premium Helmet',
+          maxPeople: 6,
+          description: 'Deluxe high quality helmet',
+          isActive: true,
+          isPublished: 1,
+        },
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description:
-      'Invalid request body, missing product code, product not found, or product code already exists for different product',
+      'Invalid request body, missing product code, product not found, product code already exists, or productId missing for update',
   })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
-    description: 'Add-on not found when productId is provided',
+    description: 'Addon with productId not found in database',
   })
   @ApiResponse({
     status: 401,
@@ -190,7 +244,18 @@ export class AddonsController {
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Returns add‑on details successfully',
-    type: AddonResponseDto,
+    schema: {
+      example: {
+        success: true,
+        message: 'Addon fetched successfully',
+        data: {
+          productId: 48,
+          productCode: 'ADDON_001',
+          name: 'Premium Helmet',
+          isActive: true,
+        },
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
@@ -198,7 +263,7 @@ export class AddonsController {
   })
   async findOne(@Param('id') id: string) {
     const data = await this.addonsService.findOne(parseInt(id));
-    return { status: true, message: 'Addon fetched successfully', data };
+    return { success: true, message: 'Addon fetched successfully', data };
   }
 
   @Put(':id')
@@ -207,7 +272,7 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Update add‑on (legacy)',
     description:
-      'Updates an existing add-on by ID. Prefer POST /api/master/addons with productId for create/update in one endpoint.',
+      'Updates an existing add-on by ID. Prefer POST /api/master/addons with productCode for create/update in one endpoint.',
   })
   @ApiParam({
     name: 'id',
@@ -219,11 +284,10 @@ export class AddonsController {
     type: UpdateAddonDto,
     description: 'Add‑on update payload',
     examples: {
-      default: {
-        summary: 'Example request',
+      update: {
+        summary: 'Update add-on by ID',
         value: {
           productCode: 'ADDON_001',
-          name: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
         },
@@ -233,7 +297,20 @@ export class AddonsController {
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Add‑on updated successfully',
-    type: AddonResponseDto,
+    schema: {
+      example: {
+        success: true,
+        message: 'Addon updated successfully',
+        data: {
+          productId: 48,
+          productCode: 'ADDON_001',
+          name: 'Premium Helmet',
+          maxPeople: 6,
+          description: 'Deluxe high quality helmet',
+          isActive: true,
+        },
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
@@ -254,26 +331,92 @@ export class AddonsController {
     @Body(new ValidationPipe({ transform: true })) dto: UpdateAddonDto,
   ) {
     const actorStaffId = resolveStaffIdFromRequest(req);
-    const existing = await this.addonsService.findOne(parseInt(id));
-    const saveDto: SaveAddonDto = {
-      productId: parseInt(id),
-      productCode: dto.productCode ?? existing.productCode,
-      name: dto.name ?? existing.name,
-      maxPeople: dto.maxPeople ?? existing.maxPeople,
-      description: dto.description ?? existing.description ?? undefined,
-    };
-    const { data, action } = await this.addonsService.createOrUpdate(
-      saveDto,
+    const data = await this.addonsService.update(
+      parseInt(id),
+      dto,
       actorStaffId,
     );
     const { images: _images, ...responseData } = data;
     res.status(HttpStatus.OK);
     return {
-      status: true,
+      success: true,
+      message: 'Addon updated successfully',
+      data: responseData,
+    };
+  }
+
+  @Put(':id/publish')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Publish or unpublish add‑on',
+    description:
+      'Updates add-on publish status. Pass isPublished=1 to publish or isPublished=0 to unpublish. Requires staff/admin Bearer JWT.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'Add‑on ID (product ID)',
+    example: '48',
+    type: 'number',
+  })
+  @ApiQuery({
+    name: 'isPublished',
+    required: false,
+    example: 1,
+    description: '1 = publish, 0 = unpublish',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Add-on publish status updated successfully',
+    schema: {
+      example: {
+        success: true,
+        message: 'Addon published successfully',
+        data: {
+          productId: 48,
+          productCode: 'ADDON_001',
+          name: 'Premium Helmet',
+          isPublished: 1,
+          isActive: true,
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Add-on not found',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Add-on is already in the requested publish state',
+  })
+  @ApiResponse({
+    status: HttpStatus.FORBIDDEN,
+    description: 'Cannot publish an inactive add-on',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async publish(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Query(new ValidationPipe({ transform: true })) dto: PublishAddonDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    const isPublished = dto.isPublished ?? 1;
+    const data = await this.addonsService.publish(
+      id,
+      isPublished,
+      actorStaffId,
+    );
+    const { images: _images, ...responseData } = data;
+    return {
+      success: true,
       message:
-        action === 'created'
-          ? 'Addon created successfully'
-          : 'Addon updated successfully',
+        isPublished === 1
+          ? 'Addon published successfully'
+          : 'Addon unpublished successfully',
       data: responseData,
     };
   }
@@ -517,11 +660,10 @@ export class AddonsController {
         summary: 'Example request',
         value: {
           cartId: '12345',
-          productId: '10',
+          addonId: 43,
           quantity: 2,
           date: '2026-06-15',
           guestsCount: 2,
-          specialRequests: 'Vegetarian option preferred',
         },
       },
     },

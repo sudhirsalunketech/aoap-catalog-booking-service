@@ -71,6 +71,24 @@ export class AddonsService {
     return this.coreService.restore(id);
   }
 
+  async publish(
+    id: number,
+    isPublished: number,
+    actorStaffId: string,
+  ): Promise<AddonResponseDto> {
+    const updated = await this.coreService.publish(
+      id,
+      isPublished,
+      actorStaffId,
+    );
+    this.adminNotificationService.notifyAddonChanged(
+      'updated',
+      updated,
+      actorStaffId,
+    );
+    return updated;
+  }
+
   // ========== Activities‑facing listing & details ==========
   async getActivitiesAddons(
     dto: GetActivitiesAddonsDto,
