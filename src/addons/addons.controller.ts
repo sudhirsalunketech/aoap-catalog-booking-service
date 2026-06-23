@@ -7,16 +7,22 @@ import {
   HttpStatus,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Put,
   Query,
   Req,
   Res,
+  UploadedFiles,
+  UseInterceptors,
   ValidationPipe,
+  BadRequestException,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiParam,
   ApiResponse,
@@ -24,6 +30,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { fileUploadConfig } from '../config/config';
 import { AddonsService } from './addons.service';
 import {
   SaveAddonDto,
@@ -42,6 +49,7 @@ import {
   GetAddonDetailsResponseDto,
   UpdateAddonCartDto,
   RemoveAddonFromCartDto,
+  AddonAddUpdateImagesDto,
 } from '@aoap/aoap-data-layer';
 import {
   type AuthenticatedStaffRequest,
@@ -60,12 +68,12 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Create or update add‑on',
     description:
-      'Single endpoint for create and update. Omit productId to create. Pass productId to update the add-on with that ID. Requires productCode and maxPeople; optional description is saved to the database. Requires staff/admin Bearer JWT.',
+      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires productCode and maxPeople; optional productName and description are saved to the database. Requires staff/admin Bearer JWT.',
   })
   @ApiBody({
     type: SaveAddonDto,
     description:
-      'Add-on save payload. Create: omit productId. Update: pass productId. productCode and maxPeople are required. description is optional.',
+      'Add-on save payload. Create: omit productId. Update: pass productId. productCode and maxPeople are required. productName and description are optional.',
     examples: {
       create: {
         summary: 'Create add-on',
@@ -73,6 +81,7 @@ export class AddonsController {
           'Omit productId. Use when productCode does not yet belong to an add-on. Returns 201 Created.',
         value: {
           productCode: 'ADDON_001',
+          productName: 'Premium Helmet',
           maxPeople: 4,
           description: 'High quality helmet',
         },
@@ -83,6 +92,7 @@ export class AddonsController {
         value: {
           productId: 48,
           productCode: 'ADDON_001',
+          productName: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
         },
@@ -100,6 +110,7 @@ export class AddonsController {
           productId: 48,
           productCode: 'ADDON_001',
           name: 'Premium Helmet',
+          productName: 'Premium Helmet',
           maxPeople: 4,
           description: 'High quality helmet',
           isActive: true,
@@ -118,7 +129,8 @@ export class AddonsController {
         data: {
           productId: 48,
           productCode: 'ADDON_001',
-          name: 'Premium Helmet',
+          name: 'Deluxe Helmet',
+          productName: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
           isActive: true,
@@ -228,6 +240,105 @@ export class AddonsController {
     };
   }
 
+  @Post('upload/images')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
+  @ApiOperation({ summary: 'Upload add-on images to S3 bucket' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        images: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Images uploaded successfully',
+  })
+  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
+    if (!files?.length) {
+      throw new BadRequestException('No images uploaded');
+    }
+    return this.addonsService.uploadImages(files);
+  }
+
+  @Patch('images')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
+  @ApiOperation({ summary: 'Upload and append images to an existing add-on' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 48 },
+        images: {
+          type: 'array',
+          items: { type: 'string', format: 'binary' },
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Images uploaded successfully',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Add-on not found',
+  })
+  async uploadAndAppendImages(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body('productId') productId: number,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    if (!productId) {
+      throw new BadRequestException('productId is required');
+    }
+    if (!files?.length) {
+      throw new BadRequestException('No images uploaded');
+    }
+
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return this.addonsService.uploadAndAppendImages(
+      Number(productId),
+      files,
+      actorStaffId,
+    );
+  }
+
+  @Put('images')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Update add-on images',
+    description:
+      'Pass productId with image URLs to add. Optionally pass deletedImages to remove URLs from the add-on and S3.',
+  })
+  @ApiBody({ type: AddonAddUpdateImagesDto })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Add-on images updated successfully',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Add-on not found',
+  })
+  async updateImages(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body(new ValidationPipe({ transform: true })) dto: AddonAddUpdateImagesDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return this.addonsService.updateAddonImages(dto, actorStaffId);
+  }
+
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -288,6 +399,7 @@ export class AddonsController {
         summary: 'Update add-on by ID',
         value: {
           productCode: 'ADDON_001',
+          productName: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
         },
@@ -304,7 +416,8 @@ export class AddonsController {
         data: {
           productId: 48,
           productCode: 'ADDON_001',
-          name: 'Premium Helmet',
+          name: 'Deluxe Helmet',
+          productName: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
           isActive: true,
@@ -659,10 +772,10 @@ export class AddonsController {
       default: {
         summary: 'Example request',
         value: {
-          cartId: '12345',
+          cartId: '22',
           addonId: 43,
           quantity: 2,
-          date: '2026-06-15',
+          date: '2026-06-23',
           guestsCount: 2,
         },
       },
@@ -672,6 +785,34 @@ export class AddonsController {
     status: HttpStatus.CREATED,
     description: 'Add‑on added to cart successfully',
     type: AddAddonToCartResponseDto,
+    schema: {
+      example: {
+        status: true,
+        message: 'Addon added to cart successfully',
+        data: {
+          item: {
+            cartItemId: '585',
+            cartId: '22',
+            productId: '43',
+            name: 'Fishing Charter',
+            productName: 'Fishing Charter',
+            selectedDate: '2026-06-23',
+            quantity: 2,
+            totalPrice: 0,
+            currencyCode: 'USD',
+            pricingSource: 'NO_PRICE_FOUND',
+          },
+          summary: {
+            cartId: '22',
+            currencyCode: 'USD',
+            itemCount: 2,
+            subtotal: 0,
+            taxAmount: 0,
+            totalAmount: 0,
+          },
+        },
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
@@ -709,7 +850,53 @@ export class AddonsController {
     required: false,
     description: 'Booking ID (alternative to cartId)',
   })
-  @ApiBody({ type: UpdateAddonCartDto, description: 'Update quantity or date' })
+  @ApiBody({
+    type: UpdateAddonCartDto,
+    description: 'Update quantity or date',
+    examples: {
+      default: {
+        summary: 'Update addon quantity and date',
+        value: {
+          cartId: '22',
+          quantity: 3,
+          date: '2026-06-23',
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Add‑on cart item updated successfully',
+    type: AddAddonToCartResponseDto,
+    schema: {
+      example: {
+        status: true,
+        message: 'Cart item updated successfully',
+        data: {
+          item: {
+            cartItemId: '585',
+            cartId: '22',
+            productId: '43',
+            name: 'Fishing Charter',
+            productName: 'Fishing Charter',
+            selectedDate: '2026-06-23',
+            quantity: 3,
+            totalPrice: 0,
+            currencyCode: 'USD',
+            pricingSource: 'NO_PRICE_FOUND',
+          },
+          summary: {
+            cartId: '22',
+            currencyCode: 'USD',
+            itemCount: 2,
+            subtotal: 0,
+            taxAmount: 0,
+            totalAmount: 0,
+          },
+        },
+      },
+    },
+  })
   async updateCartItem(
     @Param('cartItemId') cartItemId: string,
     @Query('cartId') cartId: string,
