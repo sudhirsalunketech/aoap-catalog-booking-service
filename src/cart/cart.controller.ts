@@ -815,11 +815,13 @@ export class CartController {
   @ApiOperation({
     summary: 'Update cart item',
     description:
-      'Updates an existing cart item. If dates or guestsCount are changed, rateSnapshot will be recalculated automatically.',
+      'Updates an existing cart item. If dates or guestsCount are changed, rateSnapshot will be recalculated automatically. ' +
+      'Returns the same cart + pricing payload as POST /api/cart/add-item (including taxAmount).',
   })
   @ApiResponse({
     status: 200,
-    description: 'Cart item updated successfully',
+    description:
+      'Cart item updated successfully. Returns cart data with sessionToken, cartId, and pricing (including taxAmount).',
   })
   @ApiResponse({
     status: 404,
@@ -831,7 +833,11 @@ export class CartController {
       'Bad request — missing cartId/cartItemId, cart or item inactive, or cartId mismatch',
   })
   async updateCartItem(@Body() dto: UpdateCartItemDto) {
-    return await this.cartService.updateCartItem(dto);
+    const result = await this.cartService.updateCartItem(dto);
+    return {
+      ...result,
+      message: 'Cart item updated successfully',
+    };
   }
 
   @Delete('item')
