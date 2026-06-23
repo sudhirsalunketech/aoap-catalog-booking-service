@@ -297,7 +297,7 @@ export class AddonsController {
     description: 'Add‑on deleted successfully',
     schema: {
       example: {
-        status: true,
+        success: true,
         message: 'Addon deleted successfully',
         data: {
           deleted: true,
@@ -317,7 +317,7 @@ export class AddonsController {
   async delete(@Req() req: AuthenticatedStaffRequest, @Param('id') id: string) {
     resolveStaffIdFromRequest(req);
     const data = await this.addonsService.delete(parseInt(id));
-    return { status: true, message: 'Addon deleted successfully', data };
+    return { success: true, message: 'Addon deleted successfully', data };
   }
 
   @Put('restore/:id')

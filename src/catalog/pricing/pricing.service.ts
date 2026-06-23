@@ -7,10 +7,11 @@ import {
   GetProductPricingDto,
   normalizeDate,
   PricingSource,
-  loadPricingWeekendStartDay,
+  loadPricingWeekendConfig,
   ProductPricingRepo,
   ProductPricingResponseDto,
-  resolvePricingDayType,
+  resolvePricingDayTypeFromConfig,
+  type PricingWeekendConfig,
   SystemConfigRepo,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -143,9 +144,12 @@ export class PricingService {
 
       // Get pricing for each product-date combination
       const results: ProductPricingResponseDto[] = [];
-      const weekendStartDay = await loadPricingWeekendStartDay(
+      const weekendConfig = await loadPricingWeekendConfig(
         this.systemConfigRepo,
-        process.env.PRICING_WEEKEND_START_DAY,
+        {
+          startDay: process.env.PRICING_WEEKEND_START_DAY,
+          dayCount: process.env.PRICING_WEEKEND_DAY_COUNT,
+        },
       );
 
       for (const productCode of productCodes) {
@@ -180,7 +184,7 @@ export class PricingService {
           const pricing = await this.getPricingForDate(
             productCodeId,
             date,
-            weekendStartDay,
+            weekendConfig,
           );
           results.push({
             productCode,
@@ -495,7 +499,7 @@ export class PricingService {
   private async getPricingForDate(
     productCodeId: number,
     date: Date,
-    weekendStartDay: number,
+    weekendConfig: PricingWeekendConfig,
   ): Promise<{
     minPrice: number | null;
     maxPrice: number | null;
@@ -550,7 +554,7 @@ export class PricingService {
     }
 
     // 3. Check Price Matrix (with day type calculation)
-    const dayType = resolvePricingDayType(date, weekendStartDay);
+    const dayType = resolvePricingDayTypeFromConfig(date, weekendConfig);
     const priceMatrix = await this.productPricingRepo.getPriceMatrixForDate(
       productCodeId,
       date,
