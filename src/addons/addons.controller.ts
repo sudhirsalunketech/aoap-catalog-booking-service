@@ -538,10 +538,6 @@ export class AddonsController {
     description: 'Add-on not found',
   })
   @ApiResponse({
-    status: HttpStatus.CONFLICT,
-    description: 'Add-on is already in the requested publish state',
-  })
-  @ApiResponse({
     status: HttpStatus.FORBIDDEN,
     description: 'Cannot publish an inactive add-on',
   })
