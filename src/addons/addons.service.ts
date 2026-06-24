@@ -218,6 +218,49 @@ export class AddonsService {
     };
   }
 
+  async deleteProductImage(
+    productId: number,
+    imageUrl: string,
+    actorStaffId: string,
+  ) {
+    this.logger.log('Attempting to delete add-on image...', this.context, {
+      productId,
+      imageUrl,
+      actorStaffId,
+    });
+
+    const result = await this.coreService.deleteAddonImage(
+      productId,
+      imageUrl,
+      actorStaffId,
+    );
+
+    if (!result.success) {
+      return result;
+    }
+
+    const bucket = process.env.AWS_S3_BUCKET;
+    const key = imageUrl.split('.amazonaws.com/')[1];
+    if (key) {
+      await this.s3Service.deleteObject(key, bucket);
+      this.logger.log('Deleted add-on image from S3', this.context, {
+        productId,
+        imageUrl,
+      });
+    }
+
+    this.logger.log('Add-on image deleted successfully', this.context, {
+      productId,
+      imageUrl,
+    });
+
+    return {
+      success: true,
+      message: 'Image deleted successfully',
+      images: result.images,
+    };
+  }
+
   private async uploadFilesToS3(
     files: Express.Multer.File[],
   ): Promise<string[]> {

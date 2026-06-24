@@ -318,6 +318,62 @@ export class AddonsController {
     );
   }
 
+  @Delete('images')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Delete a specific add-on image',
+    description:
+      'Removes an image from S3 and the add-on record. Staff name for updatedBy is resolved from the Bearer JWT.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        productId: { type: 'number', example: 48 },
+        imageUrl: {
+          type: 'string',
+          example:
+            'https://example-bucket.s3.amazonaws.com/public/catalog/addons/sample-1.jpg',
+        },
+      },
+      required: ['productId', 'imageUrl'],
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Image deleted successfully',
+    schema: {
+      example: {
+        success: true,
+        message: 'Image deleted successfully',
+        images: [
+          'https://example-bucket.s3.amazonaws.com/public/catalog/addons/sample-2.jpg',
+        ],
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Add-on not found',
+  })
+  async deleteImage(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body('productId') productId: number,
+    @Body('imageUrl') imageUrl: string,
+  ) {
+    if (!productId || !imageUrl) {
+      throw new BadRequestException('productId and imageUrl are required');
+    }
+
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return this.addonsService.deleteProductImage(
+      Number(productId),
+      imageUrl,
+      actorStaffId,
+    );
+  }
+
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
