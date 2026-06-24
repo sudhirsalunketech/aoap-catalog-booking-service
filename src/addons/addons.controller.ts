@@ -66,12 +66,12 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Create or update add‑on',
     description:
-      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires productCode and maxPeople; optional productName and description are saved to the database. On update, isPublished is only changed when the add-on is already published; drafts stay unpublished. Use PUT /{id}/publish to publish. Requires staff/admin Bearer JWT.',
+      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires productCode and maxPeople; optional addonName and description are saved to the database. On update, isPublished is only changed when the add-on is already published; drafts stay unpublished. Use PUT /{id}/publish to publish. Requires staff/admin Bearer JWT.',
   })
   @ApiBody({
     type: SaveAddonDto,
     description:
-      'Add-on save payload. Create: omit productId. Update: pass productId. productCode and maxPeople are required. productName and description are optional.',
+      'Add-on save payload. Create: omit productId. Update: pass productId. productCode and maxPeople are required. addonName and description are optional.',
     examples: {
       create: {
         summary: 'Create add-on',
@@ -79,7 +79,7 @@ export class AddonsController {
           'Omit productId. Use when productCode does not yet belong to an add-on. Returns 201 Created.',
         value: {
           productCode: 'ADDON_001',
-          productName: 'Premium Helmet',
+          addonName: 'Premium Helmet',
           maxPeople: 4,
           description: 'High quality helmet',
         },
@@ -90,7 +90,7 @@ export class AddonsController {
         value: {
           productId: 48,
           productCode: 'ADDON_001',
-          productName: 'Deluxe Helmet',
+          addonName: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
         },
@@ -383,7 +383,7 @@ export class AddonsController {
         summary: 'Update add-on by ID',
         value: {
           productCode: 'ADDON_001',
-          productName: 'Deluxe Helmet',
+          addonName: 'Deluxe Helmet',
           maxPeople: 6,
           description: 'Deluxe high quality helmet',
         },
