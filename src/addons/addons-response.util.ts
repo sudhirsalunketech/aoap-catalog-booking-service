@@ -9,13 +9,29 @@ export type AdminAddonResponse = Omit<
   | 'updatedBy'
   | 'categoryName'
   | 'subCategoryName'
->;
+> & {
+  imageUrls: string[];
+};
+
+function normalizeImageUrls(images: unknown): string[] {
+  if (!images) return [];
+  if (Array.isArray(images)) return images.map((item) => String(item));
+  if (typeof images === 'string') {
+    try {
+      const parsed = JSON.parse(images);
+      if (Array.isArray(parsed)) return parsed.map((item) => String(item));
+    } catch {
+      return [images];
+    }
+  }
+  return [];
+}
 
 export function toAdminAddonResponse(
   addon: AddonResponseDto,
 ): AdminAddonResponse {
   const {
-    images: _images,
+    images,
     createdAt: _createdAt,
     updatedAt: _updatedAt,
     createdBy: _createdBy,
@@ -24,5 +40,8 @@ export function toAdminAddonResponse(
     subCategoryName: _subCategoryName,
     ...rest
   } = addon;
-  return rest;
+  return {
+    ...rest,
+    imageUrls: normalizeImageUrls(images),
+  };
 }
