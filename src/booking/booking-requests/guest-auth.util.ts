@@ -75,7 +75,7 @@ export function resolveGuestIdFromRequest(
   const guestId = tryResolveGuestIdFromRequest(req);
   if (!guestId) {
     throw new UnauthorizedException(
-      'Authentication required. Pass a valid Bearer token in the Authorization header.',
+      'Authentication failed. Please log in and try again.',
     );
   }
   return guestId;

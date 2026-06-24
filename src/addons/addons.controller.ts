@@ -37,8 +37,6 @@ import {
   UpdateAddonDto,
   PublishAddonDto,
   GetAddonsDto,
-  AddonResponseDto,
-  GetAddonsResponseDto,
   StatusEnum,
   PublishStatusEnum,
   AddAddonToCartDto,
@@ -49,12 +47,12 @@ import {
   GetAddonDetailsResponseDto,
   UpdateAddonCartDto,
   RemoveAddonFromCartDto,
-  AddonAddUpdateImagesDto,
 } from '@aoap/aoap-data-layer';
 import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../common/auth-request.util';
+import { toAdminAddonResponse } from './addons-response.util';
 
 @ApiTags('Addons')
 @Controller('master/addons')
@@ -68,7 +66,7 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Create or update add‑on',
     description:
-      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires productCode and maxPeople; optional productName and description are saved to the database. Requires staff/admin Bearer JWT.',
+      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires productCode and maxPeople; optional productName and description are saved to the database. On update, isPublished is only changed when the add-on is already published; drafts stay unpublished. Use PUT /{id}/publish to publish. Requires staff/admin Bearer JWT.',
   })
   @ApiBody({
     type: SaveAddonDto,
@@ -104,7 +102,7 @@ export class AddonsController {
     description: 'Add-on created successfully',
     schema: {
       example: {
-        status: true,
+        success: true,
         message: 'Addon created successfully',
         data: {
           productId: 48,
@@ -114,7 +112,7 @@ export class AddonsController {
           maxPeople: 4,
           description: 'High quality helmet',
           isActive: true,
-          isPublished: 1,
+          isPublished: 0,
         },
       },
     },
@@ -124,7 +122,7 @@ export class AddonsController {
     description: 'Add-on updated successfully',
     schema: {
       example: {
-        status: true,
+        success: true,
         message: 'Addon updated successfully',
         data: {
           productId: 48,
@@ -162,15 +160,14 @@ export class AddonsController {
       dto,
       actorStaffId,
     );
-    const { images: _images, ...responseData } = data;
     res.status(action === 'created' ? HttpStatus.CREATED : HttpStatus.OK);
     return {
-      status: true,
+      success: true,
       message:
         action === 'created'
           ? 'Addon created successfully'
           : 'Addon updated successfully',
-      data: responseData,
+      data: toAdminAddonResponse(data),
     };
   }
 
@@ -220,7 +217,27 @@ export class AddonsController {
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Returns add‑ons listing successfully',
-    type: GetAddonsResponseDto,
+    schema: {
+      example: {
+        success: true,
+        message: 'Addons fetched successfully',
+        data: [
+          {
+            productId: 48,
+            productCode: 'ADDON_001',
+            name: 'Premium Helmet',
+            productName: 'Premium Helmet',
+            maxPeople: 4,
+            description: 'High quality helmet',
+            isActive: true,
+            isPublished: 1,
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 10,
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
@@ -231,48 +248,24 @@ export class AddonsController {
   ) {
     const result = await this.addonsService.findAll(dto);
     return {
-      status: true,
+      success: true,
       message: 'Addons fetched successfully',
-      data: result.data,
+      data: result.data.map(toAdminAddonResponse),
       total: result.total,
       page: result.page,
       limit: result.limit,
     };
   }
 
-  @Post('upload/images')
-  @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth('JWT-auth')
-  @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
-  @ApiOperation({ summary: 'Upload add-on images to S3 bucket' })
-  @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      properties: {
-        images: {
-          type: 'array',
-          items: { type: 'string', format: 'binary' },
-        },
-      },
-    },
-  })
-  @ApiResponse({
-    status: HttpStatus.OK,
-    description: 'Images uploaded successfully',
-  })
-  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
-    if (!files?.length) {
-      throw new BadRequestException('No images uploaded');
-    }
-    return this.addonsService.uploadImages(files);
-  }
-
   @Patch('images')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
-  @ApiOperation({ summary: 'Upload and append images to an existing add-on' })
+  @ApiOperation({
+    summary: 'Upload and append images to existing add-on',
+    description:
+      'Uploads images to S3 and appends them to the add-on. Staff name for updatedBy is resolved from the Bearer JWT.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -284,17 +277,29 @@ export class AddonsController {
           items: { type: 'string', format: 'binary' },
         },
       },
+      required: ['productId', 'images'],
     },
   })
   @ApiResponse({
     status: HttpStatus.OK,
     description: 'Images uploaded successfully',
+    schema: {
+      example: {
+        success: true,
+        message: 'Images uploaded successfully',
+        totalImages: 2,
+        images: [
+          'https://example-bucket.s3.amazonaws.com/public/catalog/addons/sample-1.jpg',
+          'https://example-bucket.s3.amazonaws.com/public/catalog/addons/sample-2.jpg',
+        ],
+      },
+    },
   })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
     description: 'Add-on not found',
   })
-  async uploadAndAppendImages(
+  async uploadImages(
     @Req() req: AuthenticatedStaffRequest,
     @Body('productId') productId: number,
     @UploadedFiles() files: Express.Multer.File[],
@@ -302,41 +307,17 @@ export class AddonsController {
     if (!productId) {
       throw new BadRequestException('productId is required');
     }
+
     if (!files?.length) {
       throw new BadRequestException('No images uploaded');
     }
 
     const actorStaffId = resolveStaffIdFromRequest(req);
-    return this.addonsService.uploadAndAppendImages(
+    return this.addonsService.addProductImages(
       Number(productId),
       files,
       actorStaffId,
     );
-  }
-
-  @Put('images')
-  @HttpCode(HttpStatus.OK)
-  @ApiBearerAuth('JWT-auth')
-  @ApiOperation({
-    summary: 'Update add-on images',
-    description:
-      'Pass productId with image URLs to add. Optionally pass deletedImages to remove URLs from the add-on and S3.',
-  })
-  @ApiBody({ type: AddonAddUpdateImagesDto })
-  @ApiResponse({
-    status: HttpStatus.OK,
-    description: 'Add-on images updated successfully',
-  })
-  @ApiResponse({
-    status: HttpStatus.NOT_FOUND,
-    description: 'Add-on not found',
-  })
-  async updateImages(
-    @Req() req: AuthenticatedStaffRequest,
-    @Body(new ValidationPipe({ transform: true })) dto: AddonAddUpdateImagesDto,
-  ) {
-    const actorStaffId = resolveStaffIdFromRequest(req);
-    return this.addonsService.updateAddonImages(dto, actorStaffId);
   }
 
   @Get(':id')
@@ -374,7 +355,11 @@ export class AddonsController {
   })
   async findOne(@Param('id') id: string) {
     const data = await this.addonsService.findOne(parseInt(id));
-    return { success: true, message: 'Addon fetched successfully', data };
+    return {
+      success: true,
+      message: 'Addon fetched successfully',
+      data: toAdminAddonResponse(data),
+    };
   }
 
   @Put(':id')
@@ -449,12 +434,11 @@ export class AddonsController {
       dto,
       actorStaffId,
     );
-    const { images: _images, ...responseData } = data;
     res.status(HttpStatus.OK);
     return {
       success: true,
       message: 'Addon updated successfully',
-      data: responseData,
+      data: toAdminAddonResponse(data),
     };
   }
 
@@ -523,14 +507,13 @@ export class AddonsController {
       isPublished,
       actorStaffId,
     );
-    const { images: _images, ...responseData } = data;
     return {
       success: true,
       message:
         isPublished === 1
           ? 'Addon published successfully'
           : 'Addon unpublished successfully',
-      data: responseData,
+      data: toAdminAddonResponse(data),
     };
   }
 
@@ -595,7 +578,7 @@ export class AddonsController {
     description: 'Add‑on restored successfully',
     schema: {
       example: {
-        status: true,
+        success: true,
         message: 'Addon restored successfully',
         data: {
           message: 'Addon "Deluxe Helmet" is now active',
@@ -623,7 +606,14 @@ export class AddonsController {
   ) {
     resolveStaffIdFromRequest(req);
     const data = await this.addonsService.restore(parseInt(id));
-    return { status: true, message: 'Addon restored successfully', data };
+    return {
+      success: true,
+      message: 'Addon restored successfully',
+      data: {
+        message: data.message,
+        data: toAdminAddonResponse(data.data),
+      },
+    };
   }
 
   // ==================== CUSTOMER‑FACING ACTIVITIES ADD‑ONS ====================

@@ -69,21 +69,33 @@ export class AddonsAdminNotificationService {
     }
 
     const titleAction = action === 'created' ? 'Created' : 'Updated';
-    const subject = `Add-on ${titleAction}: ${addon.name} (${addon.productCode})`;
-    const emailContent = this.buildEmailContent(action, addon, actorStaffId);
-    const bcc = concernConfig.notificationBcc;
+    const productName = addon.productName || addon.name;
+    const subject = `Add-on ${titleAction}: ${productName}`;
+    const actionAt = new Date().toLocaleString('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: '2-digit',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    });
+    const actionBy = addon.updatedBy?.trim() || actorStaffId || 'N/A';
+    const status = addon.isPublished === 1 ? 'Published' : 'Draft';
     const adminLoginUrl = this.resolveAdminLoginUrl();
+    const emailContent = this.buildEmailContent();
+    const bcc = concernConfig.notificationBcc;
 
     const keywords = {
       action,
-      actorStaffId,
-      productId: String(addon.productId),
-      productCode: addon.productCode,
-      name: addon.name,
+      actionLabel: titleAction,
+      actionBy,
+      actionAt,
+      productName,
+      categoryName: addon.categoryName || 'N/A',
+      subCategoryName: addon.subCategoryName || 'N/A',
       description: addon.description || 'N/A',
       maxPeople: String(addon.maxPeople ?? 0),
-      isActive: String(addon.isActive),
-      isPublished: String(addon.isPublished),
+      status,
       adminLoginUrl,
     };
 
@@ -117,43 +129,28 @@ export class AddonsAdminNotificationService {
     );
   }
 
-  private buildEmailContent(
-    action: AddonNotificationAction,
-    addon: AddonResponseDto,
-    actorStaffId: string,
-  ): string {
-    const titleAction = action === 'created' ? 'Created' : 'Updated';
-    const changedAt = new Date().toLocaleString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: '2-digit',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    });
-    const adminLoginUrl = this.resolveAdminLoginUrl();
-
+  private buildEmailContent(): string {
     return `
 <div style="max-width:700px; margin:20px auto; background-color:#ffffff; border-radius:8px; overflow:hidden; box-shadow:0 2px 4px rgba(0,0,0,0.1); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif; line-height:1.6; color:#333;">
   <div style="background-color:#F5A623; color:#ffffff; padding:30px 20px; text-align:center;">
-    <h2 style="margin:0; font-size:24px; font-weight:600;">Add-on ${titleAction}</h2>
+    <h2 style="margin:0; font-size:24px; font-weight:600;">Add-on {{actionLabel}}</h2>
     <p style="margin:10px 0 0 0; font-size:14px; opacity:0.9;">
-      A standalone add-on was ${action} in the admin catalog.
+      A standalone add-on was {{action}} in the admin catalog.
     </p>
   </div>
   <div style="padding:30px;">
     <table style="width:100%; border-collapse:collapse; margin-bottom:20px;">
       <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600; width:35%;">Product ID</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{productId}}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600; width:35%;">Product Name</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{productName}}</td>
       </tr>
       <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Product Code</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{productCode}}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Category</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{categoryName}}</td>
       </tr>
       <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Name</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{name}}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Subcategory</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{subCategoryName}}</td>
       </tr>
       <tr>
         <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Description</td>
@@ -164,31 +161,27 @@ export class AddonsAdminNotificationService {
         <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{maxPeople}}</td>
       </tr>
       <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Active</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{isActive}}</td>
-      </tr>
-      <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Published</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{isPublished}}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Status</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{status}}</td>
       </tr>
       <tr>
         <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Action</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{action}}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{actionLabel}}</td>
       </tr>
       <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Updated By (Staff ID)</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{actorStaffId}}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Action By</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{actionBy}}</td>
       </tr>
       <tr>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Changed At</td>
-        <td style="padding:10px 12px; border:1px solid #e8e8e8;">${changedAt}</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8; background:#fafafa; font-weight:600;">Action At</td>
+        <td style="padding:10px 12px; border:1px solid #e8e8e8;">{{actionAt}}</td>
       </tr>
     </table>
     <p style="margin:0 0 16px 0; color:#666; font-size:13px;">
       This is an automated notification from the add-ons admin API.
     </p>
     <div style="text-align:center; margin-top: 24px;">
-      <a href="${adminLoginUrl}" style="display:inline-block; background:#f39a2e; color:#fff; text-decoration:none; font-weight:700; font-size:13px; letter-spacing:0.4px; padding:12px 22px; border-radius:2px;">
+      <a href="{{adminLoginUrl}}" style="display:inline-block; background:#f39a2e; color:#fff; text-decoration:none; font-weight:700; font-size:13px; letter-spacing:0.4px; padding:12px 22px; border-radius:2px;">
         GO TO ADMIN LOGIN
       </a>
     </div>

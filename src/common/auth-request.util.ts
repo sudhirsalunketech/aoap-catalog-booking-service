@@ -81,7 +81,7 @@ export function resolveStaffIdFromRequest(
   const staffId = tryResolveStaffIdFromRequest(req);
   if (!staffId) {
     throw new UnauthorizedException(
-      'Authentication required. Pass a valid Bearer token in the Authorization header.',
+      'Authentication failed. Please log in and try again.',
     );
   }
   return staffId;
