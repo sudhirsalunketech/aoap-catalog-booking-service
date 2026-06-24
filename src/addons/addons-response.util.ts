@@ -2,6 +2,7 @@ import { AddonResponseDto } from '@aoap/aoap-data-layer';
 
 export type AdminAddonResponse = Omit<
   AddonResponseDto,
+  | 'productName'
   | 'images'
   | 'createdAt'
   | 'updatedAt'
@@ -32,6 +33,7 @@ export function toAdminAddonResponse(
 ): AdminAddonResponse {
   const {
     images,
+    productName: _productName,
     createdAt: _createdAt,
     updatedAt: _updatedAt,
     createdBy: _createdBy,
