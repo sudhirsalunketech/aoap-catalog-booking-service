@@ -51,7 +51,10 @@ export class BookingRequestsService {
   /**
    * Create special request (`booking_request_master`, type SPECIAL, status PENDING).
    */
-  async create(dto: CreateBookingRequestNestedDto): Promise<{
+  async create(
+    dto: CreateBookingRequestNestedDto,
+    authenticatedGuestId: string,
+  ): Promise<{
     success: boolean;
     data: BookingRequest;
     message: string;
