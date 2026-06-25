@@ -3,6 +3,7 @@ import {
   AddCartItemDto,
   CartCountApiResponseDto,
   CartUnitAvailabilityApiResponseDto,
+  CartPricingComparisonApiResponseDto,
   CartGuestInfoDto,
   CartLoginDto,
   CartShareDto,
@@ -930,6 +931,34 @@ export class CartController {
     @Param('cartId') cartId: string,
   ): Promise<CartUnitAvailabilityApiResponseDto> {
     return await this.cartService.getCartUnitAvailability(cartId);
+  }
+
+  @Get(':cartId/pricing-comparison')
+  @ApiOperation({
+    summary: 'Compare cart prices with current price matrix',
+    description:
+      'Read-only endpoint. Returns each cart line item with stored cart price (old) vs live price-matrix price (new). ' +
+      'Includes unit, quantity, dates, guests, nightly rate breakdown, and per-item/cart totals. ' +
+      'Does **not** update cart_items.rate_snapshot or cart_pricing — safe to call before checkout to detect admin price changes.',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Pricing comparison wrapped in `{ status, message, data }`. `data.hasAnyPriceChange` is true when any item price differs from the cart snapshot.',
+    type: CartPricingComparisonApiResponseDto,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Cart not found',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Cart is inactive or no longer available',
+  })
+  async getCartPricingComparison(
+    @Param('cartId') cartId: string,
+  ): Promise<CartPricingComparisonApiResponseDto> {
+    return await this.cartService.getCartPricingComparison(cartId);
   }
 
   @Get(':cartId')
