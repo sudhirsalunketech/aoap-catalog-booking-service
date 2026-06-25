@@ -725,6 +725,15 @@ export class CartService {
     };
   }
 
+  async getCartPricingComparison(cartId: string) {
+    const data = await this.cartRepo.getCartPricingComparison(cartId);
+    return {
+      status: true,
+      message: 'Cart pricing comparison retrieved successfully.',
+      data,
+    };
+  }
+
   async listCartShareInvites(
     cartId: string,
     guestId: string,

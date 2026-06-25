@@ -218,20 +218,20 @@ export class AddonsService {
     };
   }
 
-  async deleteProductImage(
+  async deleteProductImages(
     productId: number,
-    imageUrl: string,
+    imageUrls: string[],
     actorStaffId: string,
   ) {
-    this.logger.log('Attempting to delete add-on image...', this.context, {
+    this.logger.log('Attempting to delete add-on images...', this.context, {
       productId,
-      imageUrl,
+      imageCount: imageUrls.length,
       actorStaffId,
     });
 
-    const result = await this.coreService.deleteAddonImage(
+    const result = await this.coreService.deleteAddonImages(
       productId,
-      imageUrl,
+      imageUrls,
       actorStaffId,
     );
 
@@ -240,24 +240,35 @@ export class AddonsService {
     }
 
     const bucket = process.env.AWS_S3_BUCKET;
-    const key = imageUrl.split('.amazonaws.com/')[1];
-    if (key) {
-      await this.s3Service.deleteObject(key, bucket);
-      this.logger.log('Deleted add-on image from S3', this.context, {
-        productId,
-        imageUrl,
-      });
-    }
+    const deletedUrls = result.deletedUrls ?? [];
 
-    this.logger.log('Add-on image deleted successfully', this.context, {
+    await Promise.allSettled(
+      deletedUrls.map(async (imageUrl) => {
+        const key = imageUrl.split('.amazonaws.com/')[1];
+        if (!key) {
+          this.logger.warn('Invalid S3 URL format', this.context, { imageUrl });
+          return;
+        }
+
+        await this.s3Service.deleteObject(key, bucket);
+        this.logger.log('Deleted add-on image from S3', this.context, {
+          productId,
+          imageUrl,
+        });
+      }),
+    );
+
+    this.logger.log('Add-on images deleted successfully', this.context, {
       productId,
-      imageUrl,
+      deletedCount: result.deletedCount,
     });
 
     return {
       success: true,
-      message: 'Image deleted successfully',
+      message: result.message,
       images: result.images,
+      deletedCount: result.deletedCount,
+      notFoundUrls: result.notFoundUrls,
     };
   }
 
