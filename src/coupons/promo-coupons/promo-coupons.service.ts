@@ -2,6 +2,15 @@ import {
   ApplyPromoDto,
   CloneCouponDto,
   CouponAnalyticsQueryDto,
+  CouponStepBasicDetailsDto,
+  CouponStepEligibilityRulesDto,
+  CouponStepOfferTypeDto,
+  CouponStepUsageLimitsDto,
+  CouponStep1OfferDto,
+  CouponStep2ValidityDto,
+  CouponStep3RulesDto,
+  CouponStep4ApplicabilityDto,
+  CouponStep5SettingsDto,
   CreateCouponDto,
   CreateCouponWizardDto,
   PromoCoupon,
@@ -10,11 +19,6 @@ import {
   UpdateCouponDto,
   UpdateCouponWizardDto,
   ValidatePromoDto,
-  WizardStep1OfferDto,
-  WizardStep2ValidityDto,
-  WizardStep3RulesDto,
-  WizardStep4ApplicabilityDto,
-  WizardStep5SettingsDto,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -44,51 +48,91 @@ export class PromoCouponsService {
     return created as PromoCoupon;
   }
 
-  async createWizard(dto: CreateCouponWizardDto) {
+  async createCouponFromSteps(dto: CreateCouponWizardDto) {
     const result = await this.dataSvc.createWizard(dto, 'catalog-service');
     const action = result.status === 'PUBLISHED' ? 'published' : 'created';
     this.adminNotificationService.notifyCouponChanged(action, result);
     return result;
   }
 
-  async createWizardStep1(dto: WizardStep1OfferDto) {
-    const result = await this.dataSvc.createWizardStep1Offer(
-      dto,
-      'catalog-service',
-    );
-    this.adminNotificationService.notifyCouponChanged('created', result);
-    return result;
+  async createCouponStepBasicDetails(dto: CouponStepBasicDetailsDto) {
+    return this.dataSvc.createCouponStepBasicDetails(dto, 'catalog-service');
   }
 
-  async updateWizardStep1(id: string, dto: WizardStep1OfferDto) {
-    return this.dataSvc.updateWizardStep1Offer(id, dto, 'catalog-service');
-  }
-
-  async saveWizardStep2(id: string, dto: WizardStep2ValidityDto) {
-    return this.dataSvc.saveWizardStep2Validity(id, dto, 'catalog-service');
-  }
-
-  async saveWizardStep3(id: string, dto: WizardStep3RulesDto) {
-    return this.dataSvc.saveWizardStep3Rules(id, dto, 'catalog-service');
-  }
-
-  async saveWizardStep4(id: string, dto: WizardStep4ApplicabilityDto) {
-    return this.dataSvc.saveWizardStep4Applicability(
+  async updateCouponStepBasicDetails(
+    id: string,
+    dto: CouponStepBasicDetailsDto,
+  ) {
+    return this.dataSvc.updateCouponStepBasicDetails(
       id,
       dto,
       'catalog-service',
     );
   }
 
-  async saveWizardStep5(id: string, dto: WizardStep5SettingsDto) {
-    return this.dataSvc.saveWizardStep5Settings(id, dto, 'catalog-service');
+  async saveCouponStepOfferType(id: string, dto: CouponStepOfferTypeDto) {
+    return this.dataSvc.saveCouponStepOfferType(id, dto, 'catalog-service');
   }
 
-  async getWizardProgress(id: string) {
-    return this.dataSvc.getWizardProgress(id);
+  async saveCouponStepEligibilityRules(
+    id: string,
+    dto: CouponStepEligibilityRulesDto,
+  ) {
+    return this.dataSvc.saveCouponStepEligibilityRules(
+      id,
+      dto,
+      'catalog-service',
+    );
   }
 
-  async updateWizard(id: string, dto: UpdateCouponWizardDto) {
+  async saveCouponStepUsageLimits(id: string, dto: CouponStepUsageLimitsDto) {
+    const { notifyAdmin, ...usageDto } = dto;
+    const result = await this.dataSvc.saveCouponStepUsageLimits(
+      id,
+      usageDto,
+      'catalog-service',
+    );
+
+    if (notifyAdmin) {
+      this.adminNotificationService.notifyCouponChanged('created', result);
+    }
+
+    return result;
+  }
+
+  async createCouponStep1(dto: CouponStep1OfferDto) {
+    return this.dataSvc.createCouponStep1Offer(dto, 'catalog-service');
+  }
+
+  async updateCouponStep1(id: string, dto: CouponStep1OfferDto) {
+    return this.dataSvc.updateCouponStep1Offer(id, dto, 'catalog-service');
+  }
+
+  async saveCouponStep2(id: string, dto: CouponStep2ValidityDto) {
+    return this.dataSvc.saveCouponStep2Validity(id, dto, 'catalog-service');
+  }
+
+  async saveCouponStep3(id: string, dto: CouponStep3RulesDto) {
+    return this.dataSvc.saveCouponStep3Rules(id, dto, 'catalog-service');
+  }
+
+  async saveCouponStep4(id: string, dto: CouponStep4ApplicabilityDto) {
+    return this.dataSvc.saveCouponStep4Applicability(
+      id,
+      dto,
+      'catalog-service',
+    );
+  }
+
+  async saveCouponStep5(id: string, dto: CouponStep5SettingsDto) {
+    return this.dataSvc.saveCouponStep5Settings(id, dto, 'catalog-service');
+  }
+
+  async getCouponProgress(id: string) {
+    return this.dataSvc.getCouponProgress(id);
+  }
+
+  async updateCouponFromSteps(id: string, dto: UpdateCouponWizardDto) {
     return this.dataSvc.updateWizard(id, dto, 'catalog-service');
   }
 
