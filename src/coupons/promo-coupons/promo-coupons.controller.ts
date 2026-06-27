@@ -8,11 +8,15 @@ import {
   UpdateCouponDto,
   UpdateCouponWizardDto,
   ValidatePromoDto,
-  WizardStep1OfferDto,
-  WizardStep2ValidityDto,
-  WizardStep3RulesDto,
-  WizardStep4ApplicabilityDto,
-  WizardStep5SettingsDto,
+  CouponStepBasicDetailsDto,
+  CouponStepEligibilityRulesDto,
+  CouponStepOfferTypeDto,
+  CouponStepUsageLimitsDto,
+  CouponStep1OfferDto,
+  CouponStep2ValidityDto,
+  CouponStep3RulesDto,
+  CouponStep4ApplicabilityDto,
+  CouponStep5SettingsDto,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
@@ -60,28 +64,41 @@ export class PromoCouponsController {
     return { data };
   }
 
-  @Post('wizard')
+  @Post('steps/complete')
   @ApiOperation({
-    summary: 'Create coupon via 6-step wizard',
+    summary: 'Create coupon via all steps in one request',
     description:
       'Creates coupon + validity + rules + applicability in a single transaction.',
   })
   @ApiBody({ type: CreateCouponWizardDto })
-  async createWizard(@Body() dto: CreateCouponWizardDto) {
-    this.logger.log('Create wizard request received');
-    const data = await this.promoCouponsService.createWizard(dto);
+  async createCouponFromSteps(@Body() dto: CreateCouponWizardDto) {
+    this.logger.log('Create coupon from steps request received');
+    const data = await this.promoCouponsService.createCouponFromSteps(dto);
     return { data };
   }
 
-  @Post('wizard/steps/offer')
+  @Post('steps/basic-details')
   @ApiOperation({
-    summary: 'Wizard Step 1 — Create draft (offer basics)',
+    summary: 'UI Step 1 — Basic Details (create draft)',
     description:
-      'Creates a DRAFT coupon with type, code, name, value only. Continue with steps 2–5.',
+      'Inserts a DRAFT coupon with name, code, and description. Returns couponId for subsequent steps.',
   })
-  @ApiBody({ type: WizardStep1OfferDto })
-  async createWizardStep1(@Body() dto: WizardStep1OfferDto) {
-    const data = await this.promoCouponsService.createWizardStep1(dto);
+  @ApiBody({ type: CouponStepBasicDetailsDto })
+  async createCouponStepBasicDetails(@Body() dto: CouponStepBasicDetailsDto) {
+    const data =
+      await this.promoCouponsService.createCouponStepBasicDetails(dto);
+    return { data };
+  }
+
+  @Post('steps/offer')
+  @ApiOperation({
+    summary: 'Legacy — Coupon Step 1 (offer basics create)',
+    description:
+      'Creates a DRAFT coupon with type, code, name, value only. Prefer steps/basic-details + offer-type.',
+  })
+  @ApiBody({ type: CouponStep1OfferDto })
+  async createCouponStep1(@Body() dto: CouponStep1OfferDto) {
+    const data = await this.promoCouponsService.createCouponStep1(dto);
     return { data };
   }
 
@@ -169,15 +186,15 @@ export class PromoCouponsController {
     return { data };
   }
 
-  @Get(':id/wizard/progress')
+  @Get(':id/steps/progress')
   @ApiOperation({
-    summary: 'Wizard progress checklist',
+    summary: 'Coupon step progress checklist',
     description:
-      'Returns which wizard steps are complete and if ready to publish.',
+      'Returns which coupon steps are complete and if ready to publish.',
   })
   @ApiParam({ name: 'id', example: '1' })
-  async getWizardProgress(@Param('id') id: string) {
-    const data = await this.promoCouponsService.getWizardProgress(id);
+  async getCouponProgress(@Param('id') id: string) {
+    const data = await this.promoCouponsService.getCouponProgress(id);
     return { data };
   }
 
@@ -201,7 +218,7 @@ export class PromoCouponsController {
 
   @Post(':id/publish')
   @ApiOperation({
-    summary: 'Publish draft coupon',
+    summary: 'UI Step 6 — Publish draft coupon',
     description: 'Validates required fields and sets status to PUBLISHED.',
   })
   @ApiParam({ name: 'id', example: '1' })
@@ -210,78 +227,138 @@ export class PromoCouponsController {
     return { data };
   }
 
-  @Patch(':id/wizard')
+  @Patch(':id/steps')
   @ApiOperation({
-    summary: 'Update coupon via wizard payload',
+    summary: 'Update coupon via step payload',
     description: 'Updates coupon and related validity, rules, applicability.',
   })
   @ApiParam({ name: 'id', example: '1' })
   @ApiBody({ type: UpdateCouponWizardDto })
-  async updateWizard(
+  async updateCouponFromSteps(
     @Param('id') id: string,
     @Body() dto: UpdateCouponWizardDto,
   ) {
-    const data = await this.promoCouponsService.updateWizard(id, dto);
+    const data = await this.promoCouponsService.updateCouponFromSteps(id, dto);
     return { data };
   }
 
-  @Patch(':id/wizard/steps/offer')
-  @ApiOperation({ summary: 'Wizard Step 1 — Update offer basics' })
+  @Patch(':id/steps/basic-details')
+  @ApiOperation({ summary: 'UI Step 1 — Basic Details (update draft)' })
   @ApiParam({ name: 'id', example: '1' })
-  @ApiBody({ type: WizardStep1OfferDto })
-  async updateWizardStep1(
+  @ApiBody({ type: CouponStepBasicDetailsDto })
+  async updateCouponStepBasicDetails(
     @Param('id') id: string,
-    @Body() dto: WizardStep1OfferDto,
+    @Body() dto: CouponStepBasicDetailsDto,
   ) {
-    const data = await this.promoCouponsService.updateWizardStep1(id, dto);
+    const data = await this.promoCouponsService.updateCouponStepBasicDetails(
+      id,
+      dto,
+    );
     return { data };
   }
 
-  @Patch(':id/wizard/steps/validity')
-  @ApiOperation({ summary: 'Wizard Step 2 — Save validity window' })
+  @Patch(':id/steps/offer-type')
+  @ApiOperation({ summary: 'UI Step 2 — Offer Type' })
   @ApiParam({ name: 'id', example: '1' })
-  @ApiBody({ type: WizardStep2ValidityDto })
-  async saveWizardStep2(
+  @ApiBody({ type: CouponStepOfferTypeDto })
+  async saveCouponStepOfferType(
     @Param('id') id: string,
-    @Body() dto: WizardStep2ValidityDto,
+    @Body() dto: CouponStepOfferTypeDto,
   ) {
-    const data = await this.promoCouponsService.saveWizardStep2(id, dto);
+    const data = await this.promoCouponsService.saveCouponStepOfferType(
+      id,
+      dto,
+    );
     return { data };
   }
 
-  @Patch(':id/wizard/steps/rules')
-  @ApiOperation({ summary: 'Wizard Step 3 — Save eligibility & limits' })
+  @Patch(':id/steps/eligibility-rules')
+  @ApiOperation({ summary: 'UI Step 4 — Eligibility Rules' })
   @ApiParam({ name: 'id', example: '1' })
-  @ApiBody({ type: WizardStep3RulesDto })
-  async saveWizardStep3(
+  @ApiBody({ type: CouponStepEligibilityRulesDto })
+  async saveCouponStepEligibilityRules(
     @Param('id') id: string,
-    @Body() dto: WizardStep3RulesDto,
+    @Body() dto: CouponStepEligibilityRulesDto,
   ) {
-    const data = await this.promoCouponsService.saveWizardStep3(id, dto);
+    const data = await this.promoCouponsService.saveCouponStepEligibilityRules(
+      id,
+      dto,
+    );
     return { data };
   }
 
-  @Patch(':id/wizard/steps/applicability')
-  @ApiOperation({ summary: 'Wizard Step 4 — Save applicability scope' })
+  @Patch(':id/steps/usage-limits')
+  @ApiOperation({ summary: 'UI Step 5 — Usage Limits' })
   @ApiParam({ name: 'id', example: '1' })
-  @ApiBody({ type: WizardStep4ApplicabilityDto })
-  async saveWizardStep4(
+  @ApiBody({ type: CouponStepUsageLimitsDto })
+  async saveCouponStepUsageLimits(
     @Param('id') id: string,
-    @Body() dto: WizardStep4ApplicabilityDto,
+    @Body() dto: CouponStepUsageLimitsDto,
   ) {
-    const data = await this.promoCouponsService.saveWizardStep4(id, dto);
+    const data = await this.promoCouponsService.saveCouponStepUsageLimits(
+      id,
+      dto,
+    );
     return { data };
   }
 
-  @Patch(':id/wizard/steps/settings')
-  @ApiOperation({ summary: 'Wizard Step 5 — Save checkout settings' })
+  @Patch(':id/steps/offer')
+  @ApiOperation({ summary: 'Legacy — Coupon Step 1 (update offer basics)' })
   @ApiParam({ name: 'id', example: '1' })
-  @ApiBody({ type: WizardStep5SettingsDto })
-  async saveWizardStep5(
+  @ApiBody({ type: CouponStep1OfferDto })
+  async updateCouponStep1(
     @Param('id') id: string,
-    @Body() dto: WizardStep5SettingsDto,
+    @Body() dto: CouponStep1OfferDto,
   ) {
-    const data = await this.promoCouponsService.saveWizardStep5(id, dto);
+    const data = await this.promoCouponsService.updateCouponStep1(id, dto);
+    return { data };
+  }
+
+  @Patch(':id/steps/validity')
+  @ApiOperation({ summary: 'Coupon Step 2 — Save validity window' })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiBody({ type: CouponStep2ValidityDto })
+  async saveCouponStep2(
+    @Param('id') id: string,
+    @Body() dto: CouponStep2ValidityDto,
+  ) {
+    const data = await this.promoCouponsService.saveCouponStep2(id, dto);
+    return { data };
+  }
+
+  @Patch(':id/steps/rules')
+  @ApiOperation({ summary: 'Coupon Step 3 — Save eligibility & limits' })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiBody({ type: CouponStep3RulesDto })
+  async saveCouponStep3(
+    @Param('id') id: string,
+    @Body() dto: CouponStep3RulesDto,
+  ) {
+    const data = await this.promoCouponsService.saveCouponStep3(id, dto);
+    return { data };
+  }
+
+  @Patch(':id/steps/applicability')
+  @ApiOperation({ summary: 'UI Step 3 — Applicability scope' })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiBody({ type: CouponStep4ApplicabilityDto })
+  async saveCouponStep4(
+    @Param('id') id: string,
+    @Body() dto: CouponStep4ApplicabilityDto,
+  ) {
+    const data = await this.promoCouponsService.saveCouponStep4(id, dto);
+    return { data };
+  }
+
+  @Patch(':id/steps/settings')
+  @ApiOperation({ summary: 'Coupon Step 5 — Save checkout settings' })
+  @ApiParam({ name: 'id', example: '1' })
+  @ApiBody({ type: CouponStep5SettingsDto })
+  async saveCouponStep5(
+    @Param('id') id: string,
+    @Body() dto: CouponStep5SettingsDto,
+  ) {
+    const data = await this.promoCouponsService.saveCouponStep5(id, dto);
     return { data };
   }
 
