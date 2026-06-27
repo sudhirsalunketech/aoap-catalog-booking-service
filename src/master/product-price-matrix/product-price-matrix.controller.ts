@@ -16,6 +16,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import {
@@ -26,6 +27,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../../common/auth-request.util';
 import { ProductPriceMatrixService } from './product-price-matrix.service';
 
 @ApiTags('Catalog product price matrix')
@@ -98,14 +103,22 @@ export class ProductPriceMatrixController {
   }
 
   @Post('export')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Export product price matrices using same filters as list API',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
   })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindProductPriceMatrixDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
+    resolveStaffIdFromRequest(req);
     const payload = await this.priceMatrixService.export(query, body);
 
     res.setHeader('Content-Type', payload.contentType);

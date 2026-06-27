@@ -21,13 +21,13 @@ export class CategoryService {
     private readonly exportService: ExportRepo,
   ) {}
 
-  async createCategory(dto: CreateCatalogCategoryDto) {
+  async createCategory(dto: CreateCatalogCategoryDto, actorStaffId: string) {
     this.logger.log(
       'Attempting to create catalog category...',
       this.context,
       dto,
     );
-    const result = await this.catalogCategory.createCategory(dto);
+    const result = await this.catalogCategory.createCategory(dto, actorStaffId);
     this.logger.log(
       'Catalog category created successfully',
       this.context,
@@ -58,6 +58,7 @@ export class CategoryService {
     page,
     limit,
     status,
+    propertyId,
   }: FindAllCategoriesDto) {
     this.logger.log('Attempting to find categories...', this.context);
     const result = await this.catalogCategory.findAllCategories({
@@ -65,6 +66,7 @@ export class CategoryService {
       page,
       limit,
       status,
+      propertyId,
     });
 
     this.logger.log('Found categories successfully', this.context, result);
@@ -76,11 +78,19 @@ export class CategoryService {
     };
   }
 
-  async updateCategory(id: number, dto: UpdateCatalogCategoryDto) {
+  async updateCategory(
+    id: number,
+    dto: UpdateCatalogCategoryDto,
+    actorStaffId: string,
+  ) {
     this.logger.log('Attempting to update category by id...', this.context, {
       id,
     });
-    const result = await this.catalogCategory.updateCategory(id, dto);
+    const result = await this.catalogCategory.updateCategory(
+      id,
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Updated category by id successfully',
       this.context,
@@ -93,17 +103,33 @@ export class CategoryService {
     };
   }
 
-  async deleteCategory(id: number) {
+  async deleteCategory(id: number, actorStaffId: string) {
     this.logger.log('Attempting to delete category by id...', this.context, {
       id,
     });
-    await this.catalogCategory.deleteCategory(id);
+    await this.catalogCategory.deleteCategory(id, actorStaffId);
     this.logger.log('Deleted category by id successfully', this.context, {
       id,
     });
     return {
       success: true,
       message: 'Catalog category deleted successfully',
+    };
+  }
+
+  async restoreCategory(id: number, actorStaffId: string) {
+    this.logger.log('Attempting to restore category by id...', this.context, {
+      id,
+    });
+    const result = await this.catalogCategory.restoreCategory(id, actorStaffId);
+    this.logger.log('Restored category by id successfully', this.context, {
+      id,
+      result,
+    });
+    return {
+      success: true,
+      message: `Category "${result.name}" restored successfully`,
+      data: result,
     };
   }
 

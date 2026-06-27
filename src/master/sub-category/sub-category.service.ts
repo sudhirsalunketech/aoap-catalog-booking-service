@@ -20,13 +20,19 @@ export class SubCategoryService {
     private readonly exportService: ExportRepo,
   ) {}
 
-  async createSubCategory(dto: CreateCatalogSubCategoryDto) {
+  async createSubCategory(
+    dto: CreateCatalogSubCategoryDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to create catalog sub category...',
       this.context,
       dto,
     );
-    const result = await this.catalogSubCategory.createSubCategory(dto);
+    const result = await this.catalogSubCategory.createSubCategory(
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Catalog sub category created successfully',
       this.context,
@@ -83,13 +89,21 @@ export class SubCategoryService {
     };
   }
 
-  async updateSubCategory(id: number, dto: UpdateCatalogSubCategoryDto) {
+  async updateSubCategory(
+    id: number,
+    dto: UpdateCatalogSubCategoryDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to update sub category by id...',
       this.context,
       { id },
     );
-    const result = await this.catalogSubCategory.updateSubCategory(id, dto);
+    const result = await this.catalogSubCategory.updateSubCategory(
+      id,
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Updated sub category by id successfully',
       this.context,
@@ -102,13 +116,13 @@ export class SubCategoryService {
     };
   }
 
-  async deleteSubCategory(id: number) {
+  async deleteSubCategory(id: number, actorStaffId: string) {
     this.logger.log(
       'Attempting to delete sub category by id...',
       this.context,
       { id },
     );
-    await this.catalogSubCategory.deleteSubCategory(id);
+    await this.catalogSubCategory.deleteSubCategory(id, actorStaffId);
     this.logger.log('Deleted sub category by id successfully', this.context, {
       id,
     });
