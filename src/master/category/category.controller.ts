@@ -90,24 +90,19 @@ export class CategoryController {
     example: 1,
     description: 'Filter categories by property ID',
   })
+  @ApiQuery({
+    name: 'isSystemDefined',
+    required: false,
+    example: true,
+    description:
+      'Filter by system-defined flag. Omit for all; true for system-defined; false for user-defined.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Catalog categories retrieved successfully',
   })
-  async findAllCategories(
-    @Query('search') search?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
-    @Query('propertyId') propertyId?: number,
-  ) {
-    return await this.categoryService.findAllCategories({
-      search,
-      page,
-      limit,
-      status,
-      propertyId,
-    });
+  async findAllCategories(@Query() query: FindAllCategoriesDto) {
+    return await this.categoryService.findAllCategories(query);
   }
 
   @Get(':id')

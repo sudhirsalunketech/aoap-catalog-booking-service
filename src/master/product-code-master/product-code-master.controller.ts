@@ -2,6 +2,7 @@ import {
   CreateProductCodeMasterDto,
   ExportRequestDto,
   FindAllProductCodesDto,
+  PublishStatusEnum,
   StatusEnum,
   UpdateProductCodeMasterDto,
 } from '@aoap/aoap-data-layer';
@@ -109,30 +110,24 @@ export class ProductCodeMasterController {
     example: 1,
     description: 'Filter by sub-category ID',
   })
+  @ApiQuery({
+    name: 'isPublished',
+    required: false,
+    enum: PublishStatusEnum,
+    example: PublishStatusEnum.ALL,
+    description:
+      'Filter by publish status. Use published, unpublished, or omit/all for no filter.',
+  })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
   async findAllProductCodesMaster(
     @Req() req: AuthenticatedStaffRequest,
-    @Query('search') search?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
-    @Query('propertyId') propertyId?: number,
-    @Query('categoryId') categoryId?: number,
-    @Query('subCategoryId') subCategoryId?: number,
+    @Query() query: FindAllProductCodesDto,
   ) {
     resolveStaffIdFromRequest(req);
-    return await this.productCodeMasterService.findAllProductCodesMaster({
-      search,
-      page,
-      limit,
-      status,
-      propertyId,
-      categoryId,
-      subCategoryId,
-    });
+    return await this.productCodeMasterService.findAllProductCodesMaster(query);
   }
 
   @Get(':id')

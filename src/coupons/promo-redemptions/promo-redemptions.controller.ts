@@ -1,10 +1,17 @@
-import { CreateRedemptionDto } from '@aoap/aoap-data-layer';
+import {
+  CreateRedemptionDto,
+  ReverseRedemptionDto,
+} from '@aoap/aoap-data-layer';
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Logger,
+  NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
@@ -30,12 +37,9 @@ export class PromoRedemptionsController {
   @ApiResponse({ status: 201, description: 'Redemption successful' })
   async create(@Body() dto: CreateRedemptionDto) {
     this.logger.log(
-      `Redeem coupon request | couponId=${dto.couponId} bookingId=${dto.bookingId} productId=${dto.productId} guestId=${dto.guestId ?? 'NA'}`,
+      `Redeem coupon request | couponId=${dto.couponId} bookingId=${dto.bookingId}`,
     );
     const data = await this.service.create(dto);
-    this.logger.log(
-      `Coupon redeemed successfully | redemptionId=${data.id} couponId=${dto.couponId}`,
-    );
     return { data };
   }
 
@@ -43,15 +47,47 @@ export class PromoRedemptionsController {
   @ApiOperation({ summary: 'List redemptions (paginated)' })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
-  @ApiResponse({ status: 200, description: 'List' })
+  @ApiQuery({ name: 'couponId', required: false })
+  @ApiQuery({ name: 'bookingId', required: false })
+  @ApiQuery({ name: 'guestId', required: false })
+  @ApiQuery({ name: 'status', required: false })
   async list(@Query() query: any) {
-    this.logger.log(
-      `List redemptions | couponId=${query.couponId} userId=${query.userId} page=${query.page} limit=${query.limit}`,
-    );
-    const result = await this.service.list(query);
-    this.logger.log(
-      `Redemptions fetched | count=${result.data?.length ?? 0} total=${result.total}`,
-    );
-    return result;
+    return this.service.list(query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get redemption by id' })
+  @ApiParam({ name: 'id' })
+  async getOne(@Param('id') id: string) {
+    const data = await this.service.getById(id);
+    if (!data) {
+      throw new NotFoundException('Redemption not found');
+    }
+    return { data };
+  }
+
+  @Post(':id/reverse')
+  @ApiOperation({ summary: 'Reverse a redemption (rollback usage pool)' })
+  @ApiParam({ name: 'id' })
+  @ApiBody({ type: ReverseRedemptionDto })
+  async reverse(@Param('id') id: string, @Body() dto: ReverseRedemptionDto) {
+    const data = await this.service.reverse(id, dto);
+    return { data };
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Soft delete redemption record' })
+  @ApiParam({ name: 'id' })
+  async update(@Param('id') id: string) {
+    const data = await this.service.remove(id);
+    return { data };
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Soft delete redemption record' })
+  @ApiParam({ name: 'id' })
+  async remove(@Param('id') id: string) {
+    await this.service.remove(id);
   }
 }
