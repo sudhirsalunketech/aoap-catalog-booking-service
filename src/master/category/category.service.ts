@@ -53,21 +53,9 @@ export class CategoryService {
     };
   }
 
-  async findAllCategories({
-    search,
-    page,
-    limit,
-    status,
-    propertyId,
-  }: FindAllCategoriesDto) {
+  async findAllCategories(query: FindAllCategoriesDto) {
     this.logger.log('Attempting to find categories...', this.context);
-    const result = await this.catalogCategory.findAllCategories({
-      search,
-      page,
-      limit,
-      status,
-      propertyId,
-    });
+    const result = await this.catalogCategory.findAllCategories(query);
 
     this.logger.log('Found categories successfully', this.context, result);
 

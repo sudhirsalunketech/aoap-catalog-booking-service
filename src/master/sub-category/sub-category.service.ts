@@ -62,21 +62,9 @@ export class SubCategoryService {
     };
   }
 
-  async findAllSubCategories({
-    search,
-    categoryCode,
-    page,
-    limit,
-    status,
-  }: FindAllSubCategoriesDto) {
+  async findAllSubCategories(query: FindAllSubCategoriesDto) {
     this.logger.log('Attempting to find all sub categories...', this.context);
-    const result = await this.catalogSubCategory.findAllSubCategories({
-      search,
-      categoryCode,
-      page,
-      limit,
-      status,
-    });
+    const result = await this.catalogSubCategory.findAllSubCategories(query);
     this.logger.log(
       'Found all sub categories successfully',
       this.context,

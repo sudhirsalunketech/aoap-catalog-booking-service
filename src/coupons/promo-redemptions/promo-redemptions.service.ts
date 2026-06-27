@@ -1,6 +1,7 @@
 import {
   CreateRedemptionDto,
   PromoRedemptionsDataService,
+  ReverseRedemptionDto,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 
@@ -14,5 +15,21 @@ export class PromoRedemptionsService {
 
   list(query: any) {
     return this.dataSvc.list(query);
+  }
+
+  getById(id: string) {
+    return this.dataSvc.getById(id);
+  }
+
+  reverse(id: string, dto: ReverseRedemptionDto) {
+    return this.dataSvc.reverse(id, dto, 'catalog-service');
+  }
+
+  remove(id: string) {
+    return this.dataSvc.softDelete(id, 'catalog-service');
+  }
+
+  getAnalytics(query: any) {
+    return this.dataSvc.getAnalytics(query);
   }
 }

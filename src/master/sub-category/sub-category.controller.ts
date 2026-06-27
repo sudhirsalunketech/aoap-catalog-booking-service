@@ -90,24 +90,19 @@ export class SubCategoryController {
     required: false,
     example: StatusEnum.ACTIVE,
   })
+  @ApiQuery({
+    name: 'isSystemDefined',
+    required: false,
+    example: true,
+    description:
+      'Filter by system-defined flag. Omit for all; true for system-defined; false for user-defined.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Catalog sub categories retrieved successfully',
   })
-  async findAllSubCategories(
-    @Query('search') search?: string,
-    @Query('categoryCode') categoryCode?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
-  ) {
-    return await this.subCategoryService.findAllSubCategories({
-      search,
-      categoryCode,
-      page,
-      limit,
-      status,
-    });
+  async findAllSubCategories(@Query() query: FindAllSubCategoriesDto) {
+    return await this.subCategoryService.findAllSubCategories(query);
   }
 
   @Get(':id')

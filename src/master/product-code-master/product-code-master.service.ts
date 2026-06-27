@@ -64,28 +64,12 @@ export class ProductCodeMasterService {
     };
   }
 
-  async findAllProductCodesMaster({
-    search,
-    page,
-    limit,
-    status,
-    propertyId,
-    categoryId,
-    subCategoryId,
-  }: FindAllProductCodesDto) {
+  async findAllProductCodesMaster(query: FindAllProductCodesDto) {
     this.logger.log(
       'Attempting to find all product code masters...',
       this.context,
     );
-    const result = await this.productCodeMasterRepo.findAllProductCodes({
-      search,
-      page,
-      limit,
-      status,
-      propertyId,
-      categoryId,
-      subCategoryId,
-    });
+    const result = await this.productCodeMasterRepo.findAllProductCodes(query);
     this.logger.log(
       'Found all product code masters successfully',
       this.context,
