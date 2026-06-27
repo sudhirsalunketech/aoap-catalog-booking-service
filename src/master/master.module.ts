@@ -9,6 +9,7 @@ import { ProductBaseRateModule } from './product-base-rate/product-base-rate.mod
 import { ProductPriceMatrixModule } from './product-price-matrix/product-price-matrix.module';
 import { BundleItemsMasterModule } from './bundle-items-master/bundle-items-master.module';
 import { ProductBundleMapModule } from './product-bundle-map/product-bundle-map.module';
+import { DropdownListModule } from './dropdown-list/dropdown-list.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ProductBundleMapModule } from './product-bundle-map/product-bundle-map.
     ProductPriceMatrixModule,
     BundleItemsMasterModule,
     ProductBundleMapModule,
+    DropdownListModule,
   ],
   controllers: [],
   providers: [],

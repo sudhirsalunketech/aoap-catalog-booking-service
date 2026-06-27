@@ -20,13 +20,19 @@ export class ProductCodeMasterService {
     private readonly exportService: ExportRepo,
   ) {}
 
-  async createProductCodeMaster(dto: CreateProductCodeMasterDto) {
+  async createProductCodeMaster(
+    dto: CreateProductCodeMasterDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to create product code master...',
       this.context,
       dto,
     );
-    const result = await this.productCodeMasterRepo.createProductCode(dto);
+    const result = await this.productCodeMasterRepo.createProductCode(
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Product code master created successfully',
       this.context,
@@ -63,6 +69,9 @@ export class ProductCodeMasterService {
     page,
     limit,
     status,
+    propertyId,
+    categoryId,
+    subCategoryId,
   }: FindAllProductCodesDto) {
     this.logger.log(
       'Attempting to find all product code masters...',
@@ -73,6 +82,9 @@ export class ProductCodeMasterService {
       page,
       limit,
       status,
+      propertyId,
+      categoryId,
+      subCategoryId,
     });
     this.logger.log(
       'Found all product code masters successfully',
@@ -86,13 +98,21 @@ export class ProductCodeMasterService {
     };
   }
 
-  async updateProductCodeMaster(id: number, dto: UpdateProductCodeMasterDto) {
+  async updateProductCodeMaster(
+    id: number,
+    dto: UpdateProductCodeMasterDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to update product code master by id...',
       this.context,
       { id },
     );
-    const result = await this.productCodeMasterRepo.updateProductCode(id, dto);
+    const result = await this.productCodeMasterRepo.updateProductCode(
+      id,
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Updated product code master by id successfully',
       this.context,
@@ -105,13 +125,16 @@ export class ProductCodeMasterService {
     };
   }
 
-  async deleteProductCodeMaster(id: number) {
+  async deleteProductCodeMaster(id: number, actorStaffId: string) {
     this.logger.log(
       'Attempting to delete product code master by id...',
       this.context,
       { id },
     );
-    const result = await this.productCodeMasterRepo.deleteProductCode(id);
+    const result = await this.productCodeMasterRepo.deleteProductCode(
+      id,
+      actorStaffId,
+    );
     this.logger.log(
       'Deleted product code master by id successfully',
       this.context,

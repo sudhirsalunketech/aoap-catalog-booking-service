@@ -15,13 +15,25 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { ApiConsumes, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../../common/auth-request.util';
 import { BundleItemsMasterService } from './bundle-items-master.service';
 
 @ApiTags('Catalog bundle items master')
@@ -91,11 +103,22 @@ export class BundleItemsMasterController {
   }
 
   @Post('export')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Export bundle items masters using same filters as list API',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllBundleItemsMasterDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
+    resolveStaffIdFromRequest(req);
     const payload = await this.bundleItemsMasterService.export(query, body);
 
     res.setHeader('Content-Type', payload.contentType);
