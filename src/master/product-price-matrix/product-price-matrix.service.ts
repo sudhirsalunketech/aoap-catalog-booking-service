@@ -9,6 +9,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
+import { CatalogPricingAdminNotificationService } from '../catalog-pricing-admin-notification.service';
 
 @Injectable()
 export class ProductPriceMatrixService {
@@ -17,16 +18,25 @@ export class ProductPriceMatrixService {
   constructor(
     private readonly priceMatrixRepo: CatalogProductPriceMatrixRepo,
     private readonly logger: WinstonLogger,
-    private readonly exportService: ExportRepo, // injected export repo
+    private readonly exportService: ExportRepo,
+    private readonly adminNotificationService: CatalogPricingAdminNotificationService,
   ) {}
 
-  async createProductPriceMatrix(dto: CreateProductPriceMatrixDto) {
+  async createProductPriceMatrix(
+    dto: CreateProductPriceMatrixDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to create product price matrix...',
       this.context,
       dto,
     );
     const result = await this.priceMatrixRepo.createProductPriceMatrix(dto);
+    this.adminNotificationService.notifyProductPriceMatrixChanged(
+      'created',
+      result,
+      actorStaffId,
+    );
     this.logger.log(
       'Product price matrix created successfully',
       this.context,
@@ -66,6 +76,9 @@ export class ProductPriceMatrixService {
     limit,
     status,
     productCodeId,
+    propertyId,
+    categoryId,
+    subCategoryId,
     dayType,
     currencyCode,
   }: {
@@ -74,6 +87,9 @@ export class ProductPriceMatrixService {
     limit?: number;
     status?: StatusEnum;
     productCodeId?: number;
+    propertyId?: number;
+    categoryId?: number;
+    subCategoryId?: number;
     dayType?: DayTypeEnum;
     currencyCode?: string;
   }) {
@@ -87,6 +103,9 @@ export class ProductPriceMatrixService {
       limit,
       status,
       productCodeId,
+      propertyId,
+      categoryId,
+      subCategoryId,
       dayType,
       currencyCode,
     });
@@ -102,13 +121,22 @@ export class ProductPriceMatrixService {
     };
   }
 
-  async updateProductPriceMatrix(id: string, dto: UpdateProductPriceMatrixDto) {
+  async updateProductPriceMatrix(
+    id: string,
+    dto: UpdateProductPriceMatrixDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to update product price matrix by id...',
       this.context,
       { id },
     );
     const result = await this.priceMatrixRepo.updateProductPriceMatrix(id, dto);
+    this.adminNotificationService.notifyProductPriceMatrixChanged(
+      'updated',
+      result,
+      actorStaffId,
+    );
     this.logger.log(
       'Updated product price matrix by id successfully',
       this.context,
@@ -121,13 +149,18 @@ export class ProductPriceMatrixService {
     };
   }
 
-  async deleteProductPriceMatrix(id: string) {
+  async deleteProductPriceMatrix(id: string, actorStaffId: string) {
     this.logger.log(
       'Attempting to delete product price matrix by id...',
       this.context,
       { id },
     );
     const result = await this.priceMatrixRepo.deleteProductPriceMatrix(id);
+    this.adminNotificationService.notifyProductPriceMatrixChanged(
+      'deleted',
+      result,
+      actorStaffId,
+    );
     this.logger.log(
       'Deleted product price matrix by id successfully',
       this.context,

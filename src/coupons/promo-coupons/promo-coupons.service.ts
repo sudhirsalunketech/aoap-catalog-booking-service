@@ -41,10 +41,12 @@ export class PromoCouponsService {
     }
     const created = await this.dataSvc.create(dto, actorStaffId);
     const full = await this.dataSvc.getFull(created.couponId);
-    this.adminNotificationService.notifyCouponChanged('created', full);
-    if (full.status === 'PUBLISHED') {
-      this.adminNotificationService.notifyCouponChanged('published', full);
-    }
+    const action = full.status === 'PUBLISHED' ? 'published' : 'created';
+    this.adminNotificationService.notifyCouponChanged(
+      action,
+      full,
+      actorStaffId,
+    );
     return created as PromoCoupon;
   }
 
@@ -54,7 +56,11 @@ export class PromoCouponsService {
   ) {
     const result = await this.dataSvc.createWizard(dto, actorStaffId);
     const action = result.status === 'PUBLISHED' ? 'published' : 'created';
-    this.adminNotificationService.notifyCouponChanged(action, result);
+    this.adminNotificationService.notifyCouponChanged(
+      action,
+      result,
+      actorStaffId,
+    );
     return result;
   }
 
@@ -102,7 +108,11 @@ export class PromoCouponsService {
     );
 
     if (notifyAdmin) {
-      this.adminNotificationService.notifyCouponChanged('created', result);
+      this.adminNotificationService.notifyCouponChanged(
+        'updated',
+        result,
+        actorStaffId,
+      );
     }
 
     return result;
@@ -161,7 +171,13 @@ export class PromoCouponsService {
     dto: UpdateCouponWizardDto,
     actorStaffId = 'system',
   ) {
-    return this.dataSvc.updateWizard(id, dto, actorStaffId);
+    const result = await this.dataSvc.updateWizard(id, dto, actorStaffId);
+    this.adminNotificationService.notifyCouponChanged(
+      'updated',
+      result,
+      actorStaffId,
+    );
+    return result;
   }
 
   async getOfferTypeOptions() {
@@ -204,7 +220,11 @@ export class PromoCouponsService {
 
   async publish(id: string, actorStaffId = 'system') {
     const result = await this.dataSvc.publish(id, actorStaffId);
-    this.adminNotificationService.notifyCouponChanged('published', result);
+    this.adminNotificationService.notifyCouponChanged(
+      'published',
+      result,
+      actorStaffId,
+    );
     return result;
   }
 
@@ -217,16 +237,33 @@ export class PromoCouponsService {
   }
 
   async update(id: string, dto: UpdateCouponDto, actorStaffId = 'system') {
-    return this.dataSvc.update(id, dto, actorStaffId);
+    const updated = await this.dataSvc.update(id, dto, actorStaffId);
+    const full = await this.dataSvc.getFull(id);
+    this.adminNotificationService.notifyCouponChanged(
+      'updated',
+      full,
+      actorStaffId,
+    );
+    return updated;
   }
 
   async remove(id: string, actorStaffId = 'system') {
-    return this.dataSvc.softDelete(id, actorStaffId);
+    const full = await this.dataSvc.getFull(id);
+    await this.dataSvc.softDelete(id, actorStaffId);
+    this.adminNotificationService.notifyCouponChanged(
+      'deleted',
+      full,
+      actorStaffId,
+    );
   }
 
   async clone(id: string, dto: CloneCouponDto, actorStaffId = 'system') {
     const result = await this.dataSvc.clone(id, dto, actorStaffId);
-    this.adminNotificationService.notifyCouponChanged('created', result);
+    this.adminNotificationService.notifyCouponChanged(
+      'created',
+      result,
+      actorStaffId,
+    );
     return result;
   }
 

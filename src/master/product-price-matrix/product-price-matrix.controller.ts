@@ -40,65 +40,152 @@ export class ProductPriceMatrixController {
 
   @Post()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Create a new product price matrix' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Create a new product price matrix',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiResponse({ status: 201, description: 'Created' })
-  async createProductPriceMatrix(@Body() dto: CreateProductPriceMatrixDto) {
-    return await this.priceMatrixService.createProductPriceMatrix(dto);
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async createProductPriceMatrix(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body() dto: CreateProductPriceMatrixDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.priceMatrixService.createProductPriceMatrix(
+      dto,
+      actorStaffId,
+    );
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get all price matrices with search & pagination' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Get all price matrices with search & pagination',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiQuery({ name: 'search', required: false })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
   @ApiQuery({ name: 'status', required: false, example: 'active' })
   @ApiQuery({ name: 'productCodeId', required: false, type: Number })
+  @ApiQuery({ name: 'propertyId', required: false, type: Number })
+  @ApiQuery({ name: 'categoryId', required: false, type: Number })
+  @ApiQuery({ name: 'subCategoryId', required: false, type: Number })
   @ApiQuery({ name: 'dayType', required: false, enum: ['WEEKDAY', 'WEEKEND'] })
   @ApiQuery({ name: 'currencyCode', required: false })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async findAllProductPriceMatrices(
+    @Req() req: AuthenticatedStaffRequest,
     @Query('search') search?: string,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
     @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
     @Query('productCodeId') productCodeId?: number,
+    @Query('propertyId') propertyId?: number,
+    @Query('categoryId') categoryId?: number,
+    @Query('subCategoryId') subCategoryId?: number,
     @Query('dayType') dayType?: DayTypeEnum,
     @Query('currencyCode') currencyCode?: string,
   ) {
+    resolveStaffIdFromRequest(req);
     return await this.priceMatrixService.findAllProductPriceMatrices({
       search,
       page,
       limit,
       status,
       productCodeId,
+      propertyId,
+      categoryId,
+      subCategoryId,
       dayType,
       currencyCode,
     });
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get price matrix by ID' })
-  async findProductPriceMatrixById(@Param('id') id: string) {
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Get price matrix by ID',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async findProductPriceMatrixById(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id') id: string,
+  ) {
+    resolveStaffIdFromRequest(req);
     return await this.priceMatrixService.findProductPriceMatrixById(id);
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update price matrix by ID' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Update price matrix by ID',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async updateProductPriceMatrix(
+    @Req() req: AuthenticatedStaffRequest,
     @Param('id') id: string,
     @Body() dto: UpdateProductPriceMatrixDto,
   ) {
-    return await this.priceMatrixService.updateProductPriceMatrix(id, dto);
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.priceMatrixService.updateProductPriceMatrix(
+      id,
+      dto,
+      actorStaffId,
+    );
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Soft delete price matrix by ID' })
-  async deleteProductPriceMatrix(@Param('id') id: string) {
-    return await this.priceMatrixService.deleteProductPriceMatrix(id);
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Soft delete price matrix by ID',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async deleteProductPriceMatrix(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id') id: string,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.priceMatrixService.deleteProductPriceMatrix(
+      id,
+      actorStaffId,
+    );
   }
 
   @Put(':id/activate')
-  @ApiOperation({ summary: 'Reactivate a soft-deleted price matrix' })
-  async activateProductPriceMatrix(@Param('id') id: string) {
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Reactivate a soft-deleted price matrix',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async activateProductPriceMatrix(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id') id: string,
+  ) {
+    resolveStaffIdFromRequest(req);
     return await this.priceMatrixService.activateProductPriceMatrix(id);
   }
 

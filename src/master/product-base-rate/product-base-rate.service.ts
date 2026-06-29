@@ -9,6 +9,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
+import { CatalogPricingAdminNotificationService } from '../catalog-pricing-admin-notification.service';
 
 @Injectable()
 export class ProductBaseRateService {
@@ -18,6 +19,7 @@ export class ProductBaseRateService {
     private readonly baseRateRepo: CatalogProductBaseRateRepo,
     private readonly logger: WinstonLogger,
     private readonly exportService: ExportRepo,
+    private readonly adminNotificationService: CatalogPricingAdminNotificationService,
   ) {}
 
   async createProductBaseRate(
@@ -38,6 +40,17 @@ export class ProductBaseRateService {
       this.context,
       result,
     );
+
+    for (const created of result.created) {
+      const full = await this.baseRateRepo.findProductBaseRateById(
+        created.baseRateId,
+      );
+      this.adminNotificationService.notifyProductBaseRateChanged(
+        'created',
+        full,
+        actorStaffId,
+      );
+    }
 
     const isBulk = result.created.length > 1 || result.skipped.length > 0;
     return {
@@ -106,6 +119,11 @@ export class ProductBaseRateService {
       dto,
       actorStaffId,
     );
+    this.adminNotificationService.notifyProductBaseRateChanged(
+      'updated',
+      result,
+      actorStaffId,
+    );
     this.logger.log(
       'Updated base rate by id successfully',
       this.context,
@@ -124,6 +142,11 @@ export class ProductBaseRateService {
     });
     const result = await this.baseRateRepo.deleteProductBaseRate(
       id,
+      actorStaffId,
+    );
+    this.adminNotificationService.notifyProductBaseRateChanged(
+      'deleted',
+      result,
       actorStaffId,
     );
     this.logger.log('Deleted base rate by id successfully', this.context, {

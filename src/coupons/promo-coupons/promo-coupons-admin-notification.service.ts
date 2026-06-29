@@ -1,10 +1,117 @@
-import { NotificationSendTypeEnum, WinstonLogger } from '@aoap/aoap-data-layer';
+import {
+  Category,
+  NotificationSendTypeEnum,
+  ProductCatalogMaster,
+  PropertyMaster,
+  StaffUser,
+  SubCategory,
+  WinstonLogger,
+} from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
 import axios from 'axios';
+import { In, Repository } from 'typeorm';
 import { concernConfig } from '@/config/config';
+import { resolveAdminCouponListUrl } from '@/common/admin-portal-url.util';
 
-type CouponNotificationAction = 'created' | 'published';
+type CouponNotificationAction = 'created' | 'updated' | 'deleted' | 'published';
+
+const COUPON_ACTION_META: Record<
+  CouponNotificationAction,
+  { label: string; badge: string; headerGradient: string }
+> = {
+  created: {
+    label: 'Created',
+    badge:
+      '<span style="display:inline-block;background:rgba(255,255,255,0.22);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.8px;padding:5px 12px;border-radius:999px;text-transform:uppercase;border:1px solid rgba(255,255,255,0.35);">New Draft</span>',
+    headerGradient: 'linear-gradient(135deg,#ea580c 0%,#f59e0b 100%)',
+  },
+  updated: {
+    label: 'Updated',
+    badge:
+      '<span style="display:inline-block;background:rgba(255,255,255,0.22);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.8px;padding:5px 12px;border-radius:999px;text-transform:uppercase;border:1px solid rgba(255,255,255,0.35);">Updated</span>',
+    headerGradient: 'linear-gradient(135deg,#2563eb 0%,#3b82f6 100%)',
+  },
+  deleted: {
+    label: 'Deleted',
+    badge:
+      '<span style="display:inline-block;background:rgba(255,255,255,0.22);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.8px;padding:5px 12px;border-radius:999px;text-transform:uppercase;border:1px solid rgba(255,255,255,0.35);">Deleted</span>',
+    headerGradient: 'linear-gradient(135deg,#dc2626 0%,#ef4444 100%)',
+  },
+  published: {
+    label: 'Published',
+    badge:
+      '<span style="display:inline-block;background:rgba(255,255,255,0.22);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.8px;padding:5px 12px;border-radius:999px;text-transform:uppercase;border:1px solid rgba(255,255,255,0.35);">Now Live</span>',
+    headerGradient: 'linear-gradient(135deg,#059669 0%,#10b981 100%)',
+  },
+};
+
+const APPLICABILITY_ACTIVITY_LABELS: Record<string, string> = {
+  FISHING_EXCURSION: 'Fishing Excursion',
+  SHOOTING_EXPERIENCE: 'Shooting Experience',
+  DIRT_BIKE_ADVENTURE: 'Dirt Bike Adventure',
+  BUGGY_RACING: 'Buggy Racing',
+};
+
+const APPLICABILITY_FOOD_LABELS: Record<string, string> = {
+  BREAKFAST: 'Breakfast',
+  WELCOME_MEAL: 'Welcome Meal',
+  BUFFET_DINNER: 'Buffet Dinner',
+  KIDS_MEAL: 'Kids Meal',
+};
+
+const APPLICABILITY_CATEGORY_LABELS: Record<string, string> = {
+  ...APPLICABILITY_ACTIVITY_LABELS,
+  ...APPLICABILITY_FOOD_LABELS,
+};
+
+const OFFER_TYPE_UI: Record<
+  string,
+  {
+    title: string;
+    description: string;
+    icon: string;
+    iconBg: string;
+    iconColor: string;
+  }
+> = {
+  PERCENTAGE: {
+    title: 'Percentage Discount',
+    description: 'Discount by percentage.',
+    icon: '%',
+    iconBg: '#eff6ff',
+    iconColor: '#2563eb',
+  },
+  FLAT: {
+    title: 'Flat Discount',
+    description: 'Fixed amount off.',
+    icon: '$',
+    iconBg: '#ecfdf5',
+    iconColor: '#16a34a',
+  },
+  FREE_ACTIVITY: {
+    title: 'Free Activity',
+    description: 'Complimentary experience.',
+    icon: '✦',
+    iconBg: '#fff7ed',
+    iconColor: '#ea580c',
+  },
+  LOYALTY_CREDITS: {
+    title: 'Loyalty Credits',
+    description: 'Spendable resort credit.',
+    icon: '◆',
+    iconBg: '#f5f3ff',
+    iconColor: '#7c3aed',
+  },
+  FREE_MEAL: {
+    title: 'Free Meal',
+    description: 'Complimentary dining.',
+    icon: '⌘',
+    iconBg: '#fdf2f8',
+    iconColor: '#db2777',
+  },
+};
 
 interface CouponFullNotificationPayload {
   couponId: string;
@@ -42,7 +149,7 @@ interface CouponFullNotificationPayload {
     scope?: string;
     productId?: string | null;
     propertyId?: string | null;
-    categoryId?: string | null;
+    categoryCode?: string | null;
   }>;
 }
 
@@ -54,6 +161,17 @@ export class PromoCouponsAdminNotificationService {
   constructor(
     private readonly logger: WinstonLogger,
     private readonly config: ConfigService,
+    @InjectRepository(ProductCatalogMaster, 'postgres')
+    private readonly productRepo: Repository<ProductCatalogMaster>,
+    @InjectRepository(PropertyMaster, 'postgres')
+    private readonly propertyRepo: Repository<PropertyMaster>,
+    @InjectRepository(Category, 'postgres')
+    private readonly categoryRepo: Repository<Category>,
+    @InjectRepository(SubCategory, 'postgres')
+    private readonly subCategoryRepo: Repository<SubCategory>,
+
+    @InjectRepository(StaffUser, 'postgres')
+    private readonly staffUserRepo: Repository<StaffUser>,
   ) {
     this.notificationServiceUrl =
       this.config.get<string>('NOTIFICATION_URL') ||
@@ -104,7 +222,8 @@ export class PromoCouponsAdminNotificationService {
       return;
     }
 
-    const actionLabel = action === 'created' ? 'Created' : 'Published';
+    const actionMeta = COUPON_ACTION_META[action];
+    const actionLabel = actionMeta.label;
     const couponName = coupon.couponName || coupon.code;
     const subject = `Promo Coupon ${actionLabel}: ${couponName}`;
     const actionAt = new Date().toLocaleString('en-US', {
@@ -115,19 +234,22 @@ export class PromoCouponsAdminNotificationService {
       minute: '2-digit',
       hour12: true,
     });
-    const actionBy = this.formatActionBy(
+    const actionBy = await this.formatActionBy(
       coupon.createdBy,
       coupon.updatedBy,
       actorId,
       action,
     );
-    const adminLoginUrl = this.resolveAdminLoginUrl();
+    const adminLoginUrl = resolveAdminCouponListUrl(this.config);
     const emailContent = this.buildEmailContent();
     const bcc = concernConfig.notificationBcc;
 
     const validity = coupon.activeValidity;
     const rule = coupon.activeRule;
-    const applicabilitySummary = this.formatApplicability(
+    const applicabilitySummary = await this.formatApplicability(
+      coupon.applicability ?? [],
+    );
+    const applicabilityHtml = await this.formatApplicabilityHtml(
       coupon.applicability ?? [],
     );
 
@@ -140,10 +262,19 @@ export class PromoCouponsAdminNotificationService {
     const offerTypeDescription = this.describeOfferType(offerTypeRaw);
     const offerRewardDetail = this.formatOfferRewardDetail(
       offerTypeRaw,
+      coupon.value,
       coupon.offerMetadata,
     );
-    const statusBadge = this.buildStatusBadge(coupon.status);
-    const actionBadge = this.buildActionBadge(action);
+    const offerTypeBadge = this.buildOfferTypeBadge(offerTypeRaw);
+    const offerReferenceSummary = this.buildOfferReferenceSummary(
+      offerTypeRaw,
+      coupon.value,
+      coupon.offerMetadata,
+      applicabilitySummary,
+    );
+    const statusBadge = this.buildStatusBadge(coupon.status, action);
+    const actionBadge = actionMeta.badge;
+    const headerGradient = actionMeta.headerGradient;
     const dayRestrictionLabel = this.formatDayRestriction(
       validity?.dayRestrictionType,
     );
@@ -164,12 +295,15 @@ export class PromoCouponsAdminNotificationService {
       actionBy,
       actionAt,
       actionBadge,
+      headerGradient,
       couponName: couponName || 'N/A',
       couponCode: coupon.code || 'N/A',
       description: coupon.description || 'No description provided',
       offerType: this.formatOfferType(coupon.type),
       offerTypeLabel: this.formatOfferTypeLabel(offerTypeRaw),
       offerTypeDescription,
+      offerTypeBadge,
+      offerReferenceSummary,
       offerHeadline,
       offerValue: this.formatOfferValue(coupon.type, coupon.value),
       offerRewardDetail,
@@ -205,7 +339,8 @@ export class PromoCouponsAdminNotificationService {
       guestSegment: this.formatGuestSegment(rule?.guestSegment),
       eligibilitySummary,
       usageSummary,
-      applicability: applicabilitySummary,
+      applicability: applicabilityHtml,
+      applicabilityText: applicabilitySummary,
       redemptionCount: String(coupon.redemptionCount ?? 0),
       adminLoginUrl,
     };
@@ -280,22 +415,45 @@ export class PromoCouponsAdminNotificationService {
     return String(parseFloat(value.toFixed(2)));
   }
 
-  private formatActionBy(
+  private async formatActionBy(
     createdBy?: string | null,
     updatedBy?: string | null,
     actorId?: string,
     action: CouponNotificationAction = 'created',
-  ): string {
+  ): Promise<string> {
     const creator = createdBy?.trim();
     const updater = updatedBy?.trim();
     const actor = actorId?.trim();
 
     const raw =
-      action === 'published'
-        ? updater || creator || actor
-        : creator || updater || actor;
+      action === 'created'
+        ? creator || updater || actor
+        : updater || creator || actor;
 
-    return this.normalizeActorLabel(raw);
+    return this.normalizeActorLabel(await this.resolveStaffDisplayName(raw));
+  }
+
+  private async resolveStaffDisplayName(
+    actor?: string,
+  ): Promise<string | undefined> {
+    const raw = actor?.trim();
+    if (!raw || !/^\d+$/.test(raw)) {
+      return raw;
+    }
+
+    const staffUser = await this.staffUserRepo.findOne({
+      where: { staffId: raw },
+      select: ['firstName', 'lastName', 'email'],
+    });
+    if (!staffUser) {
+      return raw;
+    }
+
+    const fullName = [staffUser.firstName, staffUser.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    return fullName || staffUser.email || raw;
   }
 
   private normalizeActorLabel(actor?: string): string {
@@ -329,18 +487,169 @@ export class PromoCouponsAdminNotificationService {
     }
   }
 
-  private formatApplicability(
+  private async formatApplicability(
     items: CouponFullNotificationPayload['applicability'],
+  ): Promise<string> {
+    const labels = await this.resolveApplicabilityLabels(items);
+    if (!labels.length) return 'All products & categories';
+    return labels.join(' · ');
+  }
+
+  private async formatApplicabilityHtml(
+    items: CouponFullNotificationPayload['applicability'],
+  ): Promise<string> {
+    const labels = await this.resolveApplicabilityLabels(items);
+    if (!labels.length) {
+      return '<span style="display:inline-block;background:#f3f4f6;color:#374151;border:1px solid #e5e7eb;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:600;">All checkout categories</span>';
+    }
+    return labels
+      .map(
+        (label) =>
+          `<span style="display:inline-block;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;border-radius:999px;padding:5px 12px;margin:0 8px 8px 0;font-size:12px;font-weight:600;">${this.escapeHtml(label)}</span>`,
+      )
+      .join('');
+  }
+
+  private async resolveApplicabilityLabels(
+    items: CouponFullNotificationPayload['applicability'],
+  ): Promise<string[]> {
+    if (!items?.length) return [];
+
+    const productIds = [
+      ...new Set(
+        items
+          .filter(
+            (item) =>
+              String(item.scope).toUpperCase() === 'PRODUCT' && item.productId,
+          )
+          .map((item) => String(item.productId)),
+      ),
+    ];
+    const propertyIds = [
+      ...new Set(
+        items
+          .filter(
+            (item) =>
+              String(item.scope).toUpperCase() === 'PROPERTY' &&
+              item.propertyId,
+          )
+          .map((item) => String(item.propertyId)),
+      ),
+    ];
+    const categoryCodes = [
+      ...new Set(
+        items
+          .filter(
+            (item) =>
+              String(item.scope).toUpperCase() === 'CATEGORY' &&
+              item.categoryCode,
+          )
+          .map((item) => String(item.categoryCode).toUpperCase()),
+      ),
+    ];
+    const unresolvedCategoryCodes = categoryCodes.filter(
+      (code) => !APPLICABILITY_CATEGORY_LABELS[code],
+    );
+
+    const [products, properties, subCategories, categories] = await Promise.all(
+      [
+        productIds.length
+          ? this.productRepo.find({
+              where: { productId: In(productIds.map((id) => Number(id))) },
+              select: ['productId', 'name'],
+            })
+          : Promise.resolve([]),
+        propertyIds.length
+          ? this.propertyRepo.find({
+              where: { propertyId: In(propertyIds.map((id) => Number(id))) },
+              select: ['propertyId', 'name'],
+            })
+          : Promise.resolve([]),
+        unresolvedCategoryCodes.length
+          ? this.subCategoryRepo.find({
+              where: { code: In(unresolvedCategoryCodes) },
+              select: ['code', 'name'],
+            })
+          : Promise.resolve([]),
+        unresolvedCategoryCodes.length
+          ? this.categoryRepo.find({
+              where: { code: In(unresolvedCategoryCodes) },
+              select: ['code', 'name'],
+            })
+          : Promise.resolve([]),
+      ],
+    );
+
+    const productNames = new Map(
+      products.map((product) => [String(product.productId), product.name]),
+    );
+    const propertyNames = new Map(
+      properties.map((property) => [
+        String(property.propertyId),
+        property.name,
+      ]),
+    );
+    const categoryLabelByCode = new Map<string, string>(
+      Object.entries(APPLICABILITY_CATEGORY_LABELS),
+    );
+    for (const subCategory of subCategories) {
+      categoryLabelByCode.set(subCategory.code.toUpperCase(), subCategory.name);
+    }
+    for (const category of categories) {
+      categoryLabelByCode.set(category.code.toUpperCase(), category.name);
+    }
+
+    return items.map((item) =>
+      this.formatApplicabilityItem(
+        item,
+        productNames,
+        propertyNames,
+        categoryLabelByCode,
+      ),
+    );
+  }
+
+  private formatApplicabilityItem(
+    item: NonNullable<CouponFullNotificationPayload['applicability']>[number],
+    productNames: Map<string, string>,
+    propertyNames: Map<string, string>,
+    categoryLabelByCode: Map<string, string>,
   ): string {
-    if (!items?.length) return 'All products & categories';
-    const scopes = items.map((a) => {
-      const scope = String(a.scope || 'UNKNOWN').toUpperCase();
-      const ref = a.productId || a.propertyId || a.categoryId;
-      if (scope === 'ALL') return 'Entire resort';
-      if (ref) return `${this.formatScopeLabel(scope)} (#${ref})`;
-      return this.formatScopeLabel(scope);
-    });
-    return scopes.join(' · ');
+    const scope = String(item.scope || 'UNKNOWN').toUpperCase();
+    if (scope === 'ALL') return 'Entire resort';
+
+    if (scope === 'PRODUCT' && item.productId) {
+      const name = productNames.get(String(item.productId));
+      return name
+        ? `Accommodation: ${name}`
+        : `Accommodation (${item.productId})`;
+    }
+
+    if (scope === 'PROPERTY' && item.propertyId) {
+      const name = propertyNames.get(String(item.propertyId));
+      return name ? `Property: ${name}` : `Property (${item.propertyId})`;
+    }
+
+    if (scope === 'CATEGORY' && item.categoryCode) {
+      const code = String(item.categoryCode).toUpperCase();
+      const name =
+        categoryLabelByCode.get(code) ?? this.humanizeApplicabilityCode(code);
+      if (APPLICABILITY_ACTIVITY_LABELS[code]) {
+        return `Activity: ${name}`;
+      }
+      if (APPLICABILITY_FOOD_LABELS[code]) {
+        return `Food and Drink: ${name}`;
+      }
+      return `Category: ${name}`;
+    }
+
+    return this.formatScopeLabel(scope);
+  }
+
+  private humanizeApplicabilityCode(code: string): string {
+    return code
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (char) => char.toUpperCase());
   }
 
   private formatScopeLabel(scope: string): string {
@@ -357,37 +666,76 @@ export class PromoCouponsAdminNotificationService {
   }
 
   private formatOfferTypeLabel(type: string): string {
-    switch (type) {
-      case 'PERCENTAGE':
-        return 'Percentage Discount';
-      case 'FLAT':
-        return 'Flat Dollar Off';
-      case 'FREE_ACTIVITY':
-        return 'Free Activity Reward';
-      case 'LOYALTY_CREDITS':
-        return 'Loyalty Credits';
-      case 'FREE_MEAL':
-        return 'Free Meal Voucher';
-      default:
-        return this.formatOfferType(type);
-    }
+    return (
+      OFFER_TYPE_UI[String(type).toUpperCase()]?.title ??
+      this.formatOfferType(type)
+    );
   }
 
   private describeOfferType(type: string): string {
-    switch (type) {
-      case 'PERCENTAGE':
-        return 'Guests receive a percentage off the eligible booking total.';
-      case 'FLAT':
-        return 'Guests receive a fixed dollar amount off the eligible booking total.';
-      case 'FREE_ACTIVITY':
-        return 'Guests receive a complimentary activity experience.';
-      case 'LOYALTY_CREDITS':
-        return 'Guests earn loyalty credits applied to their account.';
-      case 'FREE_MEAL':
-        return 'Guests receive a complimentary meal voucher.';
-      default:
-        return 'Custom offer configured in the admin portal.';
+    return (
+      OFFER_TYPE_UI[String(type).toUpperCase()]?.description ??
+      'Custom offer configured in the admin portal.'
+    );
+  }
+
+  private buildOfferTypeBadge(type: string): string {
+    const config =
+      OFFER_TYPE_UI[String(type).toUpperCase()] ?? OFFER_TYPE_UI.PERCENTAGE;
+    return `
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;">
+  <tr>
+    <td style="width:52px;vertical-align:middle;padding-right:14px;">
+      <div style="width:44px;height:44px;border-radius:999px;background:${config.iconBg};color:${config.iconColor};font-size:20px;font-weight:700;line-height:44px;text-align:center;">${config.icon}</div>
+    </td>
+    <td style="vertical-align:middle;">
+      <p style="margin:0 0 4px;font-size:15px;font-weight:700;color:#111827;">${this.escapeHtml(config.title)}</p>
+      <p style="margin:0;font-size:13px;color:#6b7280;">${this.escapeHtml(config.description)}</p>
+    </td>
+  </tr>
+</table>`;
+  }
+
+  private buildOfferReferenceSummary(
+    type: string,
+    value?: string | number | null,
+    metadata?: Record<string, unknown> | null,
+    applicabilitySummary?: string,
+  ): string {
+    const normalizedType = String(type).toUpperCase();
+    const parts: string[] = [this.formatOfferTypeLabel(normalizedType)];
+
+    if (normalizedType === 'FREE_ACTIVITY') {
+      const activity = this.resolveActivityLabel(metadata);
+      const qty = Number(metadata?.rewardQuantity ?? 1);
+      parts.push(qty > 1 ? `${activity} × ${qty}` : activity);
+    } else if (normalizedType === 'FREE_MEAL') {
+      parts.push(this.resolveMealLabel(metadata));
+    } else if (normalizedType === 'PERCENTAGE' || normalizedType === 'FLAT') {
+      const formatted = this.formatOfferValue(normalizedType, value);
+      if (formatted !== 'N/A') parts.push(formatted);
+    } else if (normalizedType === 'LOYALTY_CREDITS') {
+      const formatted = this.formatOfferValue(normalizedType, value);
+      if (formatted !== 'N/A') parts.push(formatted);
     }
+
+    if (
+      applicabilitySummary &&
+      applicabilitySummary !== 'All products & categories'
+    ) {
+      parts.push(`Applies to: ${applicabilitySummary}`);
+    }
+
+    return parts.join(' · ');
+  }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   private buildOfferHeadline(
@@ -425,19 +773,26 @@ export class PromoCouponsAdminNotificationService {
 
   private formatOfferRewardDetail(
     type: string,
+    value?: string | number | null,
     metadata?: Record<string, unknown> | null,
   ): string {
-    if (!metadata || type === 'PERCENTAGE' || type === 'FLAT') {
-      return '—';
+    const normalizedType = String(type).toUpperCase();
+    if (normalizedType === 'PERCENTAGE' || normalizedType === 'FLAT') {
+      const formatted = this.formatOfferValue(normalizedType, value);
+      return formatted !== 'N/A' ? formatted : '—';
     }
-    if (type === 'LOYALTY_CREDITS')
-      return 'Credits added to guest loyalty balance';
-    if (type === 'FREE_ACTIVITY') {
+    if (normalizedType === 'LOYALTY_CREDITS') {
+      const formatted = this.formatOfferValue(normalizedType, value);
+      return formatted !== 'N/A'
+        ? `${formatted} · Credits added to guest loyalty balance`
+        : 'Credits added to guest loyalty balance';
+    }
+    if (normalizedType === 'FREE_ACTIVITY') {
       const activity = this.resolveActivityLabel(metadata);
       const qty = Number(metadata?.rewardQuantity ?? 1);
       return `${activity}${qty > 1 ? ` · Quantity: ${qty}` : ''}`;
     }
-    if (type === 'FREE_MEAL') {
+    if (normalizedType === 'FREE_MEAL') {
       return this.resolveMealLabel(metadata);
     }
     return '—';
@@ -449,39 +804,33 @@ export class PromoCouponsAdminNotificationService {
     const id = String(
       metadata?.rewardActivityId ?? metadata?.activityId ?? '',
     ).toUpperCase();
-    const labels: Record<string, string> = {
-      FISHING_EXCURSION: 'Fishing Excursion',
-      SHOOTING_EXPERIENCE: 'Shooting Experience',
-      DIRT_BIKE_ADVENTURE: 'Dirt Bike Adventure',
-      BUGGY_RACING: 'Buggy Racing',
-    };
-    return labels[id] || id.replace(/_/g, ' ') || 'Activity';
+    return (
+      APPLICABILITY_ACTIVITY_LABELS[id] ??
+      (this.humanizeApplicabilityCode(id) || 'Activity')
+    );
   }
 
   private resolveMealLabel(metadata?: Record<string, unknown> | null): string {
     const id = String(metadata?.mealVoucherItemId ?? '').toUpperCase();
-    const labels: Record<string, string> = {
-      BREAKFAST: 'Breakfast',
-      WELCOME_MEAL: 'Welcome Meal',
-      BUFFET_DINNER: 'Buffet Dinner',
-      KIDS_MEAL: 'Kids Meal',
-    };
-    return labels[id] || id.replace(/_/g, ' ') || 'Meal Voucher';
+    return (
+      APPLICABILITY_FOOD_LABELS[id] ??
+      (this.humanizeApplicabilityCode(id) || 'Meal Voucher')
+    );
   }
 
-  private buildStatusBadge(status?: string): string {
+  private buildStatusBadge(
+    status?: string,
+    action: CouponNotificationAction = 'created',
+  ): string {
+    if (action === 'deleted') {
+      return '<span style="display:inline-block;background:#fee2e2;color:#991b1b;font-size:11px;font-weight:700;letter-spacing:0.6px;padding:4px 10px;border-radius:999px;text-transform:uppercase;">Deleted · Inactive</span>';
+    }
+
     const normalized = String(status || 'DRAFT').toUpperCase();
     if (normalized === 'PUBLISHED') {
       return '<span style="display:inline-block;background:#dcfce7;color:#166534;font-size:11px;font-weight:700;letter-spacing:0.6px;padding:4px 10px;border-radius:999px;text-transform:uppercase;">Live · Published</span>';
     }
     return '<span style="display:inline-block;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700;letter-spacing:0.6px;padding:4px 10px;border-radius:999px;text-transform:uppercase;">Draft · Not live yet</span>';
-  }
-
-  private buildActionBadge(action: CouponNotificationAction): string {
-    if (action === 'published') {
-      return '<span style="display:inline-block;background:rgba(255,255,255,0.22);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.8px;padding:5px 12px;border-radius:999px;text-transform:uppercase;border:1px solid rgba(255,255,255,0.35);">Now Live</span>';
-    }
-    return '<span style="display:inline-block;background:rgba(255,255,255,0.22);color:#fff;font-size:11px;font-weight:700;letter-spacing:0.8px;padding:5px 12px;border-radius:999px;text-transform:uppercase;border:1px solid rgba(255,255,255,0.35);">Saved as Draft</span>';
   }
 
   private formatDayRestriction(type?: string | null): string {
@@ -564,7 +913,7 @@ export class PromoCouponsAdminNotificationService {
     return `
 <div style="max-width:640px;margin:24px auto;background:#f8fafc;border-radius:16px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#1f2937;line-height:1.5;">
   <!-- Header -->
-  <div style="background:linear-gradient(135deg,#ea580c 0%,#f59e0b 100%);padding:28px 24px 24px;text-align:center;color:#fff;">
+  <div style="background:{{headerGradient}};padding:28px 24px 24px;text-align:center;color:#fff;">
     <div style="margin-bottom:12px;">{{actionBadge}}</div>
     <h1 style="margin:0 0 8px;font-size:22px;font-weight:700;letter-spacing:-0.3px;">Promo Coupon {{actionLabel}}</h1>
     <p style="margin:0;font-size:14px;opacity:0.92;">{{couponName}}</p>
@@ -580,10 +929,11 @@ export class PromoCouponsAdminNotificationService {
 
     <!-- Offer highlight -->
     <div style="background:linear-gradient(135deg,#fff7ed 0%,#ffedd5 100%);border:1px solid #fed7aa;border-radius:12px;padding:22px 20px;margin-bottom:20px;">
+      <p style="margin:0 0 12px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#c2410c;">Choose the type of offer</p>
+      <div style="background:#fff;border:1px solid #fed7aa;border-radius:12px;padding:16px;margin-bottom:16px;">{{offerTypeBadge}}</div>
       <p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#c2410c;">What guests receive</p>
       <p style="margin:0 0 10px;font-size:26px;font-weight:800;color:#9a3412;line-height:1.2;">{{offerHeadline}}</p>
-      <p style="margin:0 0 14px;font-size:13px;font-weight:600;color:#ea580c;">{{offerTypeLabel}}</p>
-      <p style="margin:0 0 12px;font-size:13px;color:#7c2d12;">{{offerTypeDescription}}</p>
+      <p style="margin:0 0 12px;font-size:13px;color:#7c2d12;background:rgba(255,255,255,0.55);border-radius:8px;padding:10px 12px;">{{offerReferenceSummary}}</p>
       <table style="width:100%;border-collapse:collapse;">
         <tr>
           <td style="padding:8px 0;border-top:1px solid #fdba74;font-size:12px;color:#9a3412;width:38%;font-weight:600;">Reward detail</td>
@@ -623,7 +973,7 @@ export class PromoCouponsAdminNotificationService {
 
     <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px 20px;margin-bottom:16px;">
       <p style="margin:0 0 12px;font-size:12px;font-weight:800;letter-spacing:0.8px;text-transform:uppercase;color:#f59e0b;">② Applicability — where it works</p>
-      <p style="margin:0;font-size:14px;font-weight:600;color:#111827;">{{applicability}}</p>
+      <div style="line-height:1.8;">{{applicability}}</div>
     </div>
 
     <div style="background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px 20px;margin-bottom:16px;">
@@ -656,40 +1006,11 @@ export class PromoCouponsAdminNotificationService {
 
     <div style="text-align:center;">
       <a href="{{adminLoginUrl}}" style="display:inline-block;background:linear-gradient(135deg,#ea580c,#f59e0b);color:#fff;text-decoration:none;font-weight:700;font-size:13px;letter-spacing:0.3px;padding:14px 28px;border-radius:8px;box-shadow:0 4px 12px rgba(234,88,12,0.25);">
-        Open Admin Portal
+        View Coupon List
       </a>
       <p style="margin:14px 0 0;font-size:11px;color:#9ca3af;">Automated promo coupon notification · AOAP Admin</p>
     </div>
   </div>
 </div>`;
-  }
-
-  private resolveAdminLoginUrl(): string {
-    const configured =
-      this.config.get<string>('ADMIN_LOGIN_URL') ||
-      this.config.get<string>('ADMIN_WEB_URL') ||
-      this.config.get<string>('WEBPORTAL_ADMIN_URL') ||
-      '';
-    const normalizedConfigured = this.normalizeAbsoluteUrl(configured);
-    if (normalizedConfigured) {
-      return normalizedConfigured;
-    }
-
-    const websiteUrl = this.normalizeAbsoluteUrl(
-      this.config.get<string>('WEBSITE_URL') || '',
-    );
-    if (websiteUrl) {
-      return `${websiteUrl.replace(/\/$/, '')}/admin/login`;
-    }
-
-    return '#';
-  }
-
-  private normalizeAbsoluteUrl(url: string): string | null {
-    const raw = (url || '').trim();
-    if (!raw) return null;
-    if (/^https?:\/\//i.test(raw)) return raw;
-    if (/^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(raw)) return `https://${raw}`;
-    return null;
   }
 }
