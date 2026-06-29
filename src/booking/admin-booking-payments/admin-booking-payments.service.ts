@@ -54,7 +54,7 @@ export class AdminBookingPaymentsService {
       excludeSuffixes: ['By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       pdfIncludeOnly: [
         'bookingCode',

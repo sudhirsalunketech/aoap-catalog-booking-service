@@ -70,16 +70,18 @@ export class DropdownListController {
   @ApiQuery({
     name: 'filterColumn',
     required: false,
-    example: 'property_id',
+    isArray: true,
+    example: ['property_id'],
     description:
-      'Column name for exact-match filter. Must be used together with filterValue.',
+      'Column name(s) for exact-match filter. Must be used with filterValue. Examples: property_id with values 1,2 (same column); property_id,category_id with 1,5 (paired AND filters).',
   })
   @ApiQuery({
     name: 'filterValue',
     required: false,
-    example: '1',
+    isArray: true,
+    example: ['1', '2'],
     description:
-      'Value to match for filterColumn (exact match). Must be used together with filterColumn.',
+      'Value(s) matched to filterColumn by position. Same column + multiple values: filterColumn=property_id&filterValue=1,2. Multiple columns: filterColumn=property_id,category_id&filterValue=1,5. Repeat params also supported.',
   })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })

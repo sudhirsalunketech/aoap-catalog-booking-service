@@ -676,7 +676,7 @@ export class ContactService {
       excludeSuffixes: ['By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'contact_us_export',
       title: 'Contact Us Export Report',

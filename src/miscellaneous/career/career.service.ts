@@ -587,7 +587,7 @@ export class CareerService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'career_applications_export',
       title: 'Career Applications Export Report',

@@ -624,7 +624,7 @@ export class ExpertAdviceService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'expert_advice_export',
       title: 'Expert Advice Export Report',
