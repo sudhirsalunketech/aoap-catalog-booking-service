@@ -38,6 +38,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { AdminBookingService } from './admin-booking/admin-booking.service';
+import { resolveBookingPaymentTotals } from './admin-booking/booking-email-shared';
 
 export type BookingConfirmationDetailsResponse =
   | {
@@ -616,6 +617,46 @@ export class BookingService {
       bookingCode,
     });
     return this.bookingsRepo.getBookingDetailByCode(bookingCode);
+  }
+
+  /**
+   * Booking detail by code or ID with partial-payment fields for the public GET
+   * /booking/:identifier response (paidAmount + Stripe balance checkout URL).
+   */
+  async getBookingDetailByIdentifier(identifier: string): Promise<
+    BookingDetailDto & {
+      paidAmount: number;
+      paymentType: 'partial' | 'full';
+      paymentUrl?: string | null;
+      partialPaymentUrl?: string | null;
+    }
+  > {
+    const isBookingCode = /^[A-Z0-9]{6}$/i.test(identifier);
+    const detail = isBookingCode
+      ? await this.getBookingDetailByCode(identifier)
+      : await this.getBookingDetail(identifier);
+
+    const { totalPaid } = resolveBookingPaymentTotals(detail);
+    const { paymentType, paymentUrl } =
+      await this.adminBookingService.getConfirmationPaymentInfo(detail);
+
+    const enriched = {
+      ...detail,
+      paidAmount: totalPaid,
+      paymentType,
+    } as BookingDetailDto & {
+      paidAmount: number;
+      paymentType: 'partial' | 'full';
+      paymentUrl?: string | null;
+      partialPaymentUrl?: string | null;
+    };
+
+    if (paymentUrl) {
+      enriched.paymentUrl = paymentUrl;
+      enriched.partialPaymentUrl = paymentUrl;
+    }
+
+    return enriched;
   }
 
   /**
