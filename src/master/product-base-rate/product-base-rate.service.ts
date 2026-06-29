@@ -167,7 +167,7 @@ export class ProductBaseRateService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'product_base_rate_export',
       title: 'Product Base Rate Export Report',

@@ -29,7 +29,7 @@ export class EventsService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       pdfIncludeOnly: [
         'eventCode',

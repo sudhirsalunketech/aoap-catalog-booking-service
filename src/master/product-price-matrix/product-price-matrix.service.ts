@@ -172,7 +172,7 @@ export class ProductPriceMatrixService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'product_price_matrix_export',
       title: 'Product Price Matrix Export Report',

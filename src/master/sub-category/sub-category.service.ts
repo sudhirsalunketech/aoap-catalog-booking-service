@@ -131,7 +131,7 @@ export class SubCategoryService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'sub_category_export',
       title: 'Catalog Sub-Category Export Report',

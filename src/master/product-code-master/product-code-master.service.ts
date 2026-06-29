@@ -192,7 +192,7 @@ export class ProductCodeMasterService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'product_code_export',
       title: 'Product Code Export Report',

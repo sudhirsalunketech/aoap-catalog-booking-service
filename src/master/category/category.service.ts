@@ -132,7 +132,7 @@ export class CategoryService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'category_export',
       title: 'Catalog Category Export Report',

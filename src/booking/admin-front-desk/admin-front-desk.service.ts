@@ -696,7 +696,7 @@ export class AdminFrontDeskService {
       excludeSuffixes: ['By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix,
       title,

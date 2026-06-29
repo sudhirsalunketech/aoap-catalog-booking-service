@@ -128,7 +128,7 @@ export class ProductService {
       excludeSuffixes: ['At', 'By', 'Id'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       pdfIncludeOnly: [
         'unitName',

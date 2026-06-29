@@ -206,7 +206,7 @@ export class PropertyMasterService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'property_master_export',
       title: 'Property Master Export Report',

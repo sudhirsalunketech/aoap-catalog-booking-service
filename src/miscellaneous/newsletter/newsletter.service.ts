@@ -719,7 +719,7 @@ export class NewsletterService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'newsletter_export',
       title: 'Newsletter Export Report',

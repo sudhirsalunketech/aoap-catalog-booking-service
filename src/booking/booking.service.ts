@@ -965,7 +965,7 @@ export class BookingService {
       excludeSuffixes: ['By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix,
       title,
