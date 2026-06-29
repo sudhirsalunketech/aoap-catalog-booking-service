@@ -941,7 +941,8 @@ export class AddonsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Remove add‑on from cart',
-    description: 'Removes an add‑on from cart. Public endpoint.',
+    description:
+      'Permanently removes an add-on cart line and its charges. Recalculates cart pricing.',
   })
   @ApiParam({
     name: 'cartItemId',

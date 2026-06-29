@@ -846,7 +846,7 @@ export class CartController {
   @ApiOperation({
     summary: 'Delete cart item',
     description:
-      'Soft deletes a cart item by setting isActive to false. Updates cart last_activity_at.',
+      'Permanently removes a cart item and its line charges from the cart. Updates cart last_activity_at and recalculates pricing.',
   })
   @ApiResponse({
     status: 200,
@@ -867,7 +867,11 @@ export class CartController {
       'Bad request — missing cartId/cartItemId, cart or item inactive, or cartId mismatch',
   })
   async deleteCartItem(@Body() dto: DeleteCartItemDto) {
-    return await this.cartService.deleteCartItem(dto);
+    const result = await this.cartService.deleteCartItem(dto);
+    return {
+      ...result,
+      message: 'Cart item deleted successfully',
+    };
   }
 
   @Get(':cartId/count')
