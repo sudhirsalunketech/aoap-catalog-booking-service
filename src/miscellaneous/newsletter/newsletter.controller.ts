@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import {
@@ -24,6 +25,8 @@ import {
   WinstonLogger,
   ExportRequestDto,
 } from '@aoap/aoap-data-layer';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import { NewsletterService } from './newsletter.service';
 import type { Response } from 'express';
 
@@ -222,11 +225,15 @@ export class NewsletterController {
 
   @Post('export')
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FilterNewsletterDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.newsletterService.export(query, body);
+    const payload = await this.newsletterService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

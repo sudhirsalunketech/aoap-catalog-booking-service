@@ -31,6 +31,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { CategoryService } from './category.service';
 
 @ApiTags('Catalog master category')
@@ -202,7 +203,10 @@ export class CategoryController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.categoryService.export(query, body);
+    const payload = await this.categoryService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

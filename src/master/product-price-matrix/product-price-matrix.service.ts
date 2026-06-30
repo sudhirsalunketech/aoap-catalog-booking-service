@@ -219,6 +219,7 @@ export class ProductPriceMatrixService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       rows: body?.rows,
       fetchFn: () => this.priceMatrixRepo.findAllProductPriceMatrices(query),
     });

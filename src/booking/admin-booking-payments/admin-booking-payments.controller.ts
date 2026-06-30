@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Req, Res } from '@nestjs/common';
 import { AdminBookingPaymentsService } from './admin-booking-payments.service';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
@@ -6,6 +6,8 @@ import {
   FindAllBookingPaymentsDto,
 } from '@aoap/aoap-data-layer';
 import type { Response } from 'express';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 
 @ApiTags('Admin Booking Payments')
 @Controller('admin/booking/payments')
@@ -30,11 +32,15 @@ export class AdminBookingPaymentsController {
     description: 'Exports all booking payments to CSV or PDF format.',
   })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllBookingPaymentsDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.adminBookingPaymentsService.export(query, body);
+    const payload = await this.adminBookingPaymentsService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

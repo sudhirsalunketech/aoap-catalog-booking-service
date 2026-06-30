@@ -8,6 +8,7 @@ import {
   Param,
   Post,
   Query,
+  Req,
   Res,
   UploadedFile,
   UseInterceptors,
@@ -29,6 +30,8 @@ import {
   SubmitCareerApplicationDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import { careerConfig, CAREER_RESUME_MAX_SIZE_BYTES } from '@/config/config';
 import { CareerService } from './career.service';
 import type { Response } from 'express';
@@ -395,11 +398,15 @@ export class CareerController {
   })
   @ApiResponse({ status: 200, description: 'File download (CSV or PDF)' })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FilterCareerApplicationDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.careerService.export(query, body);
+    const payload = await this.careerService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(
       'Content-Disposition',

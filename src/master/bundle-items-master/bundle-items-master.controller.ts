@@ -34,6 +34,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { BundleItemsMasterService } from './bundle-items-master.service';
 
 @ApiTags('Catalog bundle items master')
@@ -119,7 +120,10 @@ export class BundleItemsMasterController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.bundleItemsMasterService.export(query, body);
+    const payload = await this.bundleItemsMasterService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

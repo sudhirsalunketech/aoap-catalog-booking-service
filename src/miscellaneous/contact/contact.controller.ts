@@ -1,3 +1,5 @@
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import {
   SubmitContactDto,
   SubmitContactResponseDto,
@@ -14,6 +16,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import {
@@ -262,11 +265,15 @@ export class ContactController {
 
   @Post('export')
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FilterConcernDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.contactService.export(query, body);
+    const payload = await this.contactService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

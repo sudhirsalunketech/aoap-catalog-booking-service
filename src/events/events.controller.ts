@@ -1,3 +1,5 @@
+import { attachExportStaffId } from '../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../common/auth-request.util';
 import {
   CreateEventMasterDto,
   CreateEventTypeDto,
@@ -22,6 +24,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UploadedFiles,
   UseInterceptors,
@@ -273,11 +276,15 @@ export class EventsController {
   })
   @ApiResponse({ status: 200, description: 'File download (CSV or PDF)' })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindEventMasterDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.eventsExportService.export(query, body);
+    const payload = await this.eventsExportService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

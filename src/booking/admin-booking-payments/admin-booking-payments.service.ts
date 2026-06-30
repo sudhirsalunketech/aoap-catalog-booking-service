@@ -79,6 +79,7 @@ export class AdminBookingPaymentsService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: async () => {
         const { data, total } =
           await this.adminBookingPaymentsRepo.getAllBookingPayments(query);

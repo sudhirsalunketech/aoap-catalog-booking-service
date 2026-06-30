@@ -146,6 +146,7 @@ export class CategoryService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.catalogCategory.findAllCategories(query),
     });
 

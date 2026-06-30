@@ -226,6 +226,7 @@ export class BundleItemsMasterService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.bundleItemsMasterRepo.findAllBundleItemsMaster(query),
     });
 

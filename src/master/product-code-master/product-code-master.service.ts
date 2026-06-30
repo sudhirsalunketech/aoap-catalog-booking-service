@@ -206,6 +206,7 @@ export class ProductCodeMasterService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.productCodeMasterRepo.findAllProductCodes(query),
     });
   }

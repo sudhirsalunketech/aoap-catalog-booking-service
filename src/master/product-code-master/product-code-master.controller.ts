@@ -32,6 +32,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { ProductCodeMasterService } from './product-code-master.service';
 
 @ApiTags('Catalog product code master')
@@ -248,7 +249,10 @@ export class ProductCodeMasterController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.productCodeMasterService.export(query, body);
+    const payload = await this.productCodeMasterService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

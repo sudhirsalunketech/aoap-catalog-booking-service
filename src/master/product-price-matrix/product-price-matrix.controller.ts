@@ -31,6 +31,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { ProductPriceMatrixService } from './product-price-matrix.service';
 
 @ApiTags('Catalog product price matrix')
@@ -206,7 +207,10 @@ export class ProductPriceMatrixController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.priceMatrixService.export(query, body);
+    const payload = await this.priceMatrixService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

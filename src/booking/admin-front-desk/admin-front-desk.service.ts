@@ -575,6 +575,7 @@ export class AdminFrontDeskService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.getArrivalBookingsExportData(query),
     });
 
@@ -619,6 +620,7 @@ export class AdminFrontDeskService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.getDepartureBookingsExportData(query),
     });
 
@@ -673,6 +675,7 @@ export class AdminFrontDeskService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.getWhoIsInTheParkBookingsExportData(query),
     });
 

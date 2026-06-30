@@ -145,6 +145,7 @@ export class SubCategoryService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.catalogSubCategory.findAllSubCategories(query),
     });
 

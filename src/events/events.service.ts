@@ -56,6 +56,7 @@ export class EventsService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: async () => {
         const { data } = await this.eventsRepo.findAllEvents({
           ...query,

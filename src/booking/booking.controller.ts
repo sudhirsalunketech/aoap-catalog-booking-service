@@ -1,5 +1,7 @@
 import { BookingService } from '@/booking/booking.service';
 import { AdminBookingService } from './admin-booking/admin-booking.service';
+import { attachExportStaffId } from '../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../common/auth-request.util';
 import {
   Booking,
   BookingDetailDto,
@@ -1593,11 +1595,15 @@ export class BookingController {
 
   @Post('export')
   async exportBookingList(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: BookingListFilterDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.bookingService.exportBookingList(query, body);
+    const payload = await this.bookingService.exportBookingList(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

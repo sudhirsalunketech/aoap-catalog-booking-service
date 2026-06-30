@@ -18,6 +18,8 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type Request, type Response } from 'express';
 import { tryResolveStaffIdFromRequest } from '../booking-requests/staff-auth.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import { AdminFrontDeskService } from './admin-front-desk.service';
 
 @ApiTags('Admin Front Desk')
@@ -63,13 +65,14 @@ export class AdminFrontDeskController {
   @Post('arrivals/export')
   @ApiOperation({ summary: 'Export arrival bookings (admin/staff)' })
   async exportArrivals(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindArrivalBookingsDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
     const payload = await this.adminfrontDeskService.exportArrivals(
       query,
-      body,
+      attachExportStaffId(req, body),
     );
 
     res.setHeader('Content-Type', payload.contentType);
@@ -84,13 +87,14 @@ export class AdminFrontDeskController {
   @Post('departures/export')
   @ApiOperation({ summary: 'Export departure bookings (admin/staff)' })
   async exportDepartures(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindDepartureBookingsDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
     const payload = await this.adminfrontDeskService.exportDepartures(
       query,
-      body,
+      attachExportStaffId(req, body),
     );
 
     res.setHeader('Content-Type', payload.contentType);
@@ -105,13 +109,14 @@ export class AdminFrontDeskController {
   @Post('who-is-in-the-park/export')
   @ApiOperation({ summary: 'Export who is in the park bookings (admin/staff)' })
   async exportWhoIsInThePark(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindWhoIsInTheParkBookingsDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
     const payload = await this.adminfrontDeskService.exportWhoIsInThePark(
       query,
-      body,
+      attachExportStaffId(req, body),
     );
 
     res.setHeader('Content-Type', payload.contentType);

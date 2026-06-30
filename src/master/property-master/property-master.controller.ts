@@ -35,6 +35,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { PropertyMasterService } from './property-master.service';
 
 @ApiTags('Catalog property master')
@@ -146,7 +147,10 @@ export class PropertyMasterController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.propertyMasterService.export(query, body);
+    const payload = await this.propertyMasterService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

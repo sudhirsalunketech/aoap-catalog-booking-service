@@ -106,6 +106,7 @@ export class AdminTestimonialsService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.bookingTestimonialRepo.findAll(query),
     });
 
