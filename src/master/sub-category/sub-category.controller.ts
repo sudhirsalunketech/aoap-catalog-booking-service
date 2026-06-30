@@ -3,6 +3,7 @@ import {
   ExportRequestDto,
   FindAllSubCategoriesDto,
   StatusEnum,
+  BooleanEnum,
   UpdateCatalogSubCategoryDto,
 } from '@aoap/aoap-data-layer';
 import {
@@ -71,7 +72,9 @@ export class SubCategoryController {
   @ApiQuery({
     name: 'categoryCode',
     required: false,
-    description: 'Enter category code',
+    example: 'CAT001,CAT002',
+    description:
+      'Filter by parent category code(s). Comma-separated or repeated query params.',
   })
   @ApiQuery({
     name: 'page',
@@ -102,9 +105,9 @@ export class SubCategoryController {
   @ApiQuery({
     name: 'isSystemDefined',
     required: false,
-    example: 'true,false',
-    description:
-      'Filter by system-defined flag. Supports multiple values (true/false or yes/no). When both are sent, no system-defined filter is applied.',
+    enum: BooleanEnum,
+    example: BooleanEnum.TRUE,
+    description: 'Filter by system-defined flag. Single value: true or false.',
   })
   @ApiResponse({
     status: 200,
