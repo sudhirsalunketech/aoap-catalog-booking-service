@@ -1213,7 +1213,7 @@ export class ProductCatalogService {
     this.logger.log('Fetching all cabin views', this.context);
 
     const result = await this.subCategoryRepo.findAllSubCategories({
-      categoryCode: 'STAY_ACC_CABIN_VIEWS',
+      categoryCode: ['STAY_ACC_CABIN_VIEWS'],
     });
 
     this.logger.log('Fetched all cabin views successfully', this.context, {
