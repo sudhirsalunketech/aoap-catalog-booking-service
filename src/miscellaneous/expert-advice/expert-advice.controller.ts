@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import {
@@ -22,6 +23,8 @@ import {
   WinstonLogger,
   ExportRequestDto,
 } from '@aoap/aoap-data-layer';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import { ExpertAdviceService } from './expert-advice.service';
 import type { Response } from 'express';
 
@@ -198,11 +201,15 @@ export class ExpertAdviceController {
 
   @Post('export')
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FilterExpertAdviceDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.expertAdviceService.export(query, body);
+    const payload = await this.expertAdviceService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

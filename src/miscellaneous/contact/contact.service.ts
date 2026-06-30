@@ -690,6 +690,7 @@ export class ContactService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.contactFormRepo.findWithFilters(query),
     });
 

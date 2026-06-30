@@ -14,10 +14,13 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import { ProductService } from './product.service';
 
 @ApiTags('Products')
@@ -55,11 +58,15 @@ export class ProductController {
 
   @Post('units/export')
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllProductUnitsDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.productService.export(query, body);
+    const payload = await this.productService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

@@ -49,6 +49,7 @@ import {
   ensureBearerTokenPresent,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { PromoCouponsService } from './promo-coupons.service';
 
 @ApiTags('Promo Coupons')
@@ -331,7 +332,10 @@ export class PromoCouponsController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.promoCouponsService.export(query, body);
+    const payload = await this.promoCouponsService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

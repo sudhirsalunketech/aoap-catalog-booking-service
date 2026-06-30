@@ -204,6 +204,7 @@ export class ProductBaseRateService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.baseRateRepo.findAllProductBaseRates(query),
     });
   }

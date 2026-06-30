@@ -35,6 +35,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { PropertyAmenitiesService } from './property-amenities.service';
 
 @ApiTags('Catalog master property amenities')
@@ -136,7 +137,10 @@ export class PropertyAmenitiesController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.propertyAmenitiesService.export(query, body);
+    const payload = await this.propertyAmenitiesService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

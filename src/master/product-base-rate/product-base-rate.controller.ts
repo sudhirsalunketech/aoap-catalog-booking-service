@@ -30,6 +30,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { ProductBaseRateService } from './product-base-rate.service';
 
 @ApiTags('Catalog product base rate')
@@ -199,7 +200,10 @@ export class ProductBaseRateController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.baseRateService.export(query, body);
+    const payload = await this.baseRateService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

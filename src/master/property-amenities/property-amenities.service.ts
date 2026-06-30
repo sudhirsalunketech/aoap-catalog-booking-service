@@ -214,6 +214,7 @@ export class PropertyAmenitiesService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () =>
         this.catalogPropertyAmenities.findAllPropertyAmenities(query),
     });

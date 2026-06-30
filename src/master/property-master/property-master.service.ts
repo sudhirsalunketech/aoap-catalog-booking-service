@@ -220,6 +220,7 @@ export class PropertyMasterService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.catalogPropertyMaster.findAllPropertyMaster(query),
     });
 

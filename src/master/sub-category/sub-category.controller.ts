@@ -32,6 +32,7 @@ import {
   type AuthenticatedStaffRequest,
   resolveStaffIdFromRequest,
 } from '../../common/auth-request.util';
+import { attachExportStaffId } from '../../common/export-staff.util';
 import { SubCategoryService } from './sub-category.service';
 
 @ApiTags('Catalog master sub category')
@@ -190,7 +191,10 @@ export class SubCategoryController {
     @Res() res: Response,
   ) {
     resolveStaffIdFromRequest(req);
-    const payload = await this.subCategoryService.export(query, body);
+    const payload = await this.subCategoryService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(

@@ -733,6 +733,7 @@ export class NewsletterService {
       opts,
       fileType: body?.fileType,
       title: body?.title,
+      exportedByStaffId: body?.exportedByStaffId,
       fetchFn: () => this.newsletterRepo.findWithFilters(query),
     });
 

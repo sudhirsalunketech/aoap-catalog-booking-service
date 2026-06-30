@@ -1,7 +1,9 @@
 import { ExportRequestDto, GetUpcomingBookingDto } from '@aoap/aoap-data-layer';
-import { Body, Controller, Get, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { attachExportStaffId } from '../../common/export-staff.util';
+import { type AuthenticatedStaffRequest } from '../../common/auth-request.util';
 import { AdminUpcomingBookingsService } from './admin-upcoming-bookings.service';
 
 @ApiTags('Admin Upcoming Bookings')
@@ -18,11 +20,15 @@ export class AdminUpcomingBookingsController {
 
   @Post('export')
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: GetUpcomingBookingDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
-    const payload = await this.adminUpcomingBookingsService.export(query, body);
+    const payload = await this.adminUpcomingBookingsService.export(
+      query,
+      attachExportStaffId(req, body),
+    );
 
     res.setHeader('Content-Type', payload.contentType);
     res.setHeader(
