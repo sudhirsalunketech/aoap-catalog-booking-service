@@ -86,3 +86,15 @@ export function resolveStaffIdFromRequest(
   }
   return staffId;
 }
+
+/** Requires `Authorization: Bearer <token>` (guest or staff checkout/admin JWT). */
+export function ensureBearerTokenPresent(req: Request): void {
+  const authHeader = req.headers['authorization'];
+  const bearerToken =
+    (Array.isArray(authHeader) ? authHeader[0] : authHeader) ?? '';
+  if (!bearerToken.startsWith('Bearer ')) {
+    throw new UnauthorizedException(
+      'Authentication failed. Please log in and try again.',
+    );
+  }
+}

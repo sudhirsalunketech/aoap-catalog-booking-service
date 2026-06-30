@@ -212,7 +212,7 @@ export class BundleItemsMasterService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'bundle_items_export',
       title: 'Bundle Items Export Report',

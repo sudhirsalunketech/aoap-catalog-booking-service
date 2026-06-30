@@ -16,12 +16,14 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiQuery,
@@ -29,6 +31,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../../common/auth-request.util';
 import { PropertyMasterService } from './property-master.service';
 
 @ApiTags('Catalog property master')
@@ -38,14 +44,29 @@ export class PropertyMasterController {
 
   @Post()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Create a new property master' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Create a new property master',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiResponse({
     status: 201,
     description: 'Property master created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  async createPropertyMaster(@Body() dto: CreatePropertyMasterDto) {
-    return await this.propertyMasterService.createPropertyMaster(dto);
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async createPropertyMaster(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body() dto: CreatePropertyMasterDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.propertyMasterService.createPropertyMaster(
+      dto,
+      actorStaffId,
+    );
   }
 
   @Get()
@@ -88,40 +109,43 @@ export class PropertyMasterController {
     });
   }
 
-  @Get(':id')
-  async findPropertyMasterById(@Param('id', ParseIntPipe) id: number) {
-    return await this.propertyMasterService.findPropertyMasterById(id);
-  }
-
-  @Put(':id')
-  async updatePropertyMasterById(
-    @Param('id', ParseIntPipe) id: number,
-    @Body() dto: UpdatePropertyMasterDto,
-  ) {
-    return await this.propertyMasterService.updatePropertyMaster(id, dto);
-  }
-
-  @Delete(':id')
-  async deletePropertyMasterById(@Param('id', ParseIntPipe) id: number) {
-    return await this.propertyMasterService.deletePropertyMaster(id);
-  }
-
-  @Post('/upload/images')
+  @Post('upload/images')
+  @ApiBearerAuth('JWT-auth')
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FilesInterceptor('images'))
-  async uploadImages(@UploadedFiles() files: Express.Multer.File[]) {
+  @ApiOperation({
+    summary: 'Upload property master images',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async uploadImages(
+    @Req() req: AuthenticatedStaffRequest,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    resolveStaffIdFromRequest(req);
     return await this.propertyMasterService.uploadImages(files);
   }
 
   @Post('export')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Export property masters using same filters as list API',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
   })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllPropertyMastersDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
+    resolveStaffIdFromRequest(req);
     const payload = await this.propertyMasterService.export(query, body);
 
     res.setHeader('Content-Type', payload.contentType);
@@ -131,5 +155,58 @@ export class PropertyMasterController {
     );
 
     return res.send(payload.payload);
+  }
+
+  @Get(':id')
+  @ApiOperation({
+    summary: 'Get property master by ID',
+  })
+  async findPropertyMasterById(@Param('id', ParseIntPipe) id: number) {
+    return await this.propertyMasterService.findPropertyMasterById(id);
+  }
+
+  @Put(':id')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Update property master by ID',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async updatePropertyMasterById(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdatePropertyMasterDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.propertyMasterService.updatePropertyMaster(
+      id,
+      dto,
+      actorStaffId,
+    );
+  }
+
+  @Delete(':id')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Delete property master by ID',
+    description:
+      'Soft deletes a property master. Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async deletePropertyMasterById(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.propertyMasterService.deletePropertyMaster(
+      id,
+      actorStaffId,
+    );
   }
 }

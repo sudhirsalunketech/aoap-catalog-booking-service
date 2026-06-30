@@ -16,10 +16,21 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../../common/auth-request.util';
 import { SubCategoryService } from './sub-category.service';
 
 @ApiTags('Catalog master sub category')
@@ -29,14 +40,27 @@ export class SubCategoryController {
 
   @Post()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Create a new catalog sub category' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Create a new catalog sub category',
+    description:
+      'Requires propertyId and categoryId. Validates category belongs to the property. Requires staff/admin Bearer JWT.',
+  })
   @ApiResponse({
     status: 201,
     description: 'Catalog sub category created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  async createSubCategory(@Body() dto: CreateCatalogSubCategoryDto) {
-    return await this.subCategoryService.createSubCategory(dto);
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async createSubCategory(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body() dto: CreateCatalogSubCategoryDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.subCategoryService.createSubCategory(dto, actorStaffId);
   }
 
   @Get()
@@ -66,24 +90,19 @@ export class SubCategoryController {
     required: false,
     example: StatusEnum.ACTIVE,
   })
+  @ApiQuery({
+    name: 'isSystemDefined',
+    required: false,
+    example: true,
+    description:
+      'Filter by system-defined flag. Omit for all; true for system-defined; false for user-defined.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Catalog sub categories retrieved successfully',
   })
-  async findAllSubCategories(
-    @Query('search') search?: string,
-    @Query('categoryCode') categoryCode?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
-  ) {
-    return await this.subCategoryService.findAllSubCategories({
-      search,
-      categoryCode,
-      page,
-      limit,
-      status,
-    });
+  async findAllSubCategories(@Query() query: FindAllSubCategoriesDto) {
+    return await this.subCategoryService.findAllSubCategories(query);
   }
 
   @Get(':id')
@@ -92,27 +111,73 @@ export class SubCategoryController {
   }
 
   @Put(':id')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Update catalog sub category by ID',
+    description:
+      'Requires propertyId. Validates category belongs to the property. Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Catalog sub category updated successfully',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async updateSubCategoryById(
+    @Req() req: AuthenticatedStaffRequest,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateCatalogSubCategoryDto,
   ) {
-    return await this.subCategoryService.updateSubCategory(id, dto);
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.subCategoryService.updateSubCategory(
+      id,
+      dto,
+      actorStaffId,
+    );
   }
 
   @Delete(':id')
-  async deleteSubCategoryById(@Param('id', ParseIntPipe) id: number) {
-    return await this.subCategoryService.deleteSubCategory(id);
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Delete catalog sub category by ID',
+    description:
+      'Soft deletes a sub category. Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Catalog sub category deleted successfully',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async deleteSubCategoryById(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.subCategoryService.deleteSubCategory(id, actorStaffId);
   }
 
   @Post('export')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Export catalog sub categories using same filters as list API',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
   })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllSubCategoriesDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
+    resolveStaffIdFromRequest(req);
     const payload = await this.subCategoryService.export(query, body);
 
     res.setHeader('Content-Type', payload.contentType);

@@ -16,10 +16,21 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
 } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../../common/auth-request.util';
 import { CategoryService } from './category.service';
 
 @ApiTags('Catalog master category')
@@ -29,14 +40,26 @@ export class CategoryController {
 
   @Post()
   @HttpCode(201)
-  @ApiOperation({ summary: 'Create a new catalog category' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Create a new catalog category',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiResponse({
     status: 201,
     description: 'Catalog category created successfully',
   })
   @ApiResponse({ status: 400, description: 'Invalid input data' })
-  async createCategory(@Body() dto: CreateCatalogCategoryDto) {
-    return await this.categoryService.createCategory(dto);
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async createCategory(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body() dto: CreateCatalogCategoryDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.categoryService.createCategory(dto, actorStaffId);
   }
 
   @Get()
@@ -61,22 +84,25 @@ export class CategoryController {
     required: false,
     example: StatusEnum.ACTIVE,
   })
+  @ApiQuery({
+    name: 'propertyId',
+    required: false,
+    example: 1,
+    description: 'Filter categories by property ID',
+  })
+  @ApiQuery({
+    name: 'isSystemDefined',
+    required: false,
+    example: true,
+    description:
+      'Filter by system-defined flag. Omit for all; true for system-defined; false for user-defined.',
+  })
   @ApiResponse({
     status: 200,
     description: 'Catalog categories retrieved successfully',
   })
-  async findAllCategories(
-    @Query('search') search?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
-  ) {
-    return await this.categoryService.findAllCategories({
-      search,
-      page,
-      limit,
-      status,
-    });
+  async findAllCategories(@Query() query: FindAllCategoriesDto) {
+    return await this.categoryService.findAllCategories(query);
   }
 
   @Get(':id')
@@ -85,24 +111,94 @@ export class CategoryController {
   }
 
   @Put(':id')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Update catalog category by ID',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Catalog category updated successfully',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async updateCategoryById(
+    @Req() req: AuthenticatedStaffRequest,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateCatalogCategoryDto,
   ) {
-    return await this.categoryService.updateCategory(id, dto);
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.categoryService.updateCategory(id, dto, actorStaffId);
   }
 
   @Delete(':id')
-  async deleteCategoryById(@Param('id', ParseIntPipe) id: number) {
-    return await this.categoryService.deleteCategory(id);
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Delete catalog category by ID',
+    description: 'Soft deletes a category. Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Catalog category deleted successfully',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async deleteCategoryById(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.categoryService.deleteCategory(id, actorStaffId);
+  }
+
+  @Put('restore/:id')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Restore a soft-deleted catalog category',
+    description:
+      'Restores a previously soft-deleted category by setting isActive = true. Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Catalog category restored successfully',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Category not found or already active',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async restoreCategoryById(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return await this.categoryService.restoreCategory(id, actorStaffId);
   }
 
   @Post('export')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Export catalog categories using same filters as list API',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllCategoriesDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
+    resolveStaffIdFromRequest(req);
     const payload = await this.categoryService.export(query, body);
 
     res.setHeader('Content-Type', payload.contentType);

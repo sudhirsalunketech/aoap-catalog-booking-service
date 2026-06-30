@@ -9,6 +9,7 @@ import {
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import { Injectable } from '@nestjs/common';
+import { CatalogPricingAdminNotificationService } from '../catalog-pricing-admin-notification.service';
 
 @Injectable()
 export class ProductBaseRateService {
@@ -18,23 +19,45 @@ export class ProductBaseRateService {
     private readonly baseRateRepo: CatalogProductBaseRateRepo,
     private readonly logger: WinstonLogger,
     private readonly exportService: ExportRepo,
+    private readonly adminNotificationService: CatalogPricingAdminNotificationService,
   ) {}
 
-  async createProductBaseRate(dto: CreateProductBaseRateDto) {
+  async createProductBaseRate(
+    dto: CreateProductBaseRateDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to create product base rate...',
       this.context,
       dto,
     );
-    const result = await this.baseRateRepo.createProductBaseRate(dto);
+    const result = await this.baseRateRepo.createProductBaseRate(
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Product base rate created successfully',
       this.context,
       result,
     );
+
+    for (const created of result.created) {
+      const full = await this.baseRateRepo.findProductBaseRateById(
+        created.baseRateId,
+      );
+      this.adminNotificationService.notifyProductBaseRateChanged(
+        'created',
+        full,
+        actorStaffId,
+      );
+    }
+
+    const isBulk = result.created.length > 1 || result.skipped.length > 0;
     return {
       success: true,
-      message: 'Product base rate created successfully',
+      message: isBulk
+        ? `Created ${result.created.length} product base rate(s) successfully`
+        : 'Product base rate created successfully',
       data: result,
     };
   }
@@ -59,6 +82,9 @@ export class ProductBaseRateService {
     status,
     productCodeId,
     currencyCode,
+    propertyId,
+    categoryId,
+    subCategoryId,
   }: FindAllProductBaseRatesDto) {
     this.logger.log('Attempting to find all base rates...', this.context);
     const result = await this.baseRateRepo.findAllProductBaseRates({
@@ -68,6 +94,9 @@ export class ProductBaseRateService {
       status,
       productCodeId,
       currencyCode,
+      propertyId,
+      categoryId,
+      subCategoryId,
     });
     this.logger.log('Found all base rates successfully', this.context, result);
     return {
@@ -77,11 +106,24 @@ export class ProductBaseRateService {
     };
   }
 
-  async updateProductBaseRate(id: string, dto: UpdateProductBaseRateDto) {
+  async updateProductBaseRate(
+    id: string,
+    dto: UpdateProductBaseRateDto,
+    actorStaffId: string,
+  ) {
     this.logger.log('Attempting to update base rate by id...', this.context, {
       id,
     });
-    const result = await this.baseRateRepo.updateProductBaseRate(id, dto);
+    const result = await this.baseRateRepo.updateProductBaseRate(
+      id,
+      dto,
+      actorStaffId,
+    );
+    this.adminNotificationService.notifyProductBaseRateChanged(
+      'updated',
+      result,
+      actorStaffId,
+    );
     this.logger.log(
       'Updated base rate by id successfully',
       this.context,
@@ -94,11 +136,19 @@ export class ProductBaseRateService {
     };
   }
 
-  async deleteProductBaseRate(id: string) {
+  async deleteProductBaseRate(id: string, actorStaffId: string) {
     this.logger.log('Attempting to delete base rate by id...', this.context, {
       id,
     });
-    const result = await this.baseRateRepo.deleteProductBaseRate(id);
+    const result = await this.baseRateRepo.deleteProductBaseRate(
+      id,
+      actorStaffId,
+    );
+    this.adminNotificationService.notifyProductBaseRateChanged(
+      'deleted',
+      result,
+      actorStaffId,
+    );
     this.logger.log('Deleted base rate by id successfully', this.context, {
       id,
     });
@@ -109,11 +159,14 @@ export class ProductBaseRateService {
     };
   }
 
-  async activateProductBaseRate(id: string) {
+  async activateProductBaseRate(id: string, actorStaffId: string) {
     this.logger.log('Attempting to activate base rate by id...', this.context, {
       id,
     });
-    const result = await this.baseRateRepo.activateProductBaseRate(id);
+    const result = await this.baseRateRepo.activateProductBaseRate(
+      id,
+      actorStaffId,
+    );
     this.logger.log(
       'Activated base rate by id successfully',
       this.context,
@@ -137,7 +190,7 @@ export class ProductBaseRateService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'product_base_rate_export',
       title: 'Product Base Rate Export Report',

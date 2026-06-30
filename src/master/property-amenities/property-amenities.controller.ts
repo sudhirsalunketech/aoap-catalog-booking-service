@@ -16,12 +16,14 @@ import {
   Post,
   Put,
   Query,
+  Req,
   Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiQuery,
@@ -29,6 +31,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../../common/auth-request.util';
 import { PropertyAmenitiesService } from './property-amenities.service';
 
 @ApiTags('Catalog master property amenities')
@@ -114,14 +120,22 @@ export class PropertyAmenitiesController {
   }
 
   @Post('export')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Export property amenities using same filters as list API',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
   })
   async export(
+    @Req() req: AuthenticatedStaffRequest,
     @Query() query: FindAllPropertyAmenitiesDto,
     @Body() body: ExportRequestDto,
     @Res() res: Response,
   ) {
+    resolveStaffIdFromRequest(req);
     const payload = await this.propertyAmenitiesService.export(query, body);
 
     res.setHeader('Content-Type', payload.contentType);

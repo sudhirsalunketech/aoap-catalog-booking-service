@@ -92,7 +92,7 @@ export class AdminTestimonialsService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'testimonials_export',
       title: 'Testimonials Export Report',

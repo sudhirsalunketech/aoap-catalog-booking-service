@@ -1447,7 +1447,7 @@ export class BookingController {
   @ApiOperation({
     summary: 'Get booking details by booking code or ID',
     description:
-      'Returns booking details by booking code (6-character alphanumeric) or booking ID. Automatically detects: if 6-character alphanumeric, treats as booking code; otherwise treats as booking ID.',
+      'Returns booking details by booking code (6-character alphanumeric) or booking ID. Automatically detects: if 6-character alphanumeric, treats as booking code; otherwise treats as booking ID. When the booking is partially paid, the response includes paidAmount and paymentUrl (Stripe checkout link for the remaining balance).',
   })
   @ApiParam({
     name: 'identifier',
@@ -1583,16 +1583,7 @@ export class BookingController {
     },
   })
   async getBookingDetailByIdentifier(@Param('identifier') identifier: string) {
-    // Check if it's a booking code (6-character alphanumeric)
-    const isBookingCode = /^[A-Z0-9]{6}$/i.test(identifier);
-
-    if (isBookingCode) {
-      // It's a booking code
-      return this.bookingService.getBookingDetailByCode(identifier);
-    } else {
-      // Assume it's a booking ID
-      return this.bookingService.getBookingDetail(identifier);
-    }
+    return this.bookingService.getBookingDetailByIdentifier(identifier);
   }
 
   @Get(':guestId/current-booking')

@@ -23,13 +23,19 @@ export class PropertyMasterService {
     private readonly exportService: ExportRepo,
   ) {}
 
-  async createPropertyMaster(dto: CreatePropertyMasterDto) {
+  async createPropertyMaster(
+    dto: CreatePropertyMasterDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to create property master...',
       this.context,
       dto,
     );
-    const result = await this.catalogPropertyMaster.createPropertyMaster(dto);
+    const result = await this.catalogPropertyMaster.createPropertyMaster(
+      dto,
+      actorStaffId,
+    );
     this.logger.log(
       'Property master created successfully',
       this.context,
@@ -86,7 +92,11 @@ export class PropertyMasterService {
     };
   }
 
-  async updatePropertyMaster(id: number, dto: UpdatePropertyMasterDto) {
+  async updatePropertyMaster(
+    id: number,
+    dto: UpdatePropertyMasterDto,
+    actorStaffId: string,
+  ) {
     this.logger.log(
       'Attempting to update property master by id...',
       this.context,
@@ -114,6 +124,7 @@ export class PropertyMasterService {
     const result = await this.catalogPropertyMaster.updatePropertyMaster(
       id,
       dto,
+      actorStaffId,
     );
     this.logger.log(
       'Updated property master by id successfully',
@@ -127,13 +138,13 @@ export class PropertyMasterService {
     };
   }
 
-  async deletePropertyMaster(id: number) {
+  async deletePropertyMaster(id: number, actorStaffId: string) {
     this.logger.log(
       'Attempting to delete property master by id...',
       this.context,
       { id },
     );
-    await this.catalogPropertyMaster.deletePropertyMaster(id);
+    await this.catalogPropertyMaster.deletePropertyMaster(id, actorStaffId);
     this.logger.log(
       'Deleted property master by id successfully',
       this.context,
@@ -195,7 +206,7 @@ export class PropertyMasterService {
       excludeSuffixes: ['At', 'By'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'property_master_export',
       title: 'Property Master Export Report',

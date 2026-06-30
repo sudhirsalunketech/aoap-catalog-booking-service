@@ -89,7 +89,7 @@ export class AdminUpcomingBookingsService {
       excludeSuffixes: ['At', 'By', 'Id'],
       requireAllPrimitive: true,
       requireAllNonNull: true,
-      booleanToTrueFalse: true,
+      booleanToYesNo: true,
       includeOnly: [],
       filePrefix: 'product_units_export',
       title: 'Catalog Product Units Export Report',

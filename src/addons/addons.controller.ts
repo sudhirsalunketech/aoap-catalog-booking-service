@@ -47,6 +47,7 @@ import {
   GetAddonDetailsResponseDto,
   UpdateAddonCartDto,
   RemoveAddonFromCartDto,
+  DeleteAddonImagesDto,
 } from '@aoap/aoap-data-layer';
 import {
   type AuthenticatedStaffRequest,
@@ -318,6 +319,45 @@ export class AddonsController {
     );
   }
 
+  @Delete('images')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Delete one or more add-on images',
+    description:
+      'Removes images from S3 and the add-on record. Pass imageUrls as an array. Staff name for updatedBy is resolved from the Bearer JWT.',
+  })
+  @ApiBody({ type: DeleteAddonImagesDto })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Image(s) deleted successfully',
+    schema: {
+      example: {
+        success: true,
+        message: 'Deleted 2 images successfully',
+        deletedCount: 2,
+        images: [
+          'https://example-bucket.s3.amazonaws.com/public/catalog/addons/sample-3.jpg',
+        ],
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Add-on not found',
+  })
+  async deleteImages(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body(new ValidationPipe({ transform: true })) dto: DeleteAddonImagesDto,
+  ) {
+    const actorStaffId = resolveStaffIdFromRequest(req);
+    return this.addonsService.deleteProductImages(
+      dto.productId,
+      dto.imageUrls,
+      actorStaffId,
+    );
+  }
+
   @Get(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -480,10 +520,6 @@ export class AddonsController {
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
     description: 'Add-on not found',
-  })
-  @ApiResponse({
-    status: HttpStatus.CONFLICT,
-    description: 'Add-on is already in the requested publish state',
   })
   @ApiResponse({
     status: HttpStatus.FORBIDDEN,
@@ -762,6 +798,7 @@ export class AddonsController {
         value: {
           cartId: '22',
           addonId: 43,
+          unitId: '69',
           quantity: 2,
           date: '2026-06-23',
           guestsCount: 2,
@@ -846,6 +883,7 @@ export class AddonsController {
         summary: 'Update addon quantity and date',
         value: {
           cartId: '22',
+          unitId: '69',
           quantity: 3,
           date: '2026-06-23',
         },
@@ -903,7 +941,8 @@ export class AddonsController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Remove add‑on from cart',
-    description: 'Removes an add‑on from cart. Public endpoint.',
+    description:
+      'Permanently removes an add-on cart line and its charges. Recalculates cart pricing.',
   })
   @ApiParam({
     name: 'cartItemId',

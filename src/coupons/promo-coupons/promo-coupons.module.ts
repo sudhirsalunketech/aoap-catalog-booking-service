@@ -1,12 +1,24 @@
-import { PromoCouponDataModule } from '@aoap/aoap-data-layer';
+import {
+  ProductCatalogModule,
+  PromoCouponDataModule,
+  StaffUser,
+  WinstonLoggingModule,
+} from '@aoap/aoap-data-layer';
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { PromoCouponsAdminNotificationService } from './promo-coupons-admin-notification.service';
 import { PromoCouponsController } from './promo-coupons.controller';
 import { PromoCouponsService } from './promo-coupons.service';
 
 @Module({
-  imports: [PromoCouponDataModule],
+  imports: [
+    PromoCouponDataModule,
+    ProductCatalogModule,
+    WinstonLoggingModule,
+    TypeOrmModule.forFeature([StaffUser], 'postgres'),
+  ],
   controllers: [PromoCouponsController],
-  providers: [PromoCouponsService],
+  providers: [PromoCouponsService, PromoCouponsAdminNotificationService],
   exports: [PromoCouponsService],
 })
 export class PromoCouponsModule {}

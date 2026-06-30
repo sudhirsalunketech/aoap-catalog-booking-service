@@ -2,6 +2,7 @@ import {
   CreateEventMasterDto,
   CreateEventTypeDto,
   EventsRepo,
+  ExportRequestDto,
   S3Service,
   UpdateEventMasterDto,
   UpdateEventTypeDto,
@@ -15,16 +16,19 @@ import {
   Delete,
   Get,
   HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Post,
   Put,
   Query,
+  Res,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import {
+  ApiBearerAuth,
   ApiConsumes,
   ApiOperation,
   ApiParam,
@@ -32,13 +36,16 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import type { Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import { EventsService } from './events.service';
 
 @ApiTags('Events')
 @Controller('events')
 export class EventsController {
   constructor(
     private readonly eventService: EventsRepo,
+    private readonly eventsExportService: EventsService,
     private readonly s3Service: S3Service,
     private readonly logger: WinstonLogger,
   ) {}
@@ -254,6 +261,31 @@ export class EventsController {
       message: 'Events retrieved successfully',
       ...result,
     };
+  }
+
+  @Post('export')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Export events',
+    description:
+      'Export filtered events as CSV or PDF. Requires Bearer token. Use same query params as GET list for filters.',
+  })
+  @ApiResponse({ status: 200, description: 'File download (CSV or PDF)' })
+  async export(
+    @Query() query: FindEventMasterDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    const payload = await this.eventsExportService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
+    );
+
+    return res.send(payload.payload);
   }
 
   @Get(':id')
