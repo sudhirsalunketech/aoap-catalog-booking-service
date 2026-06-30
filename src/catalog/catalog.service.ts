@@ -1,5 +1,7 @@
 import {
+  CatalogCategoryRepo,
   CatalogProductBundleMapRepo,
+  CatalogProductCodeMasterRepo,
   CatalogPropertyMasterRepo,
   CatalogSubCategoryRepo,
   CreateProductDto,
@@ -31,7 +33,9 @@ export class ProductCatalogService {
     private readonly productCatalogRepo: ProductCatalogRepo,
     private readonly s3: S3Service,
     private readonly propertyMasterRepo: CatalogPropertyMasterRepo,
+    private readonly categoryRepo: CatalogCategoryRepo,
     private readonly subCategoryRepo: CatalogSubCategoryRepo,
+    private readonly productCodeMasterRepo: CatalogProductCodeMasterRepo,
     private readonly logger: WinstonLogger,
   ) {}
 
@@ -303,30 +307,26 @@ export class ProductCatalogService {
   async createProduct(dto: CreateProductDto) {
     this.logger.log('Creating new product', this.context, dto);
 
-    // 1️⃣ Check if property exists
+    await this.validateCatalogBasicInfoMapping(
+      dto.productCode,
+      dto.propertyId,
+      dto.categoryId,
+      dto.subCategoryId,
+    );
+
     const property = await this.propertyMasterRepo.findPropertyMasterById(
       dto.propertyId,
     );
-    if (!property) {
-      throw new NotFoundException(`Property ${dto.propertyId} not found`);
-    }
-
-    // 2️⃣ Check if subcategory exists
+    const category = await this.categoryRepo.findCategoryById(dto.categoryId);
     const subCategory = await this.subCategoryRepo.findSubCategoryById(
       dto.subCategoryId,
     );
-    if (!subCategory) {
-      throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
-    }
 
-    // 3️⃣ Check if product code already exists
     const existingProduct = await this.productCatalogRepo.findByProductCode(
       dto.productCode,
     );
     if (existingProduct) {
-      throw new BadRequestException(
-        `Product code "${dto.productCode}" is already in use.`,
-      );
+      throw new BadRequestException('Product code is already in use');
     }
 
     const payload: Partial<ProductCatalogMaster> = {
@@ -337,9 +337,12 @@ export class ProductCatalogService {
       title: dto.title,
       overview: dto.overview,
       isActive: true,
-      // For relations we only set minimal shape so TypeORM can map using join column
-      property: property,
-      subCategory: subCategory,
+      propertyId: dto.propertyId,
+      categoryId: dto.categoryId,
+      subCategoryId: dto.subCategoryId,
+      property,
+      category,
+      subCategory,
     };
 
     const created = await this.productCatalogRepo.createProduct(payload);
@@ -353,34 +356,33 @@ export class ProductCatalogService {
 
     const existing = await this.productCatalogRepo.findById(id);
     if (!existing) {
-      throw new NotFoundException(`Product with ID ${id} not found`);
+      throw new NotFoundException('Product not found');
     }
 
-    const property = dto.propertyId
-      ? await this.propertyMasterRepo.findPropertyMasterById(dto.propertyId)
-      : null;
-    if (!property) {
-      throw new NotFoundException(`Property ${dto.propertyId} not found`);
-    }
+    await this.validateCatalogBasicInfoMapping(
+      dto.productCode,
+      dto.propertyId,
+      dto.categoryId,
+      dto.subCategoryId,
+    );
 
-    const subCategory = dto.subCategoryId
-      ? await this.subCategoryRepo.findSubCategoryById(dto.subCategoryId)
-      : null;
-    if (!subCategory) {
-      throw new NotFoundException(`SubCategory ${dto.subCategoryId} not found`);
-    }
+    const property = await this.propertyMasterRepo.findPropertyMasterById(
+      dto.propertyId,
+    );
+    const category = await this.categoryRepo.findCategoryById(dto.categoryId);
+    const subCategory = await this.subCategoryRepo.findSubCategoryById(
+      dto.subCategoryId,
+    );
 
-    if (dto.productCode) {
-      const existingProduct = await this.productCatalogRepo.findByProductCode(
-        dto.productCode,
+    const existingProduct = await this.productCatalogRepo.findByProductCode(
+      dto.productCode,
+    );
+    if (existingProduct && existingProduct.productId !== id) {
+      throw new BadRequestException(
+        'Product code is already in use by another product',
       );
-      // ⚠️ Allow same product to keep its own code
-      if (existingProduct && existingProduct.productId !== id) {
-        throw new BadRequestException(
-          `Product code "${dto.productCode}" is already in use by another product.`,
-        );
-      }
     }
+
     const payload: Partial<ProductCatalogMaster> = {
       name: dto.name ?? existing.name,
       title: dto.title ?? existing.title,
@@ -388,8 +390,12 @@ export class ProductCatalogService {
       overview: dto.overview ?? existing.overview,
       attributes: dto.attributes ?? existing.attributes,
       productCode: dto.productCode ?? existing.productCode,
-      property: property,
-      subCategory: subCategory,
+      propertyId: dto.propertyId,
+      categoryId: dto.categoryId,
+      subCategoryId: dto.subCategoryId,
+      property,
+      category,
+      subCategory,
     };
 
     const updated = await this.productCatalogRepo.updateProductBasicInfo(
@@ -398,14 +404,89 @@ export class ProductCatalogService {
     );
 
     if (!updated) {
-      throw new NotFoundException(
-        `Product with ID ${id} not found after update`,
-      );
+      throw new NotFoundException('Product not found');
     }
 
     const cleaned = this.cleanProductOutput([updated])[0];
     this.logger.log('Product updated successfully', this.context, cleaned);
     return cleaned;
+  }
+
+  private async validateCatalogBasicInfoMapping(
+    productCode: string,
+    propertyId: number,
+    categoryId: number,
+    subCategoryId: number,
+  ) {
+    let property;
+    try {
+      property =
+        await this.propertyMasterRepo.findPropertyMasterById(propertyId);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw new BadRequestException('Invalid property');
+      }
+      throw error;
+    }
+    if (!property.isActive) {
+      throw new BadRequestException('Property is not active');
+    }
+
+    let category;
+    try {
+      category = await this.categoryRepo.findCategoryById(categoryId);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw new BadRequestException('Invalid category');
+      }
+      throw error;
+    }
+    if (!category.isActive) {
+      throw new BadRequestException('Category is not active');
+    }
+    if (Number(category.propertyId) !== Number(propertyId)) {
+      throw new BadRequestException(
+        'Category does not belong to the selected property',
+      );
+    }
+
+    let subCategory;
+    try {
+      subCategory =
+        await this.subCategoryRepo.findSubCategoryById(subCategoryId);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        throw new BadRequestException('Invalid sub-category');
+      }
+      throw error;
+    }
+    if (!subCategory.isActive) {
+      throw new BadRequestException('Sub-category is not active');
+    }
+    if (Number(subCategory.categoryId) !== Number(categoryId)) {
+      throw new BadRequestException(
+        'Sub-category does not belong to the selected category',
+      );
+    }
+
+    const productCodeMaster =
+      await this.productCodeMasterRepo.findByProductCode(productCode);
+    if (!productCodeMaster) {
+      throw new BadRequestException('Invalid product code');
+    }
+    if (!productCodeMaster.isActive) {
+      throw new BadRequestException('Product code is not active');
+    }
+
+    if (
+      Number(productCodeMaster.propertyId) !== Number(propertyId) ||
+      Number(productCodeMaster.categoryId) !== Number(categoryId) ||
+      Number(productCodeMaster.subCategoryId) !== Number(subCategoryId)
+    ) {
+      throw new BadRequestException(
+        'Product code does not match the selected property, category and sub-category',
+      );
+    }
   }
 
   async addProductImages(
@@ -517,6 +598,8 @@ export class ProductCatalogService {
           propertyAmenityDescription: a.subCategory.description,
         })) ?? [];
 
+      const categoryEntity = product.category ?? product.subCategory?.category;
+
       return {
         catalog: {
           productId: product.productId,
@@ -535,12 +618,20 @@ export class ProductCatalogService {
           productUpdatedAt: product.updatedAt,
         },
         mediaImages: product.media?.map((m) => m.url) ?? [],
-        category: product.subCategory.category
+        category: categoryEntity
           ? {
-              categoryId: product.subCategory.category.categoryId,
-              categoryName: product.subCategory.category.name,
-              categoryCode: product.subCategory.category.code,
-              categoryDescription: product.subCategory.category.description,
+              categoryId: categoryEntity.categoryId,
+              categoryName: categoryEntity.name,
+              categoryCode: categoryEntity.code,
+              categoryDescription: categoryEntity.description,
+            }
+          : product.categoryId
+            ? { categoryId: product.categoryId }
+            : null,
+        property: product.property
+          ? {
+              propertyId: product.property.propertyId,
+              propertyName: product.property.name,
             }
           : null,
         subCategory: product.subCategory
@@ -761,10 +852,12 @@ export class ProductCatalogService {
 
     const dto: UpdateProductDto = {
       propertyId: product.propertyId,
+      categoryId: product.categoryId ?? product.subCategory?.categoryId,
+      subCategoryId: product.subCategoryId,
       name: product.name,
       productCode: product.productCode,
       isActive: status,
-      updatedAt: new Date(), // 👈 Convert here
+      updatedAt: new Date(),
       updatedBy: currentUser,
     };
 
