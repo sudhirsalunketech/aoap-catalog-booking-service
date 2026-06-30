@@ -89,13 +89,22 @@ export class SubCategoryController {
     name: 'status',
     required: false,
     example: StatusEnum.ACTIVE,
+    description:
+      'Filter by status. Single value only: active, inactive, or all.',
+  })
+  @ApiQuery({
+    name: 'propertyId',
+    required: false,
+    example: '1,2',
+    description:
+      'Filter by parent category property ID(s). Comma-separated or repeated query params.',
   })
   @ApiQuery({
     name: 'isSystemDefined',
     required: false,
-    example: true,
+    example: 'true,false',
     description:
-      'Filter by system-defined flag. Omit for all; true for system-defined; false for user-defined.',
+      'Filter by system-defined flag. Supports multiple values (true/false or yes/no). When both are sent, no system-defined filter is applied.',
   })
   @ApiResponse({
     status: 200,
