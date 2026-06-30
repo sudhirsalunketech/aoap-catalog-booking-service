@@ -26,6 +26,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   UploadedFiles,
   UseInterceptors,
 } from '@nestjs/common';
@@ -35,6 +36,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { fileUploadConfig } from '../config/config';
 
 import {
+  ApiBearerAuth,
   ApiBody,
   ApiConsumes,
   ApiOperation,
@@ -44,6 +46,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { validate } from 'class-validator';
+import {
+  type AuthenticatedStaffRequest,
+  resolveStaffIdFromRequest,
+} from '../common/auth-request.util';
 import { ProductCatalogService } from './catalog.service';
 
 @ApiTags('Product Catalog')
@@ -431,12 +437,20 @@ export class ProductCatalogController {
           example: 'This villa is located near the beach.',
         },
         propertyId: { type: 'number', example: 1 },
+        categoryId: { type: 'number', example: 5 },
         subCategoryId: { type: 'number', example: 2 },
         attributes: {
           type: 'object',
           example: { size: '2000 sqft', rooms: 3 },
         },
       },
+      required: [
+        'name',
+        'productCode',
+        'propertyId',
+        'categoryId',
+        'subCategoryId',
+      ],
     },
   })
   async createBasic(@Body() body: any) {
@@ -444,6 +458,7 @@ export class ProductCatalogController {
       ...body,
       productCode: body.productCode,
       propertyId: Number(body.propertyId),
+      categoryId: Number(body.categoryId),
       subCategoryId: Number(body.subCategoryId),
       images: [],
     });
@@ -481,22 +496,29 @@ export class ProductCatalogController {
           example: 'Updated villa overview information',
         },
         propertyId: { type: 'number', example: 1 },
+        categoryId: { type: 'number', example: 5 },
         subCategoryId: { type: 'number', example: 2 },
         attributes: {
           type: 'object',
           example: { size: '2200 sqft', rooms: 4 },
         },
       },
+      required: [
+        'name',
+        'productCode',
+        'propertyId',
+        'categoryId',
+        'subCategoryId',
+      ],
     },
   })
   async updateBasicInfo(@Param('id') id: number, @Body() body: any) {
     const dto = plainToInstance(UpdateProductDto, {
       ...body,
       productCode: body.productCode,
-      propertyId: body.propertyId ? Number(body.propertyId) : undefined,
-      subCategoryId: body.subCategoryId
-        ? Number(body.subCategoryId)
-        : undefined,
+      propertyId: Number(body.propertyId),
+      categoryId: Number(body.categoryId),
+      subCategoryId: Number(body.subCategoryId),
     });
 
     const errors = await validate(dto);
@@ -576,8 +598,12 @@ export class ProductCatalogController {
 
   // Upload Images and return the URLs
   @Post('upload/images')
+  @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
-  @ApiOperation({ summary: 'Upload images to s3 bucket' })
+  @ApiOperation({
+    summary: 'Upload images to s3 bucket',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiBody({
     schema: {
       type: 'object',
@@ -591,13 +617,25 @@ export class ProductCatalogController {
   })
   @ApiConsumes('multipart/form-data')
   @ApiResponse({ status: 200, description: 'Images uploaded successfully' })
-  async uploadProductImages(@UploadedFiles() files: Express.Multer.File[]) {
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async uploadProductImages(
+    @Req() req: AuthenticatedStaffRequest,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    resolveStaffIdFromRequest(req);
     return await this.catalogService.uploadImages(files);
   }
 
   @Post('units/upload/images')
+  @ApiBearerAuth('JWT-auth')
   @UseInterceptors(FilesInterceptor('images', fileUploadConfig.maxImages))
-  @ApiOperation({ summary: 'Upload product unit images to S3' })
+  @ApiOperation({
+    summary: 'Upload product unit images to S3',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -614,7 +652,15 @@ export class ProductCatalogController {
     status: 200,
     description: 'Unit images uploaded successfully',
   })
-  async uploadProductUnitImages(@UploadedFiles() files: Express.Multer.File[]) {
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async uploadProductUnitImages(
+    @Req() req: AuthenticatedStaffRequest,
+    @UploadedFiles() files: Express.Multer.File[],
+  ) {
+    resolveStaffIdFromRequest(req);
     return this.catalogService.uploadProductUnitImages(files);
   }
 
@@ -662,7 +708,11 @@ export class ProductCatalogController {
   }
 
   @Post('publish')
-  @ApiOperation({ summary: 'Update only the publish status of a product' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Update only the publish status of a product',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiBody({
     description: 'Pass productId and publish value (true/false)',
     schema: {
@@ -673,7 +723,15 @@ export class ProductCatalogController {
       },
     },
   })
-  async updatePublish(@Body() body: any) {
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async updatePublish(
+    @Req() req: AuthenticatedStaffRequest,
+    @Body() body: any,
+  ) {
+    const staffId = resolveStaffIdFromRequest(req);
     const { productId, publish } = body;
 
     if (!productId || publish === undefined) {
@@ -683,11 +741,16 @@ export class ProductCatalogController {
     return await this.catalogService.updateProductPublishStatus(
       Number(productId),
       Boolean(publish),
+      staffId,
     );
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Soft delete (deactivate) a product' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Soft delete (deactivate) a product',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiParam({
     name: 'id',
     type: Number,
@@ -711,12 +774,24 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  async softDelete(@Param('id', ParseIntPipe) id: number) {
-    return this.catalogService.updateProductStatus(id, false, '1'); // TODO: replace 'admin' with actual user
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async softDelete(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const staffId = resolveStaffIdFromRequest(req);
+    return this.catalogService.updateProductStatus(id, false, staffId);
   }
   // 🔄 Restore Product (Activate)
   @Patch('restore/:id')
-  @ApiOperation({ summary: 'Restore (activate) a soft-deleted product' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Restore (activate) a soft-deleted product',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiParam({
     name: 'id',
     type: Number,
@@ -740,12 +815,24 @@ export class ProductCatalogController {
     },
   })
   @ApiResponse({ status: 404, description: 'Product not found' })
-  async restore(@Param('id', ParseIntPipe) id: number) {
-    return this.catalogService.updateProductStatus(id, true, '1'); // TODO: replace 'admin' with actual user
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async restore(
+    @Req() req: AuthenticatedStaffRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const staffId = resolveStaffIdFromRequest(req);
+    return this.catalogService.updateProductStatus(id, true, staffId);
   }
 
   @Post('product-amenities')
-  @ApiOperation({ summary: 'Create/Update/Delete product-amenity mapping' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Create/Update/Delete product-amenity mapping',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
   @ApiBody({
     schema: {
       type: 'array',
@@ -764,9 +851,16 @@ export class ProductCatalogController {
       ],
     },
   })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async upsertProductAmenities(
+    @Req() req: AuthenticatedStaffRequest,
     @Body() body: { productId: number; amenityId: number }[],
   ) {
+    resolveStaffIdFromRequest(req);
+
     // 1️⃣ Validate input
     if (!Array.isArray(body) || body.length === 0) {
       throw new BadRequestException('Request body must be a non-empty array');
@@ -813,8 +907,10 @@ export class ProductCatalogController {
   }
 
   @Post('product-units')
+  @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Create/Update/Delete product-unit mappings',
+    description: 'Requires staff/admin Bearer JWT.',
   })
   @ApiBody({
     schema: {
@@ -849,7 +945,12 @@ export class ProductCatalogController {
       },
     },
   })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async upsertProductAmenitiesAndUnits(
+    @Req() req: AuthenticatedStaffRequest,
     @Body()
     body: {
       amenities?: { productId: number; amenityId: number }[];
@@ -864,6 +965,7 @@ export class ProductCatalogController {
       actionName?: string;
     },
   ) {
+    const staffId = resolveStaffIdFromRequest(req);
     const { units = [], actionName } = body;
 
     if (!units.length) {
@@ -877,7 +979,7 @@ export class ProductCatalogController {
     if (units.length > 0) {
       responses.units = await this.catalogService.upsertProductCatalogUnits(
         units,
-        actionName,
+        actionName ?? staffId,
       );
     }
 
@@ -988,11 +1090,21 @@ export class ProductCatalogController {
   }
 
   @Post('product-additional-data')
-  @ApiOperation({ summary: 'Create/Update product additional data' })
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Create/Update product additional data',
+    description: 'Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
   async productAdditionalData(
+    @Req() req: AuthenticatedStaffRequest,
     @Body()
     body: ProductMasterAdditionalDataDto,
   ) {
+    resolveStaffIdFromRequest(req);
     return await this.catalogService.productAdditionalData(body);
   }
 }

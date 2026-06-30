@@ -1,4 +1,5 @@
 import {
+  ExportModule,
   ProductCatalogModule,
   PromoCouponDataModule,
   StaffUser,
@@ -14,6 +15,7 @@ import { PromoCouponsService } from './promo-coupons.service';
   imports: [
     PromoCouponDataModule,
     ProductCatalogModule,
+    ExportModule,
     WinstonLoggingModule,
     TypeOrmModule.forFeature([StaffUser], 'postgres'),
   ],
