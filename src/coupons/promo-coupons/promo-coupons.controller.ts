@@ -317,7 +317,7 @@ export class PromoCouponsController {
   @ApiOperation({
     summary: 'Export promo coupons using same filters as list API',
     description:
-      'Export filtered promo coupons as CSV or PDF. Use same query params as GET list for filters. Requires staff/admin Bearer JWT.',
+      'Export all filtered promo coupons as CSV or PDF. Filters match the GET list API; page and limit query params are ignored — records are fetched in batches of 10 until all matches are included. Requires staff/admin Bearer JWT.',
   })
   @ApiResponse({ status: 200, description: 'File download (CSV or PDF)' })
   @ApiResponse({

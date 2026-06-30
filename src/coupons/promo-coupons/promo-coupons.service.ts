@@ -16,10 +16,12 @@ import {
   ExportRepo,
   ExportRequestDto,
   FilterPromoCouponsDto,
+  formatDisplayDate,
   PrepareExportOptions,
   PromoCoupon,
   PromoCouponDataService,
   PromoCouponValidationService,
+  StaffUser,
   UpdateCouponDto,
   UpdateCouponWizardDto,
   ValidatePromoDto,
@@ -29,15 +31,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { PromoCouponsAdminNotificationService } from './promo-coupons-admin-notification.service';
 
 @Injectable()
 export class PromoCouponsService {
+  private static readonly EXPORT_PAGE_SIZE = 10;
+
   constructor(
     private readonly dataSvc: PromoCouponDataService,
     private readonly validationSvc: PromoCouponValidationService,
     private readonly adminNotificationService: PromoCouponsAdminNotificationService,
     private readonly exportService: ExportRepo,
+    @InjectRepository(StaffUser, 'postgres')
+    private readonly staffUserRepo: Repository<StaffUser>,
   ) {}
 
   async create(dto: CreateCouponDto, actorStaffId = 'system') {
@@ -282,46 +290,181 @@ export class PromoCouponsService {
     };
   }
 
-  private mapPromoCouponsForExport(
+  private toDateOrNull(value?: string | Date | null): Date | null {
+    if (value == null) return null;
+
+    if (value instanceof Date) {
+      return Number.isNaN(value.getTime()) ? null : value;
+    }
+
+    const str = String(value).trim();
+    if (!str) return null;
+
+    const parsed = new Date(str.includes('T') ? str : `${str}T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  private formatCouponExportDate(date?: string | Date | null): string {
+    const parsed = this.toDateOrNull(date);
+    if (!parsed) return '-';
+    return formatDisplayDate(parsed) || '-';
+  }
+
+  private resolveLatestExportDate(
+    ...dates: (string | Date | null | undefined)[]
+  ): string {
+    const parsed = dates
+      .map((date) => this.toDateOrNull(date))
+      .filter((date): date is Date => date != null);
+
+    if (!parsed.length) return '-';
+
+    const latest = parsed.reduce((current, candidate) =>
+      candidate.getTime() > current.getTime() ? candidate : current,
+    );
+
+    return formatDisplayDate(latest) || '-';
+  }
+
+  private formatStaffDisplayName(
+    staffUser: Pick<StaffUser, 'firstName' | 'lastName' | 'email'>,
+  ): string {
+    const fullName = [staffUser.firstName, staffUser.lastName]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    return fullName || staffUser.email;
+  }
+
+  private async findStaffUserForActor(
+    actor: string,
+  ): Promise<Pick<StaffUser, 'firstName' | 'lastName' | 'email'> | null> {
+    const trimmed = actor.trim();
+    if (!trimmed) return null;
+
+    if (/^\d+$/.test(trimmed)) {
+      const byStaffId = await this.staffUserRepo.findOne({
+        where: { staffId: trimmed },
+        select: ['firstName', 'lastName', 'email'],
+      });
+      if (byStaffId) return byStaffId;
+    }
+
+    if (trimmed.includes('@')) {
+      return this.staffUserRepo
+        .createQueryBuilder('staff')
+        .select(['staff.firstName', 'staff.lastName', 'staff.email'])
+        .where('LOWER(staff.email) = LOWER(:email)', { email: trimmed })
+        .getOne();
+    }
+
+    return null;
+  }
+
+  private async resolveActorDisplayName(
+    actor?: string | null,
+  ): Promise<string> {
+    const raw = actor?.trim();
+    if (!raw) return '-';
+
+    const normalized = raw.toLowerCase();
+    const systemActors = new Set([
+      'system',
+      'script',
+      'cron',
+      'catalog-service',
+      'catalog_service',
+    ]);
+    if (systemActors.has(normalized) || normalized.endsWith('-service')) {
+      return 'System';
+    }
+
+    const staffUser = await this.findStaffUserForActor(raw);
+    if (staffUser) {
+      return this.formatStaffDisplayName(staffUser);
+    }
+
+    if (/^\d+$/.test(raw)) {
+      return 'Unknown Staff';
+    }
+
+    return raw;
+  }
+
+  private formatCouponNameWithCode(
+    couponName: string,
+    code?: string | null,
+  ): string {
+    const name = couponName?.trim() || '';
+    const couponCode = code?.trim();
+    if (name && couponCode) return `${name} (${couponCode})`;
+    return name || couponCode || '';
+  }
+
+  private async mapPromoCouponsForExport(
     data: Awaited<
       ReturnType<PromoCouponDataService['findWithFilters']>
     >['data'],
   ) {
-    return data.map((row) => {
-      const {
-        couponId,
-        couponName,
-        code,
-        type,
-        value,
-        displayStatus,
-        redemptionCount,
-        isActive,
-        isStackable,
-        autoApplyAtCheckout,
-        createdAt,
-        updatedAt,
-      } = row;
-      const startDate = (row as { startDate?: string | null }).startDate;
-      const endDate = (row as { endDate?: string | null }).endDate;
+    return Promise.all(
+      data.map(async (row) => {
+        const {
+          couponName,
+          code,
+          type,
+          value,
+          displayStatus,
+          redemptionCount,
+          isActive,
+          isStackable,
+          autoApplyAtCheckout,
+          createdAt,
+          updatedAt,
+          createdBy,
+          updatedBy,
+        } = row;
+        const startDate = (row as { startDate?: string | Date | null })
+          .startDate;
+        const endDate = (row as { endDate?: string | Date | null }).endDate;
 
-      return {
-        couponId,
-        couponName,
-        code,
-        type,
-        value,
-        displayStatus,
-        startDate,
-        endDate,
-        redemptionCount,
-        isActive,
-        isStackable,
-        autoApplyAtCheckout,
-        createdAt,
-        updatedAt,
-      };
-    });
+        return {
+          couponName: this.formatCouponNameWithCode(couponName ?? '', code),
+          type,
+          value,
+          displayStatus,
+          startDate: this.formatCouponExportDate(startDate),
+          endDate: this.formatCouponExportDate(endDate),
+          redemptionCount,
+          isActive,
+          isStackable,
+          autoApplyAtCheckout,
+          lastModifiedDate: this.resolveLatestExportDate(createdAt, updatedAt),
+          createdByName: await this.resolveActorDisplayName(createdBy),
+          updatedByName: await this.resolveActorDisplayName(updatedBy),
+        };
+      }),
+    );
+  }
+
+  private async fetchAllPromoCouponsForExport(query: FilterPromoCouponsDto) {
+    const allRows: Awaited<
+      ReturnType<PromoCouponDataService['findWithFilters']>
+    >['data'] = [];
+    let page = 1;
+    let total = 0;
+
+    do {
+      const result = await this.dataSvc.findWithFilters({
+        ...query,
+        page,
+        limit: PromoCouponsService.EXPORT_PAGE_SIZE,
+      });
+      total = result.total;
+      allRows.push(...result.data);
+      page += 1;
+    } while (allRows.length < total);
+
+    return allRows;
   }
 
   async export(query: FilterPromoCouponsDto, body: ExportRequestDto) {
@@ -332,7 +475,7 @@ export class PromoCouponsService {
       fileType: body?.fileType,
       title: body?.title,
       fetchFn: async () => {
-        const { data } = await this.dataSvc.findWithFilters(query);
+        const data = await this.fetchAllPromoCouponsForExport(query);
         return this.mapPromoCouponsForExport(data);
       },
     });
