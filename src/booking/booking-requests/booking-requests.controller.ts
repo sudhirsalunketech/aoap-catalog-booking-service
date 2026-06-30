@@ -94,6 +94,7 @@ export class BookingRequestsController {
       },
     },
   })
+  @ApiResponse({ status: 201, description: 'Booking request created' })
   @ApiResponse({
     status: 201,
     description: 'Booking request created',
@@ -288,6 +289,10 @@ export class BookingRequestsController {
     status: 404,
     description: 'Booking or special request not found',
   })
+  @ApiParam({ name: 'id', description: 'booking_request_id', example: '1' })
+  @ApiResponse({ status: 200, description: 'Updated successfully' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
   async update(
     @Req() req: Request,
     @Param('id') id: string,

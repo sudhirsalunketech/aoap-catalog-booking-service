@@ -13,13 +13,14 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
 import { FormNotificationConfigService } from '@/common/form-notification/form-notification-config.service';
-import { expertAdviceConfig } from '@/config/config';
+import { expertAdviceConfig, parseNotificationBcc } from '@/config/config';
 
 @Injectable()
 export class ExpertAdviceService {
   private readonly context = ExpertAdviceService.name;
   private readonly notificationServiceUrl: string;
   private readonly connectorServiceUrl: string;
+  private readonly notificationBcc: string[];
 
   constructor(
     private readonly logger: WinstonLogger,
@@ -35,6 +36,10 @@ export class ExpertAdviceService {
       this.configService.get<string>('CONNECTOR_URL') ||
       expertAdviceConfig.connectorServiceUrl ||
       '';
+    this.notificationBcc =
+      parseNotificationBcc(
+        this.configService.get<string>('NOTIFICATION_BCC'),
+      ) ?? [];
   }
 
   async submitExpertAdvice(
