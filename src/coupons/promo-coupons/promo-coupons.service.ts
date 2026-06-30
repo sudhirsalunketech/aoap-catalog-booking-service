@@ -13,6 +13,10 @@ import {
   CouponStep5SettingsDto,
   CreateCouponDto,
   CreateCouponWizardDto,
+  ExportRepo,
+  ExportRequestDto,
+  FilterPromoCouponsDto,
+  PrepareExportOptions,
   PromoCoupon,
   PromoCouponDataService,
   PromoCouponValidationService,
@@ -33,6 +37,7 @@ export class PromoCouponsService {
     private readonly dataSvc: PromoCouponDataService,
     private readonly validationSvc: PromoCouponValidationService,
     private readonly adminNotificationService: PromoCouponsAdminNotificationService,
+    private readonly exportService: ExportRepo,
   ) {}
 
   async create(dto: CreateCouponDto, actorStaffId = 'system') {
@@ -184,20 +189,8 @@ export class PromoCouponsService {
     return this.dataSvc.getOfferTypeOptions();
   }
 
-  async findAll(
-    filters: {
-      search?: string;
-      status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED';
-    },
-    page: number,
-    limit: number,
-  ) {
-    return this.dataSvc.findAllWithStatus(
-      filters.status,
-      page,
-      limit,
-      filters.search,
-    );
+  async findAll(query: FilterPromoCouponsDto) {
+    return this.dataSvc.findWithFilters(query);
   }
 
   async findAllSimple() {
@@ -269,5 +262,79 @@ export class PromoCouponsService {
 
   async getAnalytics(query: CouponAnalyticsQueryDto) {
     return this.dataSvc.getAnalytics(query);
+  }
+
+  public getPromoCouponsExportProfile(): PrepareExportOptions & {
+    filePrefix?: string;
+    title?: string;
+  } {
+    return {
+      flattenObjects: false,
+      excludeContains: ['_internal', 'sensitive'],
+      excludePrefixes: ['_'],
+      excludeSuffixes: ['By'],
+      requireAllPrimitive: true,
+      requireAllNonNull: true,
+      booleanToYesNo: true,
+      includeOnly: [],
+      filePrefix: 'promo_coupons_export',
+      title: 'Promo Coupons Export Report',
+    };
+  }
+
+  private mapPromoCouponsForExport(
+    data: Awaited<
+      ReturnType<PromoCouponDataService['findWithFilters']>
+    >['data'],
+  ) {
+    return data.map((row) => {
+      const {
+        couponId,
+        couponName,
+        code,
+        type,
+        value,
+        displayStatus,
+        redemptionCount,
+        isActive,
+        isStackable,
+        autoApplyAtCheckout,
+        createdAt,
+        updatedAt,
+      } = row;
+      const startDate = (row as { startDate?: string | null }).startDate;
+      const endDate = (row as { endDate?: string | null }).endDate;
+
+      return {
+        couponId,
+        couponName,
+        code,
+        type,
+        value,
+        displayStatus,
+        startDate,
+        endDate,
+        redemptionCount,
+        isActive,
+        isStackable,
+        autoApplyAtCheckout,
+        createdAt,
+        updatedAt,
+      };
+    });
+  }
+
+  async export(query: FilterPromoCouponsDto, body: ExportRequestDto) {
+    const opts = this.getPromoCouponsExportProfile();
+
+    return this.exportService.exportUsingProfile({
+      opts,
+      fileType: body?.fileType,
+      title: body?.title,
+      fetchFn: async () => {
+        const { data } = await this.dataSvc.findWithFilters(query);
+        return this.mapPromoCouponsForExport(data);
+      },
+    });
   }
 }
