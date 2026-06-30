@@ -4,6 +4,8 @@ import {
   CouponAnalyticsQueryDto,
   CreateCouponDto,
   CreateCouponWizardDto,
+  ExportRequestDto,
+  FilterPromoCouponsDto,
   PromoCoupon,
   UpdateCouponDto,
   UpdateCouponWizardDto,
@@ -30,6 +32,7 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -40,7 +43,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import {
   type AuthenticatedStaffRequest,
   ensureBearerTokenPresent,
@@ -294,34 +297,49 @@ export class PromoCouponsController {
   @Get()
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
-    summary: 'List promo coupons (search + status + pagination)',
+    summary: 'List promo coupons (search + filters + pagination)',
     description: 'Requires staff/admin Bearer JWT.',
   })
-  @ApiQuery({ name: 'search', required: false })
-  @ApiQuery({
-    name: 'status',
-    required: false,
-    enum: ['ALL', 'ACTIVE', 'SCHEDULED', 'EXPIRED'],
-  })
-  @ApiQuery({ name: 'page', required: false })
-  @ApiQuery({ name: 'limit', required: false })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
   async getAll(
     @Req() req: AuthenticatedStaffRequest,
-    @Query('search') search?: string,
-    @Query('status') status: 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'EXPIRED' = 'ALL',
-    @Query('page') page = 1,
-    @Query('limit') limit = 10,
+    @Query() query: FilterPromoCouponsDto,
   ) {
     resolveStaffIdFromRequest(req);
-    return this.promoCouponsService.findAll(
-      { search, status },
-      Number(page),
-      Number(limit),
+    return this.promoCouponsService.findAll(query);
+  }
+
+  @Post('export')
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Export promo coupons using same filters as list API',
+    description:
+      'Export filtered promo coupons as CSV or PDF. Use same query params as GET list for filters. Requires staff/admin Bearer JWT.',
+  })
+  @ApiResponse({ status: 200, description: 'File download (CSV or PDF)' })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized - Invalid or missing token',
+  })
+  async export(
+    @Req() req: AuthenticatedStaffRequest,
+    @Query() query: FilterPromoCouponsDto,
+    @Body() body: ExportRequestDto,
+    @Res() res: Response,
+  ) {
+    resolveStaffIdFromRequest(req);
+    const payload = await this.promoCouponsService.export(query, body);
+
+    res.setHeader('Content-Type', payload.contentType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${payload.filename}"`,
     );
+
+    return res.send(payload.payload);
   }
 
   @Get(':id/full')
