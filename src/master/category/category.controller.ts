@@ -91,9 +91,8 @@ export class CategoryController {
   @ApiQuery({
     name: 'propertyId',
     required: false,
-    example: '1,2',
     description:
-      'Filter by one or more property IDs. Comma-separated or repeated query params.',
+      'Filter by one or more property IDs. Comma-separated or repeated query params. Skipped when not passed, empty, or --.',
   })
   @ApiQuery({
     name: 'isSystemDefined',

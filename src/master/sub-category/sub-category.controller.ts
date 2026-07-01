@@ -79,9 +79,8 @@ export class SubCategoryController {
   @ApiQuery({
     name: 'categoryCode',
     required: false,
-    example: 'CAT001,CAT002',
     description:
-      'Filter by parent category code(s). Comma-separated or repeated query params.',
+      'Filter by parent category code(s). Comma-separated or repeated query params. Skipped when not passed, empty, or --.',
   })
   @ApiQuery({
     name: 'page',
@@ -105,9 +104,8 @@ export class SubCategoryController {
   @ApiQuery({
     name: 'propertyId',
     required: false,
-    example: '1,2',
     description:
-      'Filter by parent category property ID(s). Comma-separated or repeated query params.',
+      'Filter by parent category property ID(s). Comma-separated or repeated query params. Skipped when not passed, empty, or --.',
   })
   @ApiQuery({
     name: 'isSystemDefined',
