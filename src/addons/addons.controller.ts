@@ -677,15 +677,15 @@ export class AddonsController {
     name: 'propertyId',
     required: false,
     type: String,
-    example: '1',
-    description: 'Filter by property ID',
+    description:
+      'Filter by property ID. Skipped when not passed, empty, or --.',
   })
   @ApiQuery({
     name: 'subCategoryCodes',
     required: false,
     type: [String],
-    example: ['ADD_ON', 'EXTERNAL_ACTIVITIES'],
-    description: 'Filter by sub‑category codes (comma‑separated or array)',
+    description:
+      'Filter by sub-category codes (comma-separated or array). Skipped when not passed, empty, or --.',
   })
   @ApiQuery({
     name: 'page',
