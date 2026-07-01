@@ -17,6 +17,13 @@ import {
   UpdateProductDto,
   UpdateProductUnitsDto,
   WinstonLogger,
+  applyProductCatalogImageUpdate,
+  getFeaturedImageUrls,
+  mergeFeaturedImageUrls,
+  productImagesIncludeUrl,
+  removeImageByUrl,
+  resolveProductCatalogImages,
+  toLegacyImageUrls,
 } from '@aoap/aoap-data-layer';
 import {
   BadRequestException,
@@ -318,7 +325,7 @@ export class ProductCatalogService {
       dto.propertyId,
     );
     const category = await this.categoryRepo.findCategoryById(dto.categoryId);
-    const subCategory = await this.subCategoryRepo.findSubCategoryById(
+    const subCategory = await this.subCategoryRepo.findSubCategoryEntityById(
       dto.subCategoryId,
     );
 
@@ -370,7 +377,7 @@ export class ProductCatalogService {
       dto.propertyId,
     );
     const category = await this.categoryRepo.findCategoryById(dto.categoryId);
-    const subCategory = await this.subCategoryRepo.findSubCategoryById(
+    const subCategory = await this.subCategoryRepo.findSubCategoryEntityById(
       dto.subCategoryId,
     );
 
@@ -453,7 +460,7 @@ export class ProductCatalogService {
     let subCategory;
     try {
       subCategory =
-        await this.subCategoryRepo.findSubCategoryById(subCategoryId);
+        await this.subCategoryRepo.findSubCategoryEntityById(subCategoryId);
     } catch (error) {
       if (error instanceof NotFoundException) {
         throw new BadRequestException('Invalid sub-category');
@@ -502,28 +509,30 @@ export class ProductCatalogService {
     // 1️⃣ Check product
     const product = await this.getById(productId);
 
-    // 2️⃣ Merge old + new images (remove duplicates)
-    const existingImages = product.images || [];
-    const uniqueImages = Array.from(new Set([...existingImages, ...imageUrls]));
+    // 2️⃣ Merge old + new featured images (remove duplicates)
+    const currentImages = resolveProductCatalogImages(product);
+    const updatedImages = mergeFeaturedImageUrls(currentImages, imageUrls);
 
     // 3️⃣ Update metadata
     const updatedAt = new Date().toISOString();
 
     // 4️⃣ Save
-    const updatedProduct = await this.productCatalogRepo.updateProductImages(
+    await this.productCatalogRepo.updateProductImages(
       productId,
-      uniqueImages,
+      updatedImages,
       updatedBy,
       updatedAt,
     );
 
+    const legacyUrls = toLegacyImageUrls(updatedImages);
+
     this.logger.log(
       'Product images added successfully',
       this.context,
-      uniqueImages,
+      legacyUrls,
     );
 
-    return { ...product, images: uniqueImages };
+    return { ...product, images: legacyUrls, imagesV2: updatedImages };
   }
 
   async deleteProductImage(
@@ -541,10 +550,10 @@ export class ProductCatalogService {
     const product = await this.getById(productId);
     if (!product) throw new NotFoundException('Product not found');
 
-    const existingImages = product.images || [];
+    const currentImages = resolveProductCatalogImages(product);
 
     // 2️⃣ Check if imageUrl exists in DB
-    const imageExists = existingImages.includes(imageUrl);
+    const imageExists = productImagesIncludeUrl(currentImages, imageUrl);
     if (!imageExists) {
       this.logger.warn(
         `Image not found in DB for product ${productId}`,
@@ -554,7 +563,7 @@ export class ProductCatalogService {
     }
 
     // 3️⃣ Filter out deleted image
-    const updatedImages = existingImages.filter((url) => url !== imageUrl);
+    const updatedImages = removeImageByUrl(currentImages, imageUrl);
 
     // 4️⃣ Persist updated images in DB
     await this.productCatalogRepo.updateProductImages(
@@ -600,6 +609,9 @@ export class ProductCatalogService {
 
       const categoryEntity = product.category ?? product.subCategory?.category;
 
+      const resolvedImages = resolveProductCatalogImages(product);
+      const legacyProductImages = toLegacyImageUrls(resolvedImages);
+
       return {
         catalog: {
           productId: product.productId,
@@ -609,7 +621,9 @@ export class ProductCatalogService {
           productDescription: product.description,
           productOverview: product.overview,
           attributes: product.attributes,
-          productImages: product.images,
+          productImages: legacyProductImages,
+          featuredImages: resolvedImages.featuredImages,
+          sleepingArrangements: resolvedImages.sleepingArrangements,
           productIsActive: product.isActive,
           productIsPublished: product.isPublished,
           productCreatedBy: product.createdBy,
@@ -1218,14 +1232,15 @@ export class ProductCatalogService {
 
     this.logger.log('Fetched all cabin views successfully', this.context, {
       dataCount: result.data.length,
-      total: result.total,
+      total: result.pagination.total,
     });
 
     return {
       statusCode: 200,
       success: true,
       message: 'Cabin views retrieved successfully',
-      ...result,
+      data: result.data,
+      pagination: result.pagination,
     };
   }
 
@@ -1360,19 +1375,22 @@ export class ProductCatalogService {
 
     // Validate product exists and is active
     const product = await this.getById(Number(dto.productId));
+    const currentImages = resolveProductCatalogImages(product);
+    const deletedImages = dto.deletedImages ?? [];
 
-    // Merge old + new images (remove duplicates)
-    const existingImages = product.images || [];
-    const newImages = dto.images || [];
-    const deletedImages = dto.deletedImages || [];
-
-    // Create unique image list
-    let uniqueImages = [...new Set([...existingImages, ...newImages])];
+    let updatedImages = applyProductCatalogImageUpdate(currentImages, {
+      featuredImages: dto.featuredImages,
+      sleepingArrangements: dto.sleepingArrangements,
+      newFeaturedUrls: dto.images,
+      deletedImages,
+    });
 
     // Delete images from S3 (parallel)
     if (deletedImages.length > 0) {
       await Promise.allSettled(
-        deletedImages.map(async (imageUrl) => {
+        deletedImages.map(async (entry) => {
+          const imageUrl =
+            typeof entry === 'string' ? entry : (entry?.url ?? '');
           try {
             const key = imageUrl.split('.amazonaws.com/')[1];
 
@@ -1400,22 +1418,20 @@ export class ProductCatalogService {
       );
     }
 
-    // Remove deleted images from final list
-    if (deletedImages.length > 0) {
-      const deletedSet = new Set(deletedImages);
-      uniqueImages = uniqueImages.filter((url) => !deletedSet.has(url));
-    }
-
     await this.productCatalogRepo.updateProductImages(
       Number(dto.productId),
-      uniqueImages,
+      updatedImages,
     );
+
+    const legacyProductImages = toLegacyImageUrls(updatedImages);
 
     return {
       success: true,
       message: 'Updated product master images successfully',
       data: {
-        productImages: uniqueImages,
+        productImages: legacyProductImages,
+        featuredImages: updatedImages.featuredImages,
+        sleepingArrangements: updatedImages.sleepingArrangements,
       },
     };
   }

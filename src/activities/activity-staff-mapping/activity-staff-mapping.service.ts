@@ -2,7 +2,9 @@ import {
   ActivityStaffMappingRepo,
   CreateActivityStaffMappingDto,
   FindActivityStaffMappingDto,
+  getFeaturedImageUrls,
   NotificationSendTypeEnum,
+  resolveProductCatalogImages,
   UpdateActivityStaffMappingDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -105,10 +107,9 @@ export class ActivityStaffMappingService {
         row.activity?.product?.isPublished === null
           ? null
           : Number(row.activity.product.isPublished);
-      const images = Array.isArray(row.activity?.product?.images)
-        ? row.activity.product.images.filter(
-            (img: unknown): img is string =>
-              typeof img === 'string' && img.trim().length > 0,
+      const images = row.activity?.product
+        ? getFeaturedImageUrls(
+            resolveProductCatalogImages(row.activity.product),
           )
         : [];
       const activityDescription =

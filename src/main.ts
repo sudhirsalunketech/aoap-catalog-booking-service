@@ -40,10 +40,12 @@ async function bootstrap() {
   });
 
   // Swagger config
+  const port = process.env.PORT || 9292;
   const config = new DocumentBuilder()
     .setTitle('Booking API')
     .setDescription('API for booking catalogs')
     .setVersion('1.0')
+    .addServer(`http://localhost:${port}`, 'Catalog service (direct)')
     .addBearerAuth(
       {
         type: 'http',
@@ -62,8 +64,9 @@ async function bootstrap() {
       persistAuthorization: true, // ✅ keeps JWT token after page reload
     },
   });
+  console.log(`[Catalog Service] running on http://localhost:${port}`);
   console.log(
-    `[Catalog Service] running on http://localhost:${process.env.PORT}`,
+    `[Catalog Service] Swagger UI: http://localhost:${port}/api/booking/docs`,
   );
   const formatValidationErrors = (
     errors: ValidationError[],

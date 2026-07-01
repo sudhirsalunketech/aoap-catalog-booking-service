@@ -1,10 +1,11 @@
 import {
   CreateCatalogSubCategoryDto,
   ExportRequestDto,
-  FindAllSubCategoriesDto,
   StatusEnum,
-  BooleanEnum,
+  BooleanFilterEnum,
+  FindAllSubCategoriesDto,
   UpdateCatalogSubCategoryDto,
+  WinstonLogger,
 } from '@aoap/aoap-data-layer';
 import {
   Body,
@@ -38,7 +39,12 @@ import { SubCategoryService } from './sub-category.service';
 @ApiTags('Catalog master sub category')
 @Controller('master/catalog/sub-categories')
 export class SubCategoryController {
-  constructor(private subCategoryService: SubCategoryService) {}
+  private readonly context = SubCategoryController.name;
+
+  constructor(
+    private subCategoryService: SubCategoryService,
+    private readonly logger: WinstonLogger,
+  ) {}
 
   @Post()
   @HttpCode(201)
@@ -106,16 +112,40 @@ export class SubCategoryController {
   @ApiQuery({
     name: 'isSystemDefined',
     required: false,
-    enum: BooleanEnum,
-    example: BooleanEnum.TRUE,
-    description: 'Filter by system-defined flag. Single value: true or false.',
+    enum: BooleanFilterEnum,
+    example: BooleanFilterEnum.ALL,
+    description:
+      'Filter by system-defined flag. Single value only: true, false, or all.',
   })
   @ApiResponse({
     status: 200,
     description: 'Catalog sub categories retrieved successfully',
   })
   async findAllSubCategories(@Query() query: FindAllSubCategoriesDto) {
-    return await this.subCategoryService.findAllSubCategories(query);
+    this.logger.log(
+      'GET /master/catalog/sub-categories received',
+      this.context,
+      {
+        query,
+      },
+    );
+
+    const startedAt = Date.now();
+    const response = await this.subCategoryService.findAllSubCategories(query);
+
+    this.logger.log(
+      'GET /master/catalog/sub-categories completed',
+      this.context,
+      {
+        durationMs: Date.now() - startedAt,
+        total: response.pagination.total,
+        returned: response.data.length,
+        page: response.pagination.currentPage,
+        limit: response.pagination.limit,
+      },
+    );
+
+    return response;
   }
 
   @Get(':id')
