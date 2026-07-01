@@ -67,18 +67,21 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Create or update add‑on',
     description:
-      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires productCode and maxPeople; optional addonName and description are saved to the database. On update, isPublished is only changed when the add-on is already published; drafts stay unpublished. Use PUT /{id}/publish to publish. Requires staff/admin Bearer JWT.',
+      'Single endpoint for create and update. Omit productId to create. Pass productId to update. Requires propertyId, categoryId, subCategoryId, productCode and maxPeople; optional addonName and description are saved to the database. propertyId, categoryId and subCategoryId must match the product code master mapping (same validation as catalog basic info). On update, isPublished is only changed when the add-on is already published; drafts stay unpublished. Use PUT /{id}/publish to publish. Requires staff/admin Bearer JWT.',
   })
   @ApiBody({
     type: SaveAddonDto,
     description:
-      'Add-on save payload. Create: omit productId. Update: pass productId. productCode and maxPeople are required. addonName and description are optional.',
+      'Add-on save payload. Create: omit productId. Update: pass productId. propertyId, categoryId, subCategoryId, productCode and maxPeople are required. addonName and description are optional.',
     examples: {
       create: {
         summary: 'Create add-on',
         description:
           'Omit productId. Use when productCode does not yet belong to an add-on. Returns 201 Created.',
         value: {
+          propertyId: 1,
+          categoryId: 5,
+          subCategoryId: 10,
           productCode: 'ADDON_001',
           addonName: 'Premium Helmet',
           maxPeople: 4,
@@ -90,6 +93,9 @@ export class AddonsController {
         description: 'Pass productId of the add-on to update. Returns 200 OK.',
         value: {
           productId: 48,
+          propertyId: 1,
+          categoryId: 5,
+          subCategoryId: 10,
           productCode: 'ADDON_001',
           addonName: 'Deluxe Helmet',
           maxPeople: 6,
@@ -107,6 +113,9 @@ export class AddonsController {
         message: 'Addon created successfully',
         data: {
           productId: 48,
+          propertyId: 1,
+          categoryId: 5,
+          subCategoryId: 10,
           productCode: 'ADDON_001',
           name: 'Premium Helmet',
           maxPeople: 4,
@@ -126,6 +135,9 @@ export class AddonsController {
         message: 'Addon updated successfully',
         data: {
           productId: 48,
+          propertyId: 1,
+          categoryId: 5,
+          subCategoryId: 10,
           productCode: 'ADDON_001',
           name: 'Deluxe Helmet',
           maxPeople: 6,
@@ -139,7 +151,7 @@ export class AddonsController {
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
     description:
-      'Invalid request body, missing product code, product not found, product code already exists, or productId missing for update',
+      'Invalid request body, missing product code, invalid property/category/sub-category mapping, product not found, product code already exists, or productId missing for update',
   })
   @ApiResponse({
     status: HttpStatus.NOT_FOUND,
@@ -407,7 +419,7 @@ export class AddonsController {
   @ApiOperation({
     summary: 'Update add‑on (legacy)',
     description:
-      'Updates an existing add-on by ID. Prefer POST /api/master/addons with productCode for create/update in one endpoint.',
+      'Updates an existing add-on by ID. Requires propertyId, categoryId and subCategoryId (must match product code master mapping). Prefer POST /api/master/addons with productCode for create/update in one endpoint.',
   })
   @ApiParam({
     name: 'id',
@@ -422,6 +434,9 @@ export class AddonsController {
       update: {
         summary: 'Update add-on by ID',
         value: {
+          propertyId: 1,
+          categoryId: 5,
+          subCategoryId: 10,
           productCode: 'ADDON_001',
           addonName: 'Deluxe Helmet',
           maxPeople: 6,
@@ -439,6 +454,9 @@ export class AddonsController {
         message: 'Addon updated successfully',
         data: {
           productId: 48,
+          propertyId: 1,
+          categoryId: 5,
+          subCategoryId: 10,
           productCode: 'ADDON_001',
           name: 'Deluxe Helmet',
           maxPeople: 6,
@@ -454,7 +472,8 @@ export class AddonsController {
   })
   @ApiResponse({
     status: HttpStatus.BAD_REQUEST,
-    description: 'Invalid update data',
+    description:
+      'Invalid update data or property/category/sub-category mapping does not match product code',
   })
   @ApiResponse({
     status: 401,
