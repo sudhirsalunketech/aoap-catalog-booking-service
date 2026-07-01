@@ -3,6 +3,7 @@ import {
   ExportRequestDto,
   FindAllCategoriesDto,
   StatusEnum,
+  BooleanFilterEnum,
   UpdateCatalogCategoryDto,
 } from '@aoap/aoap-data-layer';
 import {
@@ -97,9 +98,10 @@ export class CategoryController {
   @ApiQuery({
     name: 'isSystemDefined',
     required: false,
-    example: 'true,false',
+    enum: BooleanFilterEnum,
+    example: BooleanFilterEnum.ALL,
     description:
-      'Filter by system-defined flag. Supports multiple values (true/false or yes/no). When both are sent, no system-defined filter is applied.',
+      'Filter by system-defined flag. Single value only: true, false, or all.',
   })
   @ApiResponse({
     status: 200,

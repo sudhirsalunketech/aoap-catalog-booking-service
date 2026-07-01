@@ -10,8 +10,12 @@ import {
   FindAllActivitiesDto,
   FindAllActivitiesWithBookings,
   FindAssignableActivities,
+  mergeFeaturedImageUrls,
+  removeImagesByEntries,
+  resolveProductCatalogImages,
   removeAuditFields,
   S3Service,
+  toLegacyImageUrls,
   UpdateActivityDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -321,19 +325,13 @@ export class ActivitiesService {
     }
 
     // Get current images from the existing activity
-    const currentImages: string[] = Array.isArray(activity.product.images)
-      ? activity.product.images
-      : [];
-
-    // Build final images list:
-    // Start with current images
-    let finalImages = [...currentImages];
+    let updatedImages = resolveProductCatalogImages(activity.product);
 
     // Remove deleted images (only if they actually exist in current images)
     if (deletedImages.length > 0) {
       this.logger.log('Removing deleted images...', this.context, {
         deletedImages,
-        currentImagesCount: currentImages.length,
+        currentImagesCount: toLegacyImageUrls(updatedImages).length,
       });
 
       // Delete from S3
@@ -354,13 +352,13 @@ export class ActivitiesService {
         }
       }
 
-      // Filter out deleted images from final list
-      const deletedSet = new Set(deletedImages);
-      finalImages = finalImages.filter((url) => !deletedSet.has(url));
+      updatedImages = removeImagesByEntries(updatedImages, deletedImages);
     }
 
     // Add newly uploaded images
-    finalImages = [...finalImages, ...uploadedUrls];
+    updatedImages = mergeFeaturedImageUrls(updatedImages, uploadedUrls);
+
+    const finalImages = toLegacyImageUrls(updatedImages);
 
     // Update dto with final images
     dto.images = finalImages;

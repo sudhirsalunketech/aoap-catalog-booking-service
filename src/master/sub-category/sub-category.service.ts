@@ -63,18 +63,22 @@ export class SubCategoryService {
   }
 
   async findAllSubCategories(query: FindAllSubCategoriesDto) {
-    this.logger.log('Attempting to find all sub categories...', this.context);
+    this.logger.log('Attempting to find all sub categories...', this.context, {
+      query,
+    });
+
+    const startedAt = Date.now();
     const result = await this.catalogSubCategory.findAllSubCategories(query);
-    this.logger.log(
-      'Found all sub categories successfully',
-      this.context,
-      result,
-    );
-    return {
-      success: true,
-      message: 'Catalog sub categories retrieved successfully',
-      ...result,
-    };
+
+    this.logger.log('Found all sub categories successfully', this.context, {
+      durationMs: Date.now() - startedAt,
+      total: result.pagination.total,
+      returned: result.data.length,
+      page: result.pagination.currentPage,
+      limit: result.pagination.limit,
+    });
+
+    return result;
   }
 
   async updateSubCategory(

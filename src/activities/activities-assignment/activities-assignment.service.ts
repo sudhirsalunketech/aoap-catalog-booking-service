@@ -7,8 +7,10 @@ import {
   CreateMultipleActivityAssignmentsDto,
   FindActivityAssignmentDataDto,
   FindBookingActivityAssigmentDataDto,
+  getPrimaryImageUrl,
   NotificationSendTypeEnum,
   removeAuditFields,
+  resolveProductCatalogImages,
   UpdateActivityAssignmentDto,
   WinstonLogger,
 } from '@aoap/aoap-data-layer';
@@ -648,9 +650,8 @@ export class ActivitiesAssignmentService {
         const product = await repo.catalogProductMasterRepo.findOne({
           where: { productId: Number(productId) as any },
         });
-        const productImage = Array.isArray(product?.images)
-          ? String(product.images[0] || '')
-          : '';
+        const productImage =
+          getPrimaryImageUrl(resolveProductCatalogImages(product ?? {})) ?? '';
         if (productImage) return productImage;
       }
 
@@ -851,9 +852,10 @@ export class ActivitiesAssignmentService {
       const unitImageUrl = Array.isArray(activityUnit?.images)
         ? String(activityUnit.images[0] || '')
         : '';
-      const productImageUrl = Array.isArray(activityProduct?.images)
-        ? String(activityProduct.images[0] || '')
-        : '';
+      const productImageUrl =
+        getPrimaryImageUrl(
+          resolveProductCatalogImages(activityProduct ?? {}),
+        ) ?? '';
 
       const imageUrl = unitImageUrl || productImageUrl;
 
@@ -977,9 +979,9 @@ export class ActivitiesAssignmentService {
       const unitImageUrl = Array.isArray(row.unit?.images)
         ? String(row.unit.images[0] || '')
         : '';
-      const productImageUrl = Array.isArray(row.product?.images)
-        ? String(row.product.images[0] || '')
-        : '';
+      const productImageUrl =
+        getPrimaryImageUrl(resolveProductCatalogImages(row.product ?? {})) ??
+        '';
       const imageUrl = unitImageUrl || productImageUrl;
 
       const payload: Record<string, any> = {
