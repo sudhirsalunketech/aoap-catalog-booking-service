@@ -833,6 +833,11 @@ export class CartController {
     description:
       'Bad request — missing cartId/cartItemId, cart or item inactive, or cartId mismatch',
   })
+  @ApiResponse({
+    status: 409,
+    description:
+      'Conflict — another cart item with the same product, unit, and dates already exists in this cart',
+  })
   async updateCartItem(@Body() dto: UpdateCartItemDto) {
     const result = await this.cartService.updateCartItem(dto);
     return {
