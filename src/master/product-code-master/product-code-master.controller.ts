@@ -96,20 +96,56 @@ export class ProductCodeMasterController {
   @ApiQuery({
     name: 'propertyId',
     required: false,
-    example: 1,
-    description: 'Filter by property ID',
+    isArray: true,
+    type: Number,
+    example: [1, 2],
+    description:
+      'Filter by one or more property IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'propertyCode',
+    required: false,
+    isArray: true,
+    type: String,
+    example: ['AOAP'],
+    description:
+      'Filter by one or more property codes (property name). Supports comma-separated values or repeated query params.',
   })
   @ApiQuery({
     name: 'categoryId',
     required: false,
-    example: 1,
-    description: 'Filter by category ID',
+    isArray: true,
+    type: Number,
+    example: [1, 2],
+    description:
+      'Filter by one or more category IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'categoryCode',
+    required: false,
+    isArray: true,
+    type: String,
+    example: ['STAY', 'PRICING_SEASON_TYPE'],
+    description:
+      'Filter by one or more category codes. Supports comma-separated values or repeated query params.',
   })
   @ApiQuery({
     name: 'subCategoryId',
     required: false,
-    example: 1,
-    description: 'Filter by sub-category ID',
+    isArray: true,
+    type: Number,
+    example: [1, 2],
+    description:
+      'Filter by one or more sub-category IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'subCategoryCode',
+    required: false,
+    isArray: true,
+    type: String,
+    example: ['STAY_CABINS', 'HIGH_SEASON'],
+    description:
+      'Filter by one or more sub-category codes. Supports comma-separated values or repeated query params.',
   })
   @ApiQuery({
     name: 'isPublished',
