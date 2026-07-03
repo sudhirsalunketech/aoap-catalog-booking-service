@@ -75,29 +75,9 @@ export class ProductBaseRateService {
     };
   }
 
-  async findAllProductBaseRates({
-    search,
-    page,
-    limit,
-    status,
-    productCodeId,
-    currencyCode,
-    propertyId,
-    categoryId,
-    subCategoryId,
-  }: FindAllProductBaseRatesDto) {
+  async findAllProductBaseRates(query: FindAllProductBaseRatesDto) {
     this.logger.log('Attempting to find all base rates...', this.context);
-    const result = await this.baseRateRepo.findAllProductBaseRates({
-      search,
-      page,
-      limit,
-      status,
-      productCodeId,
-      currencyCode,
-      propertyId,
-      categoryId,
-      subCategoryId,
-    });
+    const result = await this.baseRateRepo.findAllProductBaseRates(query);
     this.logger.log('Found all base rates successfully', this.context, result);
     return {
       success: true,
