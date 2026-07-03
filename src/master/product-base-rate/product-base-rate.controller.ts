@@ -70,39 +70,93 @@ export class ProductBaseRateController {
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
   @ApiQuery({ name: 'status', required: false, example: StatusEnum.ACTIVE })
-  @ApiQuery({ name: 'productCodeId', required: false, type: Number })
-  @ApiQuery({ name: 'currencyCode', required: false })
-  @ApiQuery({ name: 'propertyId', required: false, type: Number })
-  @ApiQuery({ name: 'categoryId', required: false, type: Number })
-  @ApiQuery({ name: 'subCategoryId', required: false, type: Number })
+  @ApiQuery({
+    name: 'productCodeId',
+    required: false,
+    isArray: true,
+    type: Number,
+    example: [101, 102],
+    description:
+      'Filter by one or more product code IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'currencyCode',
+    required: false,
+    isArray: true,
+    type: String,
+    example: ['USD', 'INR'],
+    description:
+      'Filter by one or more currency codes. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'propertyId',
+    required: false,
+    isArray: true,
+    type: Number,
+    example: [1, 2],
+    description:
+      'Filter by one or more property IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'categoryId',
+    required: false,
+    isArray: true,
+    type: Number,
+    example: [1, 2],
+    description:
+      'Filter by one or more category IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'subCategoryId',
+    required: false,
+    isArray: true,
+    type: Number,
+    example: [1, 2],
+    description:
+      'Filter by one or more sub-category IDs. Supports comma-separated values or repeated query params.',
+  })
+  @ApiQuery({
+    name: 'minPrice',
+    required: false,
+    type: Number,
+    example: 0,
+    description:
+      'Minimum price filter (USD). Returns records whose max rate is at least this value.',
+  })
+  @ApiQuery({
+    name: 'maxPrice',
+    required: false,
+    type: Number,
+    example: 10000,
+    description:
+      'Maximum price filter (USD). Returns records whose min rate is at most this value.',
+  })
+  @ApiQuery({
+    name: 'effectiveStartDate',
+    required: false,
+    type: String,
+    example: '2025-01-01',
+    description:
+      'Filter effective period start. Accepts common date formats (YYYY-MM-DD, MM/DD/YYYY, ISO datetime, etc.); normalized server-side.',
+  })
+  @ApiQuery({
+    name: 'effectiveEndDate',
+    required: false,
+    type: String,
+    example: '2025-12-31',
+    description:
+      'Filter effective period end. Accepts common date formats (YYYY-MM-DD, MM/DD/YYYY, ISO datetime, etc.); normalized server-side.',
+  })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized - Invalid or missing token',
   })
   async findAllProductBaseRates(
     @Req() req: AuthenticatedStaffRequest,
-    @Query('search') search?: string,
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('status') status: StatusEnum = StatusEnum.ACTIVE,
-    @Query('productCodeId') productCodeId?: number,
-    @Query('currencyCode') currencyCode?: string,
-    @Query('propertyId') propertyId?: number,
-    @Query('categoryId') categoryId?: number,
-    @Query('subCategoryId') subCategoryId?: number,
+    @Query() query: FindAllProductBaseRatesDto,
   ) {
     resolveStaffIdFromRequest(req);
-    return await this.baseRateService.findAllProductBaseRates({
-      search,
-      page,
-      limit,
-      status,
-      productCodeId,
-      currencyCode,
-      propertyId,
-      categoryId,
-      subCategoryId,
-    });
+    return await this.baseRateService.findAllProductBaseRates(query);
   }
 
   @Get(':id')
